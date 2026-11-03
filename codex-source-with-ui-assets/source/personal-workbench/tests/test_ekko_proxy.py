@@ -207,6 +207,17 @@ class ProxyTests(unittest.TestCase):
         values = [event[1] for event in handler.events if event[0] == "content-security-policy"]
         self.assertEqual(handler._request_csp, "default-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'self'; form-action 'self'")
 
+    def test_already_self_frame_ancestor_is_accepted(self):
+        # 生产 Ekko 打了嵌入补丁后会直接发 frame-ancestors 'self'。
+        # 代理必须原样放行，否则所有 HTML 响应都会被 502 Unsafe frame policy。
+        policy = "default-src 'self'; frame-ancestors 'self'; form-action 'self'"
+        FakeConn.response = FakeResponse(headers=[("Content-Type", "text/html"), ("Content-Security-Policy", policy)])
+        handler = FakeHandler(headers={"Host": "workbench.test"})
+        with patch.object(ep.http.client, "HTTPConnection", FakeConn):
+            ep.route_ekko_proxy(handler, self.valid)
+        self.assertFalse(any(event[0] == "error" for event in handler.events))
+        self.assertEqual(handler._request_csp, policy)
+
     def test_html_missing_or_unknown_csp_fails_closed(self):
         for headers in (
             [("Content-Type", "text/html")],

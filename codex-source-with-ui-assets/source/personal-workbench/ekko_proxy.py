@@ -9,6 +9,7 @@ import time
 from collections import OrderedDict
 import select
 import socket
+import sys
 import threading
 from urllib.parse import unquote, urlsplit
 
@@ -184,11 +185,21 @@ def _rewrite_csp(value: str) -> str | None:
         words = directive.strip().split()
         if words and words[0].lower() == "frame-ancestors":
             found += 1
-            if len(words) != 2 or words[1] != "'none'":
+            # Upstream may ship either strict value: stock Ekko uses 'none',
+            # while our embed patch emits 'self'. Both are safe; 'none' is
+            # relaxed to 'self' because the workbench frames this service.
+            if len(words) != 2 or words[1] not in ("'none'", "'self'"):
                 return None
-            directive = directive.replace("'none'", "'self'", 1)
+            if words[1] == "'none'":
+                directive = directive.replace("'none'", "'self'", 1)
         rewritten.append(directive)
     return ";".join(rewritten) if found == 1 else None
+
+
+def _reject_frame_policy(handler, detail: str) -> None:
+    print(f"[ekko-proxy] unsafe frame policy on {getattr(handler, 'path', '?')}: {detail}",
+          file=sys.stderr, flush=True)
+    _send_error(handler, 502, "Unsafe frame policy")
 
 
 def _rewrite_location(value: str) -> str | None:
@@ -283,11 +294,11 @@ def _send_response(handler, response, cache_key=None) -> None:
     csp = None
     if is_html:
         if len(csp_values) != 1:
-            _send_error(handler, 502, "Unsafe frame policy")
+            _reject_frame_policy(handler, f"{len(csp_values)} CSP header(s): {csp_values!r}")
             return
         csp = _rewrite_csp(csp_values[0])
         if csp is None:
-            _send_error(handler, 502, "Unsafe frame policy")
+            _reject_frame_policy(handler, f"unexpected CSP: {csp_values[0]!r}")
             return
     target = _safe_target(getattr(handler, "path", "")) or ""
     fixed_image = (target.split("?", 1)[0] in _FIXED_UI_IMAGES

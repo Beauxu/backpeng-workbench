@@ -1,8 +1,8 @@
 # Ekko Studio 补丁台账
 
-> 背景：`ekko-studio` 目录**没有独立的 git 仓库**，外层仓库又把整个目录忽略（`dist` 本身就在 `.gitignore` 里）。
-> 也就是说：对 Ekko 的任何改动，源码不会产生任何版本记录。
-> 因此所有改动必须登记在这张表里，否则**没有任何地方能证明它存在过**。
+> 背景：`ekko-studio` 曾长期没有独立 git 仓库，外层仓库又把整个目录忽略（`dist` 本身就在 `.gitignore` 里）。
+> 2026-11-03 起整个项目已纳入 `github.com/Beauxu/backpeng-workbench`（private），
+> 但**本表仍是补丁的权威索引**——出问题时先看这里，而不是靠翻 git log。
 
 最后更新：2026-11-03
 
@@ -34,6 +34,20 @@
 | 生产备份 | `/srv/workbench/backups/ekko-server-index-frame-20261103T032016Z.js` |
 | 验证 | `curl -sI http://127.0.0.1:18782/` 出现 `X-Frame-Options: SAMEORIGIN` 和 `frame-ancestors 'self'` |
 
+### P3 — 代理 fail-closed 拒绝 P2 之后的 CSP（导致 /ekko 全部 502）
+
+| 项 | 内容 |
+|---|---|
+| 现象 | `/ekko/` 任何 HTML 请求返回 `502 {"error":"Unsafe frame policy"}`，换浏览器/清缓存/换设备都无效 |
+| 根因 | 工作台代理 `_rewrite_csp()` 只接受上游 `frame-ancestors 'none'`，并把 `'none'` 放宽成 `'self'`；P2 之后 Ekko 直接发 `'self'`，代理认不出 → 按安全策略 fail-closed 拒绝整个页面 |
+| 源码 | `codex-source-with-ui-assets/source/personal-workbench/ekko_proxy.py`（`_rewrite_csp`） |
+| 改法 | 同时接受 `'none'` 与 `'self'`（`'none'` 仍放宽为 `'self'`）；其余取值、缺失、重复 CSP 头继续拒绝；`_send_response` 拒绝分支改走 `_reject_frame_policy()`，把实际 CSP 打到 stderr |
+| 验证 | `python3 -m unittest tests.test_ekko_proxy` 17 项全过（新增 `test_already_self_frame_ancestor_is_accepted`） |
+| 生产 | 待部署 |
+
+**教训**：P2 改了上游的安全头却没同步检查代理的白名单，两个补丁在代理层互相拆台。
+以后动 `frame-ancestors` / `X-Frame-Options`，必须同时跑 `tests/test_ekko_proxy.py`。
+
 ---
 
 ## 同步规则（重要）
@@ -55,5 +69,6 @@
 
 ## 长期建议
 
-给 `ekko-studio` 建一个独立 git 仓库（或至少把 `packages/` 纳入版本控制、把 `dist` 排除）。
-现在这种「改完只能靠记忆和台账」的状态，下一次换人接手就会踩坑。
+~~给 `ekko-studio` 建一个独立 git 仓库~~ → 2026-11-03 已完成：整个项目纳入
+`Beauxu/backpeng-workbench`（private），`dist` 与 `node_modules` 排除在外。
+剩下的缺口是 **产物没有版本记录**：建议把生产 `dist` 打包成 GitHub Release 附件存档。
