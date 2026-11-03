@@ -43,7 +43,9 @@
 | 源码 | `codex-source-with-ui-assets/source/personal-workbench/ekko_proxy.py`（`_rewrite_csp`） |
 | 改法 | 同时接受 `'none'` 与 `'self'`（`'none'` 仍放宽为 `'self'`）；其余取值、缺失、重复 CSP 头继续拒绝；`_send_response` 拒绝分支改走 `_reject_frame_policy()`，把实际 CSP 打到 stderr |
 | 验证 | `python3 -m unittest tests.test_ekko_proxy` 17 项全过（新增 `test_already_self_frame_ancestor_is_accepted`） |
-| 生产 | 待部署 |
+| 生产备份 | `/srv/workbench/backups/ekko-proxy-20261103T044849Z.py`（sha256 `50aa61fa…`，部署前原件） |
+| 生产状态 | 2026-11-03 12:48:59 部署完成，sha256 `0619f13b…`，`wb-stack` 重启后 active，41389/18782/5244 全在听，`/` 200、`/ekko/` 401（未登录属正常） |
+| 生产验证 | 用线上真实 CSP 调用 `_rewrite_csp` → 接受并输出 `frame-ancestors 'self'`；非 `'none'/'self'` 取值与缺 CSP 仍被拒 |
 
 **教训**：P2 改了上游的安全头却没同步检查代理的白名单，两个补丁在代理层互相拆台。
 以后动 `frame-ancestors` / `X-Frame-Options`，必须同时跑 `tests/test_ekko_proxy.py`。
