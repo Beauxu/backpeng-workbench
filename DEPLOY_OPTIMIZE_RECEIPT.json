@@ -1,0 +1,76 @@
+{
+  "root": "/srv/workbench/personal-workbench",
+  "release": "/srv/workbench/backups/optimize-20261102T064509Z",
+  "files": [
+    {
+      "path": "server.py",
+      "old_sha256": "15bdc32ce518c172ef0ec8cbb438273fc46a1eef5e0856c686bf465f56b6c599",
+      "new_sha256": "331f2fdd2babf4ec42e2025b11bcb1ff1b05f687edc6cbb57258dbb0121b0e48",
+      "bytes": 129843,
+      "mode": 420,
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "path": "ekko_proxy.py",
+      "old_sha256": "175647f8158df92724aedaa0ef25ac3f39e4727891388aa0596227bc74c31303",
+      "new_sha256": "705096bf7da292678a9d2cfdae899334abedb12aa0883821a33b80124173b368",
+      "bytes": 21698,
+      "mode": 420,
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "path": "openlist_gateway.py",
+      "old_sha256": "c3c8c2075069df774a212f6ee5a584ba94bf57d9a4455adbd678621c5e7fee2e",
+      "new_sha256": "d252db9281cd83315eee9c583445ade3d750ef5b109e0dfb02faa2ef14231299",
+      "bytes": 29851,
+      "mode": 420,
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "path": "static/app.js",
+      "old_sha256": "e1d1dfd7203e6d35ea6e69898cd848fcc103efb50c60345378c3741803be6380",
+      "new_sha256": "cbd5a7eb3485a22a6a68ccc5197541ec429f87b4edf255ab0a5c4f33425d5271",
+      "bytes": 165237,
+      "mode": 420,
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "path": "static/index.html",
+      "old_sha256": "60ce253b72d409afb9fbf674ec20822b8248eaf2b46760bc8d5a955bfd896865",
+      "new_sha256": "4109ad5bba745179c03182eebe3b2201016721ec9c3695b4f34619dd19f53a1b",
+      "bytes": 7545,
+      "mode": 420,
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "path": "static/openlist-session.js",
+      "old_sha256": "8e14a341186cefdd3611c86e303e605b49e749be943a5ce5a91d66025384fe1a",
+      "new_sha256": "ecda5e9e39096d5b0735a5049246e0dc084727652b97bd4bfd94db4fea278b46",
+      "bytes": 1936,
+      "mode": 420,
+      "uid": 0,
+      "gid": 0
+    },
+    {
+      "path": "static/openlist-sso.js",
+      "old_sha256": "f913e42565016a6c74b8d8fd08fda789bbb3219d09fffeacb1c975febd591c34",
+      "new_sha256": "29d0fffa7e04f30ecc09f8d144160358285141a9d3181791fd62fae7c935ccbe",
+      "bytes": 1173,
+      "mode": 420,
+      "uid": 0,
+      "gid": 0
+    }
+  ],
+  "result": {
+    "status": "deployed",
+    "files": 7,
+    "apply_and_restart_seconds": 4.2,
+    "protected_files_unchanged": 15
+  },
+  "public_verification": "HTTPS homepage, app.js, app.css match test hashes; status/bootstrap 200 status-only for guest; interactive login not exercised"
+}

@@ -1,0 +1,52 @@
+# ---- 会话/临时笔记（不进仓库）----
+*_TODO.md
+
+# ---- 依赖与构建产物 ----
+node_modules/
+dist/
+build/
+.vite/
+.pio/
+coverage/
+playwright-report/
+test-results/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---- 运行时数据 / 用户数据（绝不入库）----
+codex-source-with-ui-assets/source/personal-workbench/data/
+.ekko/
+packages/server/data/
+hermes_data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+logs/
+
+# ---- 密钥与本地配置 ----
+.env
+.env.*
+config.yaml
+*.pem
+*.key
+
+# ---- 备份归档 ----
+artifacts/
+*.zip
+*.tgz
+*.tar.gz
+
+# ---- 编辑器 / 系统 ----
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~

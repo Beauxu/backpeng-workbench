@@ -1,0 +1,9 @@
+{
+  "id": "identity",
+  "name": "通用身份",
+  "version": "0.1.0",
+  "description": "为尚未关联专属插件的身份提供独立模块入口。",
+  "entry": "module.js",
+  "style": "module.css",
+  "api_version": 1
+}

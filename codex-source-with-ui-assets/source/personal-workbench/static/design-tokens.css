@@ -1,0 +1,49 @@
+:root {
+  --wb-font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --wb-canvas: #faf9f7;
+  --wb-surface: #ffffff;
+  --wb-surface-soft: #fefcfa;
+  --wb-ink: #171a29;
+  --wb-muted: #85899a;
+  --wb-line: #f2f0ec;
+  --wb-accent: #d8943f;
+  --wb-accent-strong: #b87525;
+  --wb-accent-soft: #fff1df;
+  --wb-success: #369a79;
+  --wb-warning: #bc8d31;
+  --wb-danger: #bd6069;
+  --wb-module-radius: 18px;
+  --wb-module-padding: 20px;
+  --wb-module-gap: 12px;
+  --wb-module-shadow: 0 5px 22px rgba(72,59,39, .045);
+  --wb-module-border: 1px solid rgba(240,236,229, .92);
+  --wb-motion-fast: 140ms;
+  --wb-motion-normal: 220ms;
+}
+
+/* Theme hooks: change these values or add [data-wb-theme] overrides. */
+[data-wb-theme="quiet-green"] {
+  --wb-accent: #4d9b82;
+  --wb-accent-strong: #367e68;
+  --wb-accent-soft: #edf8f3;
+}
+[data-wb-theme="warm-sand"] {
+  --wb-canvas: #fbf8f2;
+  --wb-surface-soft: #fffaf1;
+  --wb-accent: #ba8960;
+  --wb-accent-strong: #976b49;
+  --wb-accent-soft: #fff3e7;
+}
+[data-wb-theme="night-garden"],
+[data-wb-theme="night"] {
+  --wb-canvas: #191b25;
+  --wb-surface: #242735;
+  --wb-surface-soft: #2b2e3f;
+  --wb-ink: #fbf8f3;
+  --wb-muted: #afb1c1;
+  --wb-line: #3a3d50;
+  --wb-accent: #e0a04d;
+  --wb-accent-strong: #f0bd71;
+  --wb-accent-soft: #4a3420;
+  --wb-module-shadow: 0 8px 28px rgba(0, 0, 0, .22);
+}

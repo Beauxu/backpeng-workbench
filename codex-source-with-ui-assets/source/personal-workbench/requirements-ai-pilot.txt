@@ -1,0 +1,2 @@
+# Optional non-browser PydanticAI pilot dependencies; not installed by requirements.txt.
+pydantic-ai-slim[openai]==2.63.0

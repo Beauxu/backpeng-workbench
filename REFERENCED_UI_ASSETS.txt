@@ -1,0 +1,109 @@
+Asset selection: only public URLs found in production client/shared source, static imports, dynamic PERSON_BOTS state paths, the Workbench favicon, and the authored desktop icon input used by its icon generator. Documentation screenshots, unused duplicate logo/font/icon files, video/sample media and runtime/user data are excluded.
+
+added	16849 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/antigravity.png
+already in source copy	393 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/claude-code.svg
+already in source copy	4186 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/codebuddy-logo.svg
+added	39863 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/codex-openai.png
+already in source copy	1791 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/copilot-logo.svg
+added	57769 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/cursor-logo.png
+already in source copy	3600 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/deepseek.svg
+added	1078047 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/ekko-agent.png
+already in source copy	1362 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/grok.svg
+added	991343 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/hermes.png
+added	11486 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/kimi-logo.png
+added	1325 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/opencode.png
+added	137254 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/person.jpg
+already in source copy	271 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/pi.svg
+already in source copy	73379 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/qoder-logo.svg
+already in source copy	933 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/qwen-logo.svg
+added	33410 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/coding-agents/zcode-logo.png
+added	12625 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/favicon.ico
+added	52548 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/fonts/ComicNeue-Bold.ttf
+added	1391232 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/fonts/Gaegu-Bold.ttf
+added	3165816 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/fonts/Gaegu-Regular.ttf
+added	1514968 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/fonts/ZCOOLKuaiLe-Regular.ttf
+added	3779008 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/fonts/ZenMaruGothic-Bold.ttf
+added	3832756 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/fonts/ZenMaruGothic-Regular.ttf
+already in source copy	388 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/icons/pet-resize.svg
+added	1078047 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/logo.png
+added	795388 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/dachu/done.gif
+added	1150651 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/dachu/error.gif
+added	1087657 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/dachu/idle.gif
+added	20258 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/dachu/idle.png
+added	911061 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/dachu/searching.gif
+added	988967 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/dachu/sleeping.gif
+added	938762 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/dachu/thinking.gif
+added	371370 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/done.gif
+added	721334 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/erji/done.gif
+added	1080785 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/erji/error.gif
+added	1024492 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/erji/idle.gif
+added	18590 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/erji/idle.png
+added	855096 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/erji/searching.gif
+added	937413 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/erji/sleeping.gif
+added	863414 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/erji/thinking.gif
+added	528164 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/error.gif
+added	495449 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/idle.gif
+added	9207 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/idle.png
+added	986862 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/nuannuan/done.gif
+added	1453466 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/nuannuan/error.gif
+added	1367284 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/nuannuan/idle.gif
+added	24548 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/nuannuan/idle.png
+added	1157970 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/nuannuan/searching.gif
+added	1267611 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/nuannuan/sleeping.gif
+added	1177584 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/nuannuan/thinking.gif
+added	1008023 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/paidui/done.gif
+added	1434637 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/paidui/error.gif
+added	1373434 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/paidui/idle.gif
+added	26314 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/paidui/idle.png
+added	1168702 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/paidui/searching.gif
+added	1268330 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/paidui/sleeping.gif
+added	1212848 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/paidui/thinking.gif
+added	418989 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/searching.gif
+added	695385 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/shuishui/done.gif
+added	1005400 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/shuishui/error.gif
+added	941613 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/shuishui/idle.gif
+added	16930 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/shuishui/idle.png
+added	785274 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/shuishui/searching.gif
+added	857129 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/shuishui/sleeping.gif
+added	811522 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/shuishui/thinking.gif
+added	458047 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/sleeping.gif
+added	440990 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/thinking.gif
+added	654695 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaofei/done.gif
+added	959628 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaofei/error.gif
+added	904443 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaofei/idle.gif
+added	16403 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaofei/idle.png
+added	757504 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaofei/searching.gif
+added	826680 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaofei/sleeping.gif
+added	792154 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaofei/thinking.gif
+added	511577 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaohe/done.gif
+added	740122 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaohe/error.gif
+added	697892 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaohe/idle.gif
+added	13059 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaohe/idle.png
+added	594756 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaohe/searching.gif
+added	626973 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaohe/sleeping.gif
+added	617431 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xiaohe/thinking.gif
+added	735415 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xingxing/done.gif
+added	1071327 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xingxing/error.gif
+added	1018915 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xingxing/idle.gif
+added	19477 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xingxing/idle.png
+added	867155 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xingxing/searching.gif
+added	963376 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xingxing/sleeping.gif
+added	894674 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/xingxing/thinking.gif
+added	617511 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/yingying/done.gif
+added	880148 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/yingying/error.gif
+added	833676 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/yingying/idle.gif
+added	15963 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/yingying/idle.png
+added	689986 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/yingying/searching.gif
+added	752757 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/yingying/sleeping.gif
+added	716039 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/yingying/thinking.gif
+added	738102 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/youchai/done.gif
+added	1068253 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/youchai/error.gif
+added	1006841 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/youchai/idle.gif
+added	17304 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/youchai/idle.png
+added	847583 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/youchai/searching.gif
+added	945717 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/youchai/sleeping.gif
+added	873756 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/person/youchai/thinking.gif
+added	1556 bytes	Public UI path referenced by client/shared source	ekko-studio/packages/client/public/relay-logo.png
+added	541269 bytes	Static asset imported by client source	ekko-studio/packages/client/src/assets/thinking.gif
+already in source copy	333 bytes	Workbench favicon referenced by HTML/service worker	personal-workbench/static/favicon.svg
+added	708728 bytes	Authored input consumed by desktop icon-generation script	ekko-studio/packages/desktop/build/icon.png

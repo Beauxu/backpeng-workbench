@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fff8ef">
+  <meta name="description" content="A self-hosted personal workbench for plans and tasks across identities.">
+  <title>个人工作台</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/trusted-login.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/modules.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/canvas.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/notifications.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/toolbox.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/design-tokens.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/module-shell.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/ui-overrides.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/theme-night.css?v=20261103-cachefix-1">
+  <link rel="stylesheet" href="/theme-final.css?v=20261103-cachefix-1">
+  <script src="/ui-diagnostics.js" defer></script>
+  <script src="/app.js?v=20261103-cachefix-1" defer></script>
+</head>
+<body>
+  <div id="authScreen" class="auth-screen" hidden>
+    <section class="auth-card" aria-labelledby="authTitle">
+      <div class="brand-mark large"><span class="leaf leaf-a"></span><span class="leaf leaf-b"></span></div>
+      <p class="eyebrow" id="authBrand">PERSONAL WORKBENCH</p>
+      <h1 id="authTitle">开启你的工作台</h1>
+      <p class="auth-copy" id="authCopy">为你的计划与待办设置一把本地钥匙。</p>
+      <form id="authForm">
+        <label class="field-label" for="authPassword" id="passwordLabel">设置密码</label>
+        <input id="authPassword" class="text-input" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+        <div id="confirmWrap" class="field-wrap" hidden>
+          <label class="field-label" for="authConfirm" id="confirmLabel">再次输入密码</label>
+          <input id="authConfirm" class="text-input" type="password" autocomplete="new-password" minlength="8" maxlength="200">
+        </div>
+        <p class="form-error" id="authError" role="alert"></p>
+        <button class="button primary wide" id="authSubmit" type="submit">创建工作台</button>
+      </form>
+      <p class="auth-foot" id="authFoot">仅此设备上的工作台用户可以登录。</p>
+    </section>
+  </div>
+
+  <div id="appShell" class="app-shell" hidden>
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand-row">
+        <div class="brand-mark"><span class="leaf leaf-a"></span><span class="leaf leaf-b"></span></div>
+        <span id="brandName" class="brand-name">个人工作台</span>
+      </div>
+      <nav class="side-nav" id="sideNav">
+        <button class="nav-item active" data-route="overview" id="overviewNav"><span class="nav-icon" data-icon="home"></span><span data-i18n="overview">个人总览</span></button>
+        <button class="nav-item" id="hermesNav" aria-label="AI"><span class="nav-icon" data-icon="spark"></span><span>AI</span></button>
+        <div class="nav-section-label" id="identityLabel">身份模块</div>
+        <div id="identityNav"></div>
+        <button class="nav-item add-identity" id="addIdentityBtn"><span class="nav-icon" data-icon="plus"></span><span data-i18n="addIdentity">添加身份</span></button>
+        <button class="nav-item toolbox-nav-item" id="toolboxNav"><span class="nav-icon" data-icon="book"></span><span id="toolboxNavLabel">工具箱</span></button>
+        <div class="nav-divider"></div>
+        <button class="nav-item" id="searchNav"><span class="nav-icon" data-icon="search"></span><span data-i18n="globalSearch">全局搜索</span></button>
+        <button class="nav-item" id="notificationsNav"><span class="nav-icon" data-icon="bell"></span><span data-i18n="notifications">通知</span><span class="nav-dot" id="noticeDot"></span></button>
+        <button class="nav-item" id="settingsNav"><span class="nav-icon" data-icon="settings"></span><span data-i18n="settings">设置</span></button>
+        <button class="nav-item openlist-nav-item" id="openlistNav" type="button"><span class="nav-icon" data-icon="cloud"></span><span data-openlist-copy="title">网盘管理</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="language-menu" id="languageMenu" hidden></div>
+        <button class="language-trigger" id="languageTrigger"><span class="nav-icon" data-icon="globe"></span><span id="languageCurrent">简体中文</span><span class="language-caret">⌄</span></button>
+        <div class="sidebar-caption" id="sidebarCaption">你的计划，在这里汇聚</div>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="topbar">
+        <button class="mobile-brand" id="mobileBrand" aria-label="Home">
+          <span class="brand-mark"><span class="leaf leaf-a"></span><span class="leaf leaf-b"></span></span>
+          <span id="mobileBrandName">个人工作台</span>
+        </button>
+        <div class="search-wrap" id="searchWrap">
+          <span class="search-icon" data-icon="search"></span>
+          <input type="search" id="globalSearchInput" autocomplete="off" placeholder="搜索内容、待办、身份…" aria-label="Global search">
+          <button id="clearSearch" class="clear-search" aria-label="Clear search" hidden>×</button>
+        </div>
+        <div class="top-actions">
+          <button class="icon-button toolbox-action" id="topToolbox" aria-label="工具箱" title="工具箱"><span data-icon="book"></span></button>
+          <button class="icon-button openlist-action" id="topOpenlist" aria-label="网盘管理" title="网盘管理"><span data-icon="cloud"></span></button>
+          <button class="icon-button primary-round" id="quickAddBtn" aria-label="Add task" title="Add task"><span data-icon="plus"></span></button>
+          <button class="icon-button notification-action" id="topNotifications" aria-label="Notifications" title="Notifications"><span data-icon="bell"></span><i id="topNoticeDot"></i></button>
+          <button class="icon-button theme-toggle" id="themeToggle" aria-label="切换黑夜模式" title="切换黑夜模式"><span data-icon="moon"></span></button>
+          <button class="icon-button" id="topSettings" aria-label="Settings" title="Settings"><span data-icon="settings"></span></button>
+        </div>
+      </header>
+      <main id="mainContent" class="main-content" tabindex="-1"></main>
+      <section id="hermesPane" class="hermes-pane" hidden aria-label="AI">
+        <p id="hermesFrameStatus" class="hermes-frame-status" role="status" aria-live="polite"><span id="hermesFrameStatusText">正在打开 Ekko Studio…</span><button type="button" id="hermesFrameRetry" class="hermes-frame-retry" hidden>重试</button></p>
+        <iframe id="hermesFrame" class="hermes-frame" title="Ekko Studio" allow="microphone" referrerpolicy="no-referrer" hidden></iframe>
+      </section>
+      <section id="openlistPane" class="hermes-pane" hidden aria-label="OpenList">
+        <p id="openlistFrameStatus" class="hermes-frame-status" role="status" aria-live="polite">正在打开网盘…</p>
+        <iframe id="openlistFrame" class="hermes-frame" title="OpenList" referrerpolicy="same-origin"></iframe>
+      </section>
+    </div>
+
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <button class="mobile-nav-item active" data-mobile-route="overview"><span data-icon="home"></span><span data-i18n="home">首页</span></button>
+      <button class="mobile-nav-item" id="mobileIdentityNav"><span data-icon="briefcase"></span><span data-i18n="identities">身份</span></button>
+      <button class="mobile-add" id="mobileAddBtn" aria-label="Add task"><span data-icon="plus"></span></button>
+      <button class="mobile-nav-item" id="mobileAiNav" aria-label="AI"><span data-icon="spark"></span><span>AI</span></button>
+      <button class="mobile-nav-item" id="mobileSearch"><span data-icon="search"></span><span data-i18n="search">搜索</span></button>
+      <button class="mobile-nav-item" id="mobileSettings"><span data-icon="user"></span><span data-i18n="me">我的</span></button>
+    </nav>
+  </div>
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root" aria-live="polite"></div>
+  <!-- Toolbox is imported after the core workbench becomes interactive. -->
+</body>
+</html>

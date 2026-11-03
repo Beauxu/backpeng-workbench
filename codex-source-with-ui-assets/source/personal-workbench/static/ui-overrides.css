@@ -1,0 +1,48 @@
+/* Active v2 visual layer: the default is intentionally different from the legacy white dashboard. */
+:root {
+  --canvas: var(--wb-canvas);
+  --surface: var(--wb-surface);
+  --ink: var(--wb-ink);
+  --muted: var(--wb-muted);
+  --line: var(--wb-line);
+  --purple: var(--wb-accent);
+  --purple-dark: var(--wb-accent-strong);
+  --lavender: var(--wb-accent-soft);
+  --shadow: var(--wb-module-shadow);
+  --radius: var(--wb-module-radius);
+}
+body { background: var(--wb-canvas); color: var(--wb-ink); }
+.sidebar { background: linear-gradient(180deg, #fff 0%, #fefcf8 100%); border-right-color: #f0eae2; }
+.brand-name { color: #473f32; letter-spacing: .025em; }
+.nav-item { border-radius: 14px; color: #776f62; }
+.nav-item:hover { background: #fcf8f2; color: var(--wb-accent-strong); }
+.nav-item.active { background: linear-gradient(105deg, #fff0dc, #fdfaf6); color: var(--wb-accent-strong); box-shadow: inset 3px 0 0 var(--wb-accent); }
+.topbar { background: rgba(254,252,250, .86); border-bottom-color: #f0ebe4; }
+.search-wrap { background: #f8f4ee; border: 1px solid transparent; }
+.search-wrap:focus-within { border-color: #f4e4cc; background: #fff; }
+.main-content { max-width: 1500px; }
+.hero { background: linear-gradient(118deg, #fff0dc 0%, #fffaf1 44%, #fff5e8 100%); border: 1px solid #faf2e7; box-shadow: 0 12px 32px rgba(168,130,73, .055); }
+.hero h1 { color: #4b3320; }
+.card, .stat-card, .search-result { background: rgba(255,255,255,.78); border-color: #efeae2; box-shadow: 0 7px 24px rgba(119,93,54, .045); }
+.card:hover, .plan-card:hover, .search-result:hover { border-color: #f5e5cc; box-shadow: 0 10px 28px rgba(173,133,74, .09); }
+.ai-card { background: linear-gradient(135deg, #fff 0%, #fefdfb 62%, #f1faf6 100%); border: 1px solid #f8eede; }
+.ai-symbol, .section-heading-icon { color: var(--wb-accent); }
+.ai-symbol { background: var(--wb-accent-soft); }
+.section-card { background: rgba(255,255,255,.72); }
+.plan-card { background: rgba(255,255,255,.7); border-color: #efebe4; }
+.button { border-color: #eae4db; background: rgba(255,255,255,.82); }
+.button:hover { border-color: #f2dec0; background: #fefcf9; }
+.button.primary, .mobile-add { background: linear-gradient(135deg, #e0a04d, #bc7627); }
+.identity-hero-icon, .identity-mini-icon { background: var(--wb-accent-soft); color: var(--wb-accent-strong); }
+.native-progress, .progress-line { accent-color: var(--wb-accent); }
+.mobile-nav { background: rgba(254,252,250,.95); border-top-color: #eee9e1; }
+.mobile-nav-item.active { color: var(--wb-accent-strong); }
+.auth-screen { background: radial-gradient(ellipse at 12% 10%, #faf3e9 0%, transparent 38%), radial-gradient(ellipse at 90% 90%, #e1f2eb 0%, transparent 34%), var(--wb-canvas); }
+.canvas-toolbar { padding: 8px 12px; border: 1px solid #f3ece1; border-radius: 14px; background: rgba(255,255,255,.58); }
+.canvas-tile { --module-bg: rgba(255,255,255,.82); }
+.canvas-editing .canvas-tile { box-shadow: 0 0 0 2px rgba(225,179,109,.12), 0 10px 26px rgba(150,115,63,.10); }
+.canvas-controls { background: rgba(252,247,240,.92); }
+@media(max-width:640px) {
+  .hero, .card, .canvas-tile { border-radius: 20px; }
+  .main-content { padding-top: 24px; }
+}

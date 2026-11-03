@@ -1,0 +1,1408 @@
+(() => {
+  'use strict';
+
+  const LOCALES = [
+    {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
+    {id:'ko', label:'한국어'}, {id:'fr', label:'Français'}, {id:'es', label:'Español'}, {id:'de', label:'Deutsch'}
+  ];
+  const AI_PROTOCOLS = {
+    'openai-compatible': {defaultBase:'https://api.openai.com/v1', hint:'baseOpenAI'},
+    'google-gemini': {defaultBase:'https://generativelanguage.googleapis.com/v1beta', hint:'baseGemini'},
+    anthropic: {defaultBase:'https://api.anthropic.com/v1', hint:'baseAnthropic'}
+  };
+  const AI_COPY = {
+    'zh-CN': {protocol:'API 协议',openai:'OpenAI 兼容协议',gemini:'Google Gemini API',anthropic:'Anthropic Messages API',protocolHint:'选择服务商提供的 API 协议。大多数代理和自托管服务可选“OpenAI 兼容协议”。',baseOpenAI:'填写到 /v1 即可；自动补全 /models 和 /chat/completions。示例：https://api.openai.com/v1',baseGemini:'填写到 /v1beta 即可；自动补全 /models 和 /models/{模型}:generateContent。示例：https://generativelanguage.googleapis.com/v1beta',baseAnthropic:'填写到 /v1 即可；自动补全 /models 和 /messages。示例：https://api.anthropic.com/v1',fetchModels:'拉取模型',fetchingModels:'正在拉取…',modelsFetched:'已拉取 {count} 个模型',modelsEmpty:'接口可访问，但没有返回可用模型。',modelPlaceholder:'手动输入模型 ID',modelSelectPrompt:'请选择一个模型',modelManualHint:'拉取后从上方列表中选择；也可以在下面手动输入模型 ID。'},
+    en: {protocol:'API protocol',openai:'OpenAI-compatible',gemini:'Google Gemini API',anthropic:'Anthropic Messages API',protocolHint:'Choose the provider API format. Most proxies and self-hosted services use OpenAI-compatible.',baseOpenAI:'Enter the base through /v1; /models and /chat/completions are appended automatically. Example: https://api.openai.com/v1',baseGemini:'Enter the base through /v1beta; /models and /models/{model}:generateContent are appended automatically. Example: https://generativelanguage.googleapis.com/v1beta',baseAnthropic:'Enter the base through /v1; /models and /messages are appended automatically. Example: https://api.anthropic.com/v1',fetchModels:'Fetch models',fetchingModels:'Fetching…',modelsFetched:'Fetched {count} models',modelsEmpty:'The endpoint responded but returned no available models.',modelPlaceholder:'Enter model ID manually',modelSelectPrompt:'Select a model',modelManualHint:'Choose a model from the list above, or enter a model ID manually below.'},
+    ja: {protocol:'API プロトコル',openai:'OpenAI 互換',gemini:'Google Gemini API',anthropic:'Anthropic Messages API',protocolHint:'プロバイダーの API 形式を選択します。多くのプロキシやセルフホストサービスは OpenAI 互換です。',baseOpenAI:'/v1 まで入力すると、/models と /chat/completions を自動で追加します。例：https://api.openai.com/v1',baseGemini:'/v1beta まで入力すると、/models と /models/{model}:generateContent を追加します。例：https://generativelanguage.googleapis.com/v1beta',baseAnthropic:'/v1 まで入力すると、/models と /messages を追加します。例：https://api.anthropic.com/v1',fetchModels:'モデルを取得',fetchingModels:'取得中…',modelsFetched:'{count} 件のモデルを取得しました',modelsEmpty:'接続できましたが、利用可能なモデルはありません。',modelPlaceholder:'モデル ID を手動で入力',modelSelectPrompt:'モデルを選択',modelManualHint:'取得後に上の一覧から選択するか、下にモデル ID を手動で入力してください。'},
+    ko: {protocol:'API 프로토콜',openai:'OpenAI 호환',gemini:'Google Gemini API',anthropic:'Anthropic Messages API',protocolHint:'서비스의 API 형식을 선택하세요. 대부분의 프록시와 자체 호스팅 서비스는 OpenAI 호환을 사용합니다.',baseOpenAI:'/v1까지 입력하면 /models와 /chat/completions를 자동으로 추가합니다. 예: https://api.openai.com/v1',baseGemini:'/v1beta까지 입력하면 /models와 /models/{model}:generateContent를 자동으로 추가합니다. 예: https://generativelanguage.googleapis.com/v1beta',baseAnthropic:'/v1까지 입력하면 /models와 /messages를 자동으로 추가합니다. 예: https://api.anthropic.com/v1',fetchModels:'모델 가져오기',fetchingModels:'가져오는 중…',modelsFetched:'모델 {count}개를 가져왔습니다',modelsEmpty:'연결되었지만 사용 가능한 모델이 없습니다.',modelPlaceholder:'모델 ID 직접 입력',modelSelectPrompt:'모델 선택',modelManualHint:'가져온 뒤 위 목록에서 선택하거나 아래에 모델 ID를 직접 입력하세요.'},
+    fr: {protocol:'Protocole API',openai:'Compatible OpenAI',gemini:'API Google Gemini',anthropic:'API Anthropic Messages',protocolHint:'Choisissez le format API du fournisseur. La plupart des proxys et services auto-hébergés sont compatibles OpenAI.',baseOpenAI:'Saisissez jusqu’à /v1 ; /models et /chat/completions seront ajoutés. Exemple : https://api.openai.com/v1',baseGemini:'Saisissez jusqu’à /v1beta ; /models et /models/{model}:generateContent seront ajoutés. Exemple : https://generativelanguage.googleapis.com/v1beta',baseAnthropic:'Saisissez jusqu’à /v1 ; /models et /messages seront ajoutés. Exemple : https://api.anthropic.com/v1',fetchModels:'Charger les modèles',fetchingModels:'Chargement…',modelsFetched:'{count} modèles chargés',modelsEmpty:'Le service répond, mais aucun modèle disponible n’a été renvoyé.',modelPlaceholder:'Saisissez l’identifiant du modèle',modelSelectPrompt:'Choisissez un modèle',modelManualHint:'Choisissez dans la liste ci-dessus ou saisissez un ID de modèle ci-dessous.'},
+    es: {protocol:'Protocolo de API',openai:'Compatible con OpenAI',gemini:'API de Google Gemini',anthropic:'API Anthropic Messages',protocolHint:'Elige el formato de API del proveedor. La mayoría de proxies y servicios propios usan OpenAI compatible.',baseOpenAI:'Introduce la base hasta /v1; se añadirán /models y /chat/completions. Ejemplo: https://api.openai.com/v1',baseGemini:'Introduce la base hasta /v1beta; se añadirán /models y /models/{model}:generateContent. Ejemplo: https://generativelanguage.googleapis.com/v1beta',baseAnthropic:'Introduce la base hasta /v1; se añadirán /models y /messages. Ejemplo: https://api.anthropic.com/v1',fetchModels:'Obtener modelos',fetchingModels:'Obteniendo…',modelsFetched:'Se obtuvieron {count} modelos',modelsEmpty:'El servicio respondió, pero no devolvió modelos disponibles.',modelPlaceholder:'Escribe el ID del modelo',modelSelectPrompt:'Elige un modelo',modelManualHint:'Elige un modelo de la lista o escribe su ID manualmente debajo.'},
+    de: {protocol:'API-Protokoll',openai:'OpenAI-kompatibel',gemini:'Google Gemini API',anthropic:'Anthropic Messages API',protocolHint:'Wählen Sie das API-Format des Anbieters. Die meisten Proxys und selbst gehosteten Dienste sind OpenAI-kompatibel.',baseOpenAI:'Bis /v1 eingeben; /models und /chat/completions werden ergänzt. Beispiel: https://api.openai.com/v1',baseGemini:'Bis /v1beta eingeben; /models und /models/{model}:generateContent werden ergänzt. Beispiel: https://generativelanguage.googleapis.com/v1beta',baseAnthropic:'Bis /v1 eingeben; /models und /messages werden ergänzt. Beispiel: https://api.anthropic.com/v1',fetchModels:'Modelle laden',fetchingModels:'Wird geladen…',modelsFetched:'{count} Modelle geladen',modelsEmpty:'Der Endpunkt antwortet, hat aber keine verfügbaren Modelle geliefert.',modelPlaceholder:'Modell-ID manuell eingeben',modelSelectPrompt:'Modell auswählen',modelManualHint:'Wählen Sie oben ein Modell aus oder geben Sie unten eine Modell-ID ein.'}
+	  };
+	  const aiCopy = key => (AI_COPY[state.data?.language] || AI_COPY['zh-CN'])[key];
+	  const AI_CHAT_COPY = {
+	    'zh-CN': {placeholder:'问 AI 一个问题（需要时会联网搜索）',ask:'联网提问',asking:'正在搜索并回答…',sources:'来源',noSources:'本次回答没有可展示的网页来源。',evidence:'依据：'},
+	    en: {placeholder:'Ask AI (it will search the web when useful)',ask:'Ask with web search',asking:'Searching and answering…',sources:'Sources',noSources:'No web sources to show for this answer.',evidence:'Evidence:'},
+	    ja: {placeholder:'AI に質問（必要に応じてウェブ検索）',ask:'ウェブ検索して質問',asking:'検索して回答中…',sources:'出典',noSources:'表示できるウェブ出典はありません。',evidence:'根拠：'},
+	    ko: {placeholder:'AI에게 질문 (필요한 경우 웹 검색)',ask:'웹 검색 질문',asking:'검색하고 답변하는 중…',sources:'출처',noSources:'표시할 웹 출처가 없습니다.',evidence:'근거:'},
+	    fr: {placeholder:'Posez une question (recherche web si utile)',ask:'Demander avec recherche web',asking:'Recherche et réponse…',sources:'Sources',noSources:'Aucune source web à afficher.',evidence:'Éléments :'},
+	    es: {placeholder:'Pregunta a la IA (buscará en la web si hace falta)',ask:'Preguntar con búsqueda web',asking:'Buscando y respondiendo…',sources:'Fuentes',noSources:'No hay fuentes web para mostrar.',evidence:'Evidencia:'},
+	    de: {placeholder:'Frage die KI (sucht bei Bedarf im Web)',ask:'Mit Websuche fragen',asking:'Suche und Antwort…',sources:'Quellen',noSources:'Keine Webquellen zum Anzeigen.',evidence:'Beleg:'}
+	  };
+		  const ac = key => (AI_CHAT_COPY[state.data?.language] || AI_CHAT_COPY['zh-CN'])[key];
+  const PILOT_COPY = {
+    'zh-CN': {title:'工作台管家试点',badge:'只读试点',description:'固定测试 2027 考研日期：公开问题与官方摘录会发送至免费搜索及已配置的模型服务；不读取或更改工作台数据。',run:'测试官方检索',running:'正在检索…',connect:'请先连接 AI 服务。',loading:'正在调用普通检索工具并核验官方来源；模型首轮可能较慢，请勿重复点击。',answerLabel:'模型回复：',unavailable:'当前环境尚未启用此试点。',invalid:'本次未返回完整的工具调用和官方来源。',probeQuestion:'2027年全国硕士研究生招生考试初试日期是什么？请引用官方公告。',timingLabel:'耗时'},
+    en: {title:'Workbench steward pilot',badge:'Read-only pilot',description:'Fixed 2027 exam-date test. Public questions and official excerpts go to free search and your model provider. No workbench data is read or changed.',run:'Test official search',running:'Searching…',connect:'Connect an AI service first.',loading:'Calling a regular search tool and verifying official sources. The first model response may be slow; do not click again.',answerLabel:'Model reply:',unavailable:'This pilot is not enabled here.',invalid:'A complete tool result and official sources were not returned.',probeQuestion:'Find the official 2027 Chinese postgraduate exam dates.',timingLabel:'Time'},
+    ja: {title:'ワークベンチ管家パイロット',badge:'読み取り専用',description:'2027年の試験日を固定テスト。公開質問と公式抜粋を無料検索と設定済みモデルに送信します。作業データの読み書きはしません。',run:'公式検索をテスト',running:'検索中…',connect:'先に AI サービスを接続してください。',loading:'通常の検索ツールで公式出典を確認中。初回のモデル応答には時間がかかる場合があります。',answerLabel:'モデルの応答：',unavailable:'この環境では未有効です。',invalid:'完全なツール結果と公式出典がありません。',probeQuestion:'2027年中国大学院入試の公式日程を調べてください。',timingLabel:'所要時間'},
+    ko: {title:'워크벤치 도우미 파일럿',badge:'읽기 전용',description:'2027년 시험일 고정 테스트. 공개 질문과 공식 발췌문을 무료 검색 및 설정된 모델로 전송하며 작업 데이터는 읽거나 바꾸지 않습니다.',run:'공식 검색 테스트',running:'검색 중…',connect:'먼저 AI 서비스를 연결하세요.',loading:'일반 검색 도구로 공식 출처 확인 중입니다. 첫 모델 응답은 느릴 수 있습니다.',answerLabel:'모델 응답:',unavailable:'이 환경에서는 비활성입니다.',invalid:'완전한 도구 결과와 공식 출처가 없습니다.',probeQuestion:'2027년 중국 대학원 입시 공식 날짜를 찾아주세요.',timingLabel:'시간'},
+    fr: {title:'Pilote de l’assistant du bureau',badge:'Lecture seule',description:'Test fixe des dates 2027. Question publique et extraits officiels transmis à la recherche gratuite et au modèle configuré. Aucune donnée du bureau lue ou modifiée.',run:'Tester les sources officielles',running:'Recherche…',connect:'Connectez un service IA.',loading:'Vérification des sources par un outil classique. La première réponse peut être lente.',answerLabel:'Réponse du modèle :',unavailable:'Pilote non activé ici.',invalid:'Résultat complet et sources officielles absents.',probeQuestion:'Cherchez les dates officielles du concours chinois de master 2027.',timingLabel:'Durée'},
+    es: {title:'Piloto del asistente del espacio',badge:'Solo lectura',description:'Prueba fija de fechas de 2027. La pregunta pública y extractos oficiales se envían a búsqueda gratuita y al modelo configurado. No lee ni cambia datos del espacio.',run:'Probar búsqueda oficial',running:'Buscando…',connect:'Conecta un servicio de IA.',loading:'Verificando fuentes con una herramienta normal. La primera respuesta puede tardar.',answerLabel:'Respuesta del modelo:',unavailable:'Piloto no activado aquí.',invalid:'Faltan el resultado completo y fuentes oficiales.',probeQuestion:'Busca las fechas oficiales del examen chino de posgrado de 2027.',timingLabel:'Tiempo'},
+	    de: {title:'Pilot des Workbench-Assistenten',badge:'Nur lesend',description:'Fester Test der Prüfungstermine 2027. Öffentliche Frage und amtliche Auszüge gehen an kostenlose Suche und den gewählten Modellanbieter. Keine Workbench-Daten werden gelesen oder geändert.',run:'Amtliche Suche testen',running:'Suche…',connect:'Zuerst einen KI-Dienst verbinden.',loading:'Amtliche Quellen mit einem normalen Werkzeug prüfen. Die erste Modellantwort kann langsam sein.',answerLabel:'Modellantwort:',unavailable:'Pilot hier nicht aktiviert.',invalid:'Vollständiges Werkzeugergebnis und amtliche Quellen fehlen.',probeQuestion:'Suche die amtlichen Termine der chinesischen Masterprüfung 2027.',timingLabel:'Dauer'}
+	  };
+	  const pilotCopy = key => (PILOT_COPY[state.data?.language] || PILOT_COPY['zh-CN'])[key];
+	  const HERMES_AGENT_COPY = {
+    'zh-CN': {title:'Hermes Agent 试点',badge:'合成只读 / 写前确认',description:'Agent 会自行判断是否使用工具。仅访问合成试点数据；回答须通过计算校验或与实际工具结果核对，否则不显示。更改只生成精确提案，需你明确确认后才可另行执行。',placeholder:'直接向 Agent 提问…',ask:'问 Agent',asking:'Agent 正在处理…',connect:'请先连接 AI 服务。',direct:'本次直接回答，未调用工作台工具。',tools:'本次调用的工作台工具：',toolEvents:'工具状态：',toolStarted:'已启动',toolCompleted:'已完成',toolFailed:'失败'},
+    en: {title:'Hermes Agent pilot',badge:'Synthetic read-only / confirm before writes',description:'The agent chooses whether to use tools. This pilot uses synthetic data only; answers must pass calculation checks or match an actual tool result, otherwise they are not shown. Changes remain exact proposals and require your explicit approval before any separate action.',placeholder:'Ask the Agent…',ask:'Ask Agent',asking:'Agent is working…',connect:'Connect an AI service first.',direct:'Answered directly without a workbench tool.',tools:'Workbench tools used:',toolEvents:'Tool status:',toolStarted:'started',toolCompleted:'completed',toolFailed:'failed'}
+	  };
+	  const hac = key => (HERMES_AGENT_COPY[state.data?.language] || HERMES_AGENT_COPY.en)[key];
+	  const HERMES_TOOL_LABELS = {
+    'zh-CN': {read_pilot_fixture:'读取合成示例任务（只读）',read_pilot_activity:'读取合成活动记录（只读）',propose_workbench_change:'生成变更提案（未写入）'},
+    en: {read_pilot_fixture:'Read synthetic example task (read-only)',read_pilot_activity:'Read synthetic activity (read-only)',propose_workbench_change:'Prepare change proposal (not applied)'}
+	  };
+	  const hermesToolLabel = name => {
+	    const key = String(name).split('__').pop();
+	    return (HERMES_TOOL_LABELS[state.data?.language] || HERMES_TOOL_LABELS.en)[key] || key;
+	  };
+		  const OPENLIST_COPY = {
+	    'zh-CN': {title:'网盘管理', description:'在工作台里管理网盘，登录工作台后自动进入。', action:'打开网盘'},
+	    en: {title:'Cloud drive management', description:'Manage storage inside the workbench. Sign-in follows the workbench session.', action:'Open storage'},
+    ja: {title:'クラウドドライブ管理', description:'OpenList の管理画面で初期設定またはログインを行います。学習者モジュールでは Baidu の資料閲覧と対応形式のプレビューができます。', action:'管理画面を開く'},
+    ko: {title:'클라우드 드라이브 관리', description:'OpenList 관리 화면에서 초기 설정하거나 로그인하세요. 학습자 모듈에서 Baidu 파일 탐색과 지원 형식 미리보기를 사용할 수 있습니다.', action:'관리 화면 열기'},
+    fr: {title:'Gestion du cloud', description:'Ouvrez l’interface OpenList pour la configuration ou la connexion. Le module Apprenant parcourt maintenant les fichiers Baidu et prévisualise les formats pris en charge.', action:'Ouvrir la gestion'},
+    es: {title:'Gestión de la nube', description:'Abre la interfaz de OpenList para configurarla o iniciar sesión. El módulo Aprendiz ya permite explorar archivos de Baidu y previsualizar formatos compatibles.', action:'Abrir gestión'},
+    de: {title:'Cloud-Laufwerk verwalten', description:'Öffne die OpenList-Verwaltung zur Einrichtung oder Anmeldung. Das Lernmodul kann jetzt Baidu-Dateien durchsuchen und unterstützte Formate anzeigen.', action:'Verwaltung öffnen'}
+  };
+  const openlistCopy = key => (OPENLIST_COPY[state.data?.language] || OPENLIST_COPY['zh-CN'])[key];
+  const OPENLIST_URL = '/openlist/@manage/settings';
+  const MODULE_UI = {
+    'zh-CN': {field:'所属模块', learner:'学习者', worker:'工作者', identity:'通用身份'}, en:{field:'Module',learner:'Learner',worker:'Worker',identity:'Generic identity'},
+    ja:{field:'モジュール',learner:'学習者',worker:'ワーカー',identity:'汎用アイデンティティ'}, ko:{field:'모듈',learner:'학습자',worker:'워커',identity:'일반 아이덴티티'},
+    fr:{field:'Module associé',learner:'Apprenant',worker:'Professionnel',identity:'Identité générique'}, es:{field:'Módulo',learner:'Aprendiz',worker:'Profesional',identity:'Identidad genérica'},
+    de:{field:'Zugehöriges Modul',learner:'Lernende',worker:'Arbeit',identity:'Allgemeine Identität'}
+  };
+  const moduleUi = () => MODULE_UI[state.data?.language] || MODULE_UI['zh-CN'];
+  const moduleName = id => moduleUi()[id] || state.modules.find(x=>x.id===id)?.name || id;
+  function aiProtocolId(value) {
+    const id=String(value||'').trim().toLowerCase();
+    if (AI_PROTOCOLS[id]) return id;
+    if (id.includes('gemini')||id.includes('google')) return 'google-gemini';
+    if (id.includes('anthropic')||id.includes('claude')) return 'anthropic';
+    return 'openai-compatible';
+  }
+  const L = {
+    'zh-CN': {
+      overview:'个人总览', overviewSubtitle:'跨身份计划与待办，由 AI 为你整理', aiOverview:'总览 AI', aiAggregated:'已汇总各身份的计划与未完成事项。', aiConfigured:'已连接', aiUnconfigured:'尚未连接', aiLocal:'本地整理', viewDetails:'查看详情', runAI:'生成建议', configureAI:'连接 AI',
+      pendingTasks:'待处理事项', all:'全部', weeklyPlan:'身份计划', allPlans:'查看全部', weekPlan:'本周计划', completed:'已完成', remaining:'待完成', progress:'进度', addTask:'添加待办', addIdentity:'添加身份', globalSearch:'全局搜索', notifications:'通知', settings:'设置', home:'首页', identities:'身份', search:'搜索', me:'我的',
+      today:'今天', tomorrow:'明天', yesterday:'昨天', noTasks:'暂时没有待处理事项', emptyTasks:'一切都已安排妥当。添加一项新待办，继续向前。', markDone:'标记完成', undo:'恢复待办', delete:'删除', cancel:'取消', save:'保存', title:'名称', taskTitle:'待办内容', identity:'所属身份', dueAt:'截止时间', description:'描述', identityName:'身份名称', weeklyGoal:'每周计划数',
+      taskCreated:'待办已添加', taskUpdated:'待办已更新', taskDeleted:'待办已删除', identityCreated:'身份已创建', identityUpdated:'身份已更新', identityDeleted:'身份已删除', settingsSaved:'设置已保存', taskDeleteConfirm:'确定删除这项待办吗？', identityDeleteConfirm:'删除此身份及其全部待办？此操作无法撤销。',
+      workbenchName:'工作台名称', workbenchNameHint:'你可以随时在这里更改显示名称。', language:'界面语言', aiSettings:'AI 服务', provider:'服务名称', baseUrl:'接口地址', model:'模型名称', apiKey:'API Key', apiKeyPlaceholder:'输入服务商提供的 API Key', apiKeyKeep:'已配置时留空即可保留当前 Key', saveAI:'保存 AI 配置', clearAI:'移除 AI 配置', aiSaved:'AI 配置已保存', aiCleared:'AI 配置已移除', aiMissing:'先连接 AI 服务', aiResult:'本周建议', aiFailed:'暂时无法取得 AI 建议', localSummary:'这是基于当前待办整理的概览。你可以在设置中连接 AI 服务，生成更个性化的建议。',
+      logout:'退出登录', logoutConfirm:'确定退出当前工作台吗？', setupTitle:'创建你的工作台', setupCopy:'设置一个密码，之后用它登录。', setupPassword:'设置密码（至少 8 位）', confirmPassword:'再次输入密码', createWorkspace:'创建工作台', loginTitle:'欢迎回来', loginCopy:'输入工作台密码继续。', signIn:'登录', password:'密码', passwordHint:'你的密码只用于此工作台登录。',
+      searchTitle:'搜索结果', noResults:'没有找到匹配的内容。', noSearch:'输入关键词，搜索待办和身份。', selectIdentity:'选择一个身份', taskHint:'把它放进合适的身份，稍后可以再调整。', identityDetails:'身份信息', editIdentity:'编辑身份', newIdentity:'新建身份', saveChanges:'保存更改', settingsTitle:'工作台设置', doneLabel:'已完成', overdue:'已逾期', dueSoon:'即将到期', openTasks:'未完成', allTasks:'全部待办', completedTasks:'已完成', todayAt:'今天', searchPlaceholder:'搜索内容、待办、身份…', greeting:'在不同的角色中，成为更完整的自己', overviewEmpty:'目前还没有身份计划，创建一个身份开始整理。', identityEmpty:'为这个身份添加第一项待办。', noDescription:'为这个身份添加一段简短描述。', logoutFailed:'退出失败，请再试一次。', authShort:'密码至少需要 8 个字符。', authMismatch:'两次输入的密码不一致。', nameRequired:'请填写工作台名称。', taskRequired:'请填写待办内容。', identityRequired:'请填写身份名称。', weeklyGoalHint:'用于显示每周进展。', deleting:'正在删除…', saving:'正在保存…', generating:'正在整理…', addFirstTask:'添加第一项待办', edit:'编辑', close:'关闭', openIdentity:'打开身份', appTagline:'你的计划，在这里汇聚', allIdentities:'所有身份', searchEmpty:'试试其他关键词。', taskCount:'项待办', taskAddedTo:'已加入', summaryIntro:'你有 {open} 项待处理，已完成 {done} 项。', summaryPriority:'优先安排「{task}」，为本周重点留出时间。', summaryClear:'目前没有未完成待办，做得不错。', workbench:'工作台'
+    },
+    en: {
+      overview:'Overview', overviewSubtitle:'Plans and tasks across your identities, brought together by AI', aiOverview:'Overview AI', aiAggregated:'Plans and unfinished tasks from every identity, in one place.', aiConfigured:'Connected', aiUnconfigured:'Not connected', aiLocal:'Local overview', viewDetails:'View details', runAI:'Get suggestions', configureAI:'Connect AI',
+      pendingTasks:'To do', all:'All', weeklyPlan:'Identity plans', allPlans:'View all', weekPlan:'This week', completed:'Completed', remaining:'Remaining', progress:'Progress', addTask:'Add task', addIdentity:'Add identity', globalSearch:'Search', notifications:'Notifications', settings:'Settings', home:'Home', identities:'Identities', search:'Search', me:'Me',
+      today:'Today', tomorrow:'Tomorrow', yesterday:'Yesterday', noTasks:'Nothing waiting on you', emptyTasks:'You’re all caught up. Add a task whenever you’re ready.', markDone:'Mark complete', undo:'Reopen task', delete:'Delete', cancel:'Cancel', save:'Save', title:'Name', taskTitle:'Task', identity:'Identity', dueAt:'Due date', description:'Description', identityName:'Identity name', weeklyGoal:'Weekly goal',
+      taskCreated:'Task added', taskUpdated:'Task updated', taskDeleted:'Task deleted', identityCreated:'Identity created', identityUpdated:'Identity updated', identityDeleted:'Identity deleted', settingsSaved:'Settings saved', taskDeleteConfirm:'Delete this task?', identityDeleteConfirm:'Delete this identity and all its tasks? This cannot be undone.',
+      workbenchName:'Workspace name', workbenchNameHint:'You can change the name shown in the app at any time.', language:'Interface language', aiSettings:'AI service', provider:'Service name', baseUrl:'API base URL', model:'Model', apiKey:'API key', apiKeyPlaceholder:'Enter the API key from your provider', apiKeyKeep:'Leave blank to keep the current key', saveAI:'Save AI settings', clearAI:'Remove AI settings', aiSaved:'AI settings saved', aiCleared:'AI settings removed', aiMissing:'Connect an AI service first', aiResult:'Suggestions for this week', aiFailed:'Could not get suggestions right now', localSummary:'This overview is based on your current tasks. Connect an AI service in Settings for tailored suggestions.',
+      logout:'Sign out', logoutConfirm:'Sign out of this workbench?', setupTitle:'Create your workbench', setupCopy:'Set a password to use when you sign in.', setupPassword:'Create password (at least 8 characters)', confirmPassword:'Confirm password', createWorkspace:'Create workbench', loginTitle:'Welcome back', loginCopy:'Enter your workbench password to continue.', signIn:'Sign in', password:'Password', passwordHint:'Your password is used to sign in to this workbench.',
+      searchTitle:'Search results', noResults:'No matches found.', noSearch:'Search tasks and identities by keyword.', selectIdentity:'Choose an identity', taskHint:'Choose where this task belongs. You can change it later.', identityDetails:'Identity details', editIdentity:'Edit identity', newIdentity:'New identity', saveChanges:'Save changes', settingsTitle:'Workspace settings', doneLabel:'Done', overdue:'Overdue', dueSoon:'Due soon', openTasks:'Open', allTasks:'All tasks', completedTasks:'Completed', todayAt:'Today', searchPlaceholder:'Search tasks, plans, identities…', greeting:'Grow into every role you play', overviewEmpty:'No identity plans yet. Add an identity to get started.', identityEmpty:'Add the first task for this identity.', noDescription:'Add a short description for this identity.', logoutFailed:'Could not sign out. Please try again.', authShort:'Use at least 8 characters for your password.', authMismatch:'The passwords do not match.', nameRequired:'Enter a workspace name.', taskRequired:'Enter a task.', identityRequired:'Enter an identity name.', weeklyGoalHint:'Used to show weekly progress.', deleting:'Deleting…', saving:'Saving…', generating:'Working…', addFirstTask:'Add your first task', edit:'Edit', close:'Close', openIdentity:'Open identity', appTagline:'Your plans, gathered in one place', allIdentities:'All identities', searchEmpty:'Try another search term.', taskCount:'tasks', taskAddedTo:'Added to', summaryIntro:'You have {open} open tasks and {done} completed.', summaryPriority:'Prioritize “{task}” and save time for this week’s focus.', summaryClear:'Nothing is waiting on you right now. Nice work.', workbench:'Workbench'
+    },
+    ja: {
+      overview:'全体 overview', overviewSubtitle:'複数の役割の計画とタスクをまとめます', aiOverview:'概要 AI', aiAggregated:'すべての役割の計画と未完了タスクをまとめました。', aiConfigured:'接続済み', aiUnconfigured:'未接続', aiLocal:'ローカル概要', viewDetails:'詳細を見る', runAI:'提案を生成', configureAI:'AI を接続', pendingTasks:'未完了タスク', all:'すべて', weeklyPlan:'役割ごとの計画', allPlans:'すべて見る', weekPlan:'今週の計画', completed:'完了', remaining:'未完了', progress:'進捗', addTask:'タスクを追加', addIdentity:'役割を追加', globalSearch:'検索', notifications:'通知', settings:'設定', home:'ホーム', identities:'役割', search:'検索', me:'マイページ',
+      today:'今日', tomorrow:'明日', yesterday:'昨日', noTasks:'未完了タスクはありません', emptyTasks:'すべて完了しました。必要なときにタスクを追加できます。', markDone:'完了にする', undo:'未完了に戻す', delete:'削除', cancel:'キャンセル', save:'保存', title:'名前', taskTitle:'タスク', identity:'役割', dueAt:'期限', description:'説明', identityName:'役割名', weeklyGoal:'週間目標', taskCreated:'タスクを追加しました', taskUpdated:'タスクを更新しました', taskDeleted:'タスクを削除しました', identityCreated:'役割を作成しました', identityUpdated:'役割を更新しました', identityDeleted:'役割を削除しました', settingsSaved:'設定を保存しました', taskDeleteConfirm:'このタスクを削除しますか？', identityDeleteConfirm:'この役割とすべてのタスクを削除しますか？元に戻せません。',
+      workbenchName:'ワークスペース名', workbenchNameHint:'アプリに表示する名前はいつでも変更できます。', language:'表示言語', aiSettings:'AI サービス', provider:'サービス名', baseUrl:'API ベース URL', model:'モデル', apiKey:'API キー', apiKeyPlaceholder:'プロバイダーの API キーを入力', apiKeyKeep:'現在のキーを保持するには空欄のままにします', saveAI:'AI 設定を保存', clearAI:'AI 設定を削除', aiSaved:'AI 設定を保存しました', aiCleared:'AI 設定を削除しました', aiMissing:'先に AI サービスを接続してください', aiResult:'今週の提案', aiFailed:'提案を取得できませんでした', localSummary:'現在のタスクから作成した概要です。設定で AI サービスを接続すると、提案を生成できます。',
+      logout:'ログアウト', logoutConfirm:'このワークスペースからログアウトしますか？', setupTitle:'ワークスペースを作成', setupCopy:'ログイン用のパスワードを設定します。', setupPassword:'パスワードを設定（8文字以上）', confirmPassword:'パスワードを再入力', createWorkspace:'作成', loginTitle:'おかえりなさい', loginCopy:'パスワードを入力してください。', signIn:'ログイン', password:'パスワード', passwordHint:'このワークスペースへのログインに使用します。',
+      searchTitle:'検索結果', noResults:'一致する項目がありません。', noSearch:'タスクや役割を検索します。', selectIdentity:'役割を選択', taskHint:'タスクの所属先を選択します。後から変更できます。', identityDetails:'役割の詳細', editIdentity:'役割を編集', newIdentity:'新しい役割', saveChanges:'変更を保存', settingsTitle:'ワークスペース設定', doneLabel:'完了', overdue:'期限切れ', dueSoon:'期限間近', openTasks:'未完了', allTasks:'すべてのタスク', completedTasks:'完了', todayAt:'今日', searchPlaceholder:'タスク、計画、役割を検索…', greeting:'さまざまな役割で、より自分らしく', overviewEmpty:'役割がまだありません。追加して始めましょう。', identityEmpty:'この役割に最初のタスクを追加します。', noDescription:'役割の説明を追加します。', logoutFailed:'ログアウトできませんでした。もう一度お試しください。', authShort:'パスワードは8文字以上にしてください。', authMismatch:'パスワードが一致しません。', nameRequired:'ワークスペース名を入力してください。', taskRequired:'タスクを入力してください。', identityRequired:'役割名を入力してください。', weeklyGoalHint:'週間の進捗表示に使用します。', deleting:'削除中…', saving:'保存中…', generating:'作成中…', addFirstTask:'最初のタスクを追加', edit:'編集', close:'閉じる', openIdentity:'役割を開く', appTagline:'計画をひとつに', allIdentities:'すべての役割', searchEmpty:'別のキーワードを試してください。', taskCount:'件', taskAddedTo:'追加先', summaryIntro:'未完了 {open} 件、完了 {done} 件です。', summaryPriority:'「{task}」を優先し、今週の重点に時間を確保しましょう。', summaryClear:'未完了タスクはありません。順調です。', workbench:'ワークスペース'
+    },
+    ko: {
+      overview:'전체 보기', overviewSubtitle:'여러 역할의 계획과 할 일을 한곳에 모아요', aiOverview:'전체 요약 AI', aiAggregated:'모든 역할의 계획과 미완료 항목을 모았습니다.', aiConfigured:'연결됨', aiUnconfigured:'연결 안 됨', aiLocal:'로컬 요약', viewDetails:'자세히 보기', runAI:'제안 받기', configureAI:'AI 연결', pendingTasks:'할 일', all:'전체', weeklyPlan:'역할별 계획', allPlans:'모두 보기', weekPlan:'이번 주 계획', completed:'완료', remaining:'남음', progress:'진행률', addTask:'할 일 추가', addIdentity:'역할 추가', globalSearch:'검색', notifications:'알림', settings:'설정', home:'홈', identities:'역할', search:'검색', me:'내 정보',
+      today:'오늘', tomorrow:'내일', yesterday:'어제', noTasks:'남은 할 일이 없어요', emptyTasks:'모든 일을 마쳤어요. 필요할 때 새 할 일을 추가하세요.', markDone:'완료로 표시', undo:'미완료로 되돌리기', delete:'삭제', cancel:'취소', save:'저장', title:'이름', taskTitle:'할 일', identity:'역할', dueAt:'마감 시간', description:'설명', identityName:'역할 이름', weeklyGoal:'주간 목표', taskCreated:'할 일을 추가했어요', taskUpdated:'할 일을 수정했어요', taskDeleted:'할 일을 삭제했어요', identityCreated:'역할을 만들었어요', identityUpdated:'역할을 수정했어요', identityDeleted:'역할을 삭제했어요', settingsSaved:'설정을 저장했어요', taskDeleteConfirm:'이 할 일을 삭제할까요?', identityDeleteConfirm:'이 역할과 모든 할 일을 삭제할까요? 되돌릴 수 없어요.',
+      workbenchName:'워크스페이스 이름', workbenchNameHint:'앱에 표시되는 이름은 언제든 바꿀 수 있어요.', language:'화면 언어', aiSettings:'AI 서비스', provider:'서비스 이름', baseUrl:'API 기본 주소', model:'모델', apiKey:'API 키', apiKeyPlaceholder:'서비스 제공자의 API 키 입력', apiKeyKeep:'기존 키를 유지하려면 비워 두세요', saveAI:'AI 설정 저장', clearAI:'AI 설정 삭제', aiSaved:'AI 설정을 저장했어요', aiCleared:'AI 설정을 삭제했어요', aiMissing:'먼저 AI 서비스를 연결하세요', aiResult:'이번 주 제안', aiFailed:'제안을 가져오지 못했어요', localSummary:'현재 할 일을 바탕으로 정리한 요약이에요. 설정에서 AI 서비스를 연결해 맞춤 제안을 받아보세요.',
+      logout:'로그아웃', logoutConfirm:'이 워크스페이스에서 로그아웃할까요?', setupTitle:'워크스페이스 만들기', setupCopy:'로그인할 때 사용할 비밀번호를 설정하세요.', setupPassword:'비밀번호 설정 (8자 이상)', confirmPassword:'비밀번호 확인', createWorkspace:'워크스페이스 만들기', loginTitle:'다시 오셨네요', loginCopy:'워크스페이스 비밀번호를 입력하세요.', signIn:'로그인', password:'비밀번호', passwordHint:'이 워크스페이스에 로그인할 때 사용해요.',
+      searchTitle:'검색 결과', noResults:'일치하는 항목이 없어요.', noSearch:'할 일과 역할을 검색해 보세요.', selectIdentity:'역할 선택', taskHint:'할 일이 속할 역할을 선택하세요. 나중에 바꿀 수 있어요.', identityDetails:'역할 정보', editIdentity:'역할 수정', newIdentity:'새 역할', saveChanges:'변경 저장', settingsTitle:'워크스페이스 설정', doneLabel:'완료', overdue:'기한 지남', dueSoon:'마감 임박', openTasks:'미완료', allTasks:'모든 할 일', completedTasks:'완료됨', todayAt:'오늘', searchPlaceholder:'할 일, 계획, 역할 검색…', greeting:'다양한 역할 속에서 더 온전한 나로', overviewEmpty:'아직 역할이 없어요. 역할을 추가해 시작하세요.', identityEmpty:'이 역할의 첫 할 일을 추가하세요.', noDescription:'역할에 대한 짧은 설명을 추가하세요.', logoutFailed:'로그아웃할 수 없어요. 다시 시도하세요.', authShort:'비밀번호는 8자 이상이어야 해요.', authMismatch:'비밀번호가 일치하지 않아요.', nameRequired:'워크스페이스 이름을 입력하세요.', taskRequired:'할 일을 입력하세요.', identityRequired:'역할 이름을 입력하세요.', weeklyGoalHint:'주간 진행률을 표시할 때 사용해요.', deleting:'삭제 중…', saving:'저장 중…', generating:'정리 중…', addFirstTask:'첫 할 일 추가', edit:'수정', close:'닫기', openIdentity:'역할 열기', appTagline:'계획을 한곳에 모아요', allIdentities:'모든 역할', searchEmpty:'다른 검색어를 입력해 보세요.', taskCount:'개', taskAddedTo:'추가됨', summaryIntro:'미완료 {open}개, 완료 {done}개예요.', summaryPriority:'“{task}”을(를) 먼저 하고 이번 주 중요한 일에 시간을 남겨 두세요.', summaryClear:'미완료 할 일이 없어요. 잘하고 있어요.', workbench:'워크스페이스'
+    },
+    fr: {
+      overview:'Vue d’ensemble', overviewSubtitle:'Vos projets et tâches réunis, tous rôles confondus', aiOverview:'Assistant général', aiAggregated:'Les projets et tâches à terminer de chaque rôle sont réunis ici.', aiConfigured:'Connecté', aiUnconfigured:'Non connecté', aiLocal:'Résumé local', viewDetails:'Voir les détails', runAI:'Obtenir des conseils', configureAI:'Connecter l’IA', pendingTasks:'À faire', all:'Tout', weeklyPlan:'Projets par rôle', allPlans:'Tout voir', weekPlan:'Cette semaine', completed:'Terminés', remaining:'Restants', progress:'Progression', addTask:'Ajouter une tâche', addIdentity:'Ajouter un rôle', globalSearch:'Recherche', notifications:'Notifications', settings:'Paramètres', home:'Accueil', identities:'Rôles', search:'Recherche', me:'Mon espace',
+      today:'Aujourd’hui', tomorrow:'Demain', yesterday:'Hier', noTasks:'Rien en attente', emptyTasks:'Tout est à jour. Ajoutez une tâche quand vous le souhaitez.', markDone:'Marquer comme terminée', undo:'Rouvrir la tâche', delete:'Supprimer', cancel:'Annuler', save:'Enregistrer', title:'Nom', taskTitle:'Tâche', identity:'Rôle', dueAt:'Échéance', description:'Description', identityName:'Nom du rôle', weeklyGoal:'Objectif hebdomadaire', taskCreated:'Tâche ajoutée', taskUpdated:'Tâche modifiée', taskDeleted:'Tâche supprimée', identityCreated:'Rôle créé', identityUpdated:'Rôle modifié', identityDeleted:'Rôle supprimé', settingsSaved:'Paramètres enregistrés', taskDeleteConfirm:'Supprimer cette tâche ?', identityDeleteConfirm:'Supprimer ce rôle et toutes ses tâches ? Cette action est irréversible.',
+      workbenchName:'Nom de l’espace', workbenchNameHint:'Vous pouvez modifier le nom affiché dans l’application à tout moment.', language:'Langue de l’interface', aiSettings:'Service IA', provider:'Nom du service', baseUrl:'URL de base de l’API', model:'Modèle', apiKey:'Clé API', apiKeyPlaceholder:'Saisissez la clé API de votre fournisseur', apiKeyKeep:'Laissez vide pour conserver la clé actuelle', saveAI:'Enregistrer la configuration IA', clearAI:'Supprimer la configuration IA', aiSaved:'Configuration IA enregistrée', aiCleared:'Configuration IA supprimée', aiMissing:'Connectez d’abord un service IA', aiResult:'Conseils pour la semaine', aiFailed:'Impossible d’obtenir des conseils pour le moment', localSummary:'Cet aperçu est basé sur vos tâches actuelles. Connectez un service IA dans les paramètres pour des suggestions personnalisées.',
+      logout:'Déconnexion', logoutConfirm:'Se déconnecter de cet espace ?', setupTitle:'Créer votre espace', setupCopy:'Choisissez un mot de passe pour vous connecter.', setupPassword:'Créer un mot de passe (8 caractères minimum)', confirmPassword:'Confirmer le mot de passe', createWorkspace:'Créer l’espace', loginTitle:'Ravi de vous revoir', loginCopy:'Saisissez votre mot de passe pour continuer.', signIn:'Se connecter', password:'Mot de passe', passwordHint:'Il sert uniquement à accéder à cet espace.',
+      searchTitle:'Résultats', noResults:'Aucun résultat.', noSearch:'Recherchez des tâches et des rôles.', selectIdentity:'Choisir un rôle', taskHint:'Choisissez le rôle auquel appartient cette tâche. Vous pourrez le modifier plus tard.', identityDetails:'Détails du rôle', editIdentity:'Modifier le rôle', newIdentity:'Nouveau rôle', saveChanges:'Enregistrer les modifications', settingsTitle:'Paramètres de l’espace', doneLabel:'Terminé', overdue:'En retard', dueSoon:'Bientôt dû', openTasks:'En cours', allTasks:'Toutes les tâches', completedTasks:'Terminées', todayAt:'Aujourd’hui', searchPlaceholder:'Rechercher des tâches, projets, rôles…', greeting:'Devenir pleinement soi dans chaque rôle', overviewEmpty:'Aucun projet de rôle pour le moment. Ajoutez un rôle pour commencer.', identityEmpty:'Ajoutez la première tâche de ce rôle.', noDescription:'Ajoutez une courte description à ce rôle.', logoutFailed:'Déconnexion impossible. Réessayez.', authShort:'Choisissez au moins 8 caractères.', authMismatch:'Les mots de passe ne correspondent pas.', nameRequired:'Saisissez le nom de l’espace.', taskRequired:'Saisissez une tâche.', identityRequired:'Saisissez un nom de rôle.', weeklyGoalHint:'Sert à afficher la progression hebdomadaire.', deleting:'Suppression…', saving:'Enregistrement…', generating:'Préparation…', addFirstTask:'Ajouter la première tâche', edit:'Modifier', close:'Fermer', openIdentity:'Ouvrir le rôle', appTagline:'Vos projets, au même endroit', allIdentities:'Tous les rôles', searchEmpty:'Essayez un autre terme.', taskCount:'tâches', taskAddedTo:'Ajouté à', summaryIntro:'Vous avez {open} tâches en cours et {done} terminées.', summaryPriority:'Priorisez « {task} » et gardez du temps pour vos objectifs de la semaine.', summaryClear:'Aucune tâche en attente pour le moment. Bravo.', workbench:'Espace'
+    },
+    es: {
+      overview:'Resumen', overviewSubtitle:'Planes y tareas de todas tus identidades, reunidos por IA', aiOverview:'IA de resumen', aiAggregated:'Aquí están los planes y tareas pendientes de cada identidad.', aiConfigured:'Conectada', aiUnconfigured:'Sin conectar', aiLocal:'Resumen local', viewDetails:'Ver detalles', runAI:'Obtener sugerencias', configureAI:'Conectar IA', pendingTasks:'Pendientes', all:'Todo', weeklyPlan:'Planes por identidad', allPlans:'Ver todos', weekPlan:'Esta semana', completed:'Completadas', remaining:'Pendientes', progress:'Progreso', addTask:'Añadir tarea', addIdentity:'Añadir identidad', globalSearch:'Buscar', notifications:'Notificaciones', settings:'Ajustes', home:'Inicio', identities:'Identidades', search:'Buscar', me:'Mi espacio',
+      today:'Hoy', tomorrow:'Mañana', yesterday:'Ayer', noTasks:'No tienes tareas pendientes', emptyTasks:'Todo está al día. Añade una tarea cuando quieras.', markDone:'Marcar como completada', undo:'Reabrir tarea', delete:'Eliminar', cancel:'Cancelar', save:'Guardar', title:'Nombre', taskTitle:'Tarea', identity:'Identidad', dueAt:'Fecha límite', description:'Descripción', identityName:'Nombre de identidad', weeklyGoal:'Objetivo semanal', taskCreated:'Tarea añadida', taskUpdated:'Tarea actualizada', taskDeleted:'Tarea eliminada', identityCreated:'Identidad creada', identityUpdated:'Identidad actualizada', identityDeleted:'Identidad eliminada', settingsSaved:'Ajustes guardados', taskDeleteConfirm:'¿Eliminar esta tarea?', identityDeleteConfirm:'¿Eliminar esta identidad y todas sus tareas? No se puede deshacer.',
+      workbenchName:'Nombre del espacio', workbenchNameHint:'Puedes cambiar el nombre que aparece en la aplicación cuando quieras.', language:'Idioma de la interfaz', aiSettings:'Servicio de IA', provider:'Nombre del servicio', baseUrl:'URL base de API', model:'Modelo', apiKey:'Clave de API', apiKeyPlaceholder:'Introduce la clave de API de tu proveedor', apiKeyKeep:'Déjalo vacío para conservar la clave actual', saveAI:'Guardar ajustes de IA', clearAI:'Quitar ajustes de IA', aiSaved:'Ajustes de IA guardados', aiCleared:'Ajustes de IA eliminados', aiMissing:'Conecta primero un servicio de IA', aiResult:'Sugerencias para esta semana', aiFailed:'No se pudieron obtener sugerencias', localSummary:'Este resumen se basa en tus tareas actuales. Conecta un servicio de IA en Ajustes para obtener sugerencias personalizadas.',
+      logout:'Cerrar sesión', logoutConfirm:'¿Cerrar sesión de este espacio?', setupTitle:'Crea tu espacio', setupCopy:'Elige una contraseña para iniciar sesión.', setupPassword:'Crear contraseña (mínimo 8 caracteres)', confirmPassword:'Confirmar contraseña', createWorkspace:'Crear espacio', loginTitle:'Qué bueno verte de nuevo', loginCopy:'Introduce la contraseña de tu espacio.', signIn:'Iniciar sesión', password:'Contraseña', passwordHint:'Se usa para iniciar sesión en este espacio.',
+      searchTitle:'Resultados', noResults:'No se encontraron coincidencias.', noSearch:'Busca tareas e identidades.', selectIdentity:'Elige una identidad', taskHint:'Elige a qué identidad pertenece la tarea. Puedes cambiarlo luego.', identityDetails:'Detalles de identidad', editIdentity:'Editar identidad', newIdentity:'Nueva identidad', saveChanges:'Guardar cambios', settingsTitle:'Ajustes del espacio', doneLabel:'Hecho', overdue:'Atrasada', dueSoon:'Próxima', openTasks:'Pendientes', allTasks:'Todas las tareas', completedTasks:'Completadas', todayAt:'Hoy', searchPlaceholder:'Buscar tareas, planes e identidades…', greeting:'Crece en cada uno de tus roles', overviewEmpty:'Aún no hay planes. Añade una identidad para empezar.', identityEmpty:'Añade la primera tarea de esta identidad.', noDescription:'Añade una breve descripción a esta identidad.', logoutFailed:'No se pudo cerrar sesión. Inténtalo de nuevo.', authShort:'La contraseña debe tener al menos 8 caracteres.', authMismatch:'Las contraseñas no coinciden.', nameRequired:'Introduce el nombre del espacio.', taskRequired:'Introduce una tarea.', identityRequired:'Introduce un nombre de identidad.', weeklyGoalHint:'Se usa para mostrar el progreso semanal.', deleting:'Eliminando…', saving:'Guardando…', generating:'Preparando…', addFirstTask:'Añadir primera tarea', edit:'Editar', close:'Cerrar', openIdentity:'Abrir identidad', appTagline:'Tus planes, en un solo lugar', allIdentities:'Todas las identidades', searchEmpty:'Prueba con otra palabra.', taskCount:'tareas', taskAddedTo:'Añadido a', summaryIntro:'Tienes {open} tareas pendientes y {done} completadas.', summaryPriority:'Prioriza «{task}» y reserva tiempo para lo más importante de esta semana.', summaryClear:'No tienes tareas pendientes ahora. ¡Buen trabajo!', workbench:'Espacio'
+    },
+    de: {
+      overview:'Übersicht', overviewSubtitle:'Pläne und Aufgaben aus allen Lebensbereichen, zentral gesammelt', aiOverview:'KI-Übersicht', aiAggregated:'Pläne und offene Aufgaben aus allen Bereichen an einem Ort.', aiConfigured:'Verbunden', aiUnconfigured:'Nicht verbunden', aiLocal:'Lokale Übersicht', viewDetails:'Details ansehen', runAI:'Vorschläge abrufen', configureAI:'KI verbinden', pendingTasks:'Offene Aufgaben', all:'Alle', weeklyPlan:'Pläne nach Bereich', allPlans:'Alle ansehen', weekPlan:'Diese Woche', completed:'Erledigt', remaining:'Offen', progress:'Fortschritt', addTask:'Aufgabe hinzufügen', addIdentity:'Bereich hinzufügen', globalSearch:'Suche', notifications:'Mitteilungen', settings:'Einstellungen', home:'Start', identities:'Bereiche', search:'Suche', me:'Mein Bereich',
+      today:'Heute', tomorrow:'Morgen', yesterday:'Gestern', noTasks:'Keine offenen Aufgaben', emptyTasks:'Alles erledigt. Füge bei Bedarf eine neue Aufgabe hinzu.', markDone:'Als erledigt markieren', undo:'Wieder öffnen', delete:'Löschen', cancel:'Abbrechen', save:'Speichern', title:'Name', taskTitle:'Aufgabe', identity:'Bereich', dueAt:'Fällig am', description:'Beschreibung', identityName:'Name des Bereichs', weeklyGoal:'Wochenziel', taskCreated:'Aufgabe hinzugefügt', taskUpdated:'Aufgabe aktualisiert', taskDeleted:'Aufgabe gelöscht', identityCreated:'Bereich erstellt', identityUpdated:'Bereich aktualisiert', identityDeleted:'Bereich gelöscht', settingsSaved:'Einstellungen gespeichert', taskDeleteConfirm:'Diese Aufgabe löschen?', identityDeleteConfirm:'Diesen Bereich samt allen Aufgaben löschen? Das lässt sich nicht rückgängig machen.',
+      workbenchName:'Name des Arbeitsbereichs', workbenchNameHint:'Den in der App angezeigten Namen kannst du jederzeit ändern.', language:'Anzeigesprache', aiSettings:'KI-Dienst', provider:'Dienstname', baseUrl:'API-Basis-URL', model:'Modell', apiKey:'API-Schlüssel', apiKeyPlaceholder:'API-Schlüssel deines Anbieters eingeben', apiKeyKeep:'Leer lassen, um den aktuellen Schlüssel beizubehalten', saveAI:'KI-Einstellungen speichern', clearAI:'KI-Einstellungen entfernen', aiSaved:'KI-Einstellungen gespeichert', aiCleared:'KI-Einstellungen entfernt', aiMissing:'Verbinde zuerst einen KI-Dienst', aiResult:'Vorschläge für diese Woche', aiFailed:'Vorschläge konnten nicht abgerufen werden', localSummary:'Diese Übersicht basiert auf deinen aktuellen Aufgaben. Verbinde in den Einstellungen einen KI-Dienst für persönliche Vorschläge.',
+      logout:'Abmelden', logoutConfirm:'Von diesem Arbeitsbereich abmelden?', setupTitle:'Arbeitsbereich erstellen', setupCopy:'Lege ein Passwort für die Anmeldung fest.', setupPassword:'Passwort erstellen (mindestens 8 Zeichen)', confirmPassword:'Passwort bestätigen', createWorkspace:'Arbeitsbereich erstellen', loginTitle:'Willkommen zurück', loginCopy:'Gib dein Arbeitsbereich-Passwort ein.', signIn:'Anmelden', password:'Passwort', passwordHint:'Damit meldest du dich in diesem Arbeitsbereich an.',
+      searchTitle:'Suchergebnisse', noResults:'Keine Treffer gefunden.', noSearch:'Aufgaben und Bereiche durchsuchen.', selectIdentity:'Bereich auswählen', taskHint:'Wähle den passenden Bereich für diese Aufgabe. Du kannst ihn später ändern.', identityDetails:'Bereichsdetails', editIdentity:'Bereich bearbeiten', newIdentity:'Neuer Bereich', saveChanges:'Änderungen speichern', settingsTitle:'Einstellungen des Arbeitsbereichs', doneLabel:'Erledigt', overdue:'Überfällig', dueSoon:'Demnächst fällig', openTasks:'Offen', allTasks:'Alle Aufgaben', completedTasks:'Erledigt', todayAt:'Heute', searchPlaceholder:'Aufgaben, Pläne und Bereiche suchen…', greeting:'In jeder Rolle ein Stück mehr du selbst', overviewEmpty:'Noch keine Pläne. Füge einen Bereich hinzu, um zu starten.', identityEmpty:'Füge die erste Aufgabe für diesen Bereich hinzu.', noDescription:'Füge eine kurze Beschreibung für diesen Bereich hinzu.', logoutFailed:'Abmelden fehlgeschlagen. Bitte versuche es erneut.', authShort:'Das Passwort muss mindestens 8 Zeichen lang sein.', authMismatch:'Die Passwörter stimmen nicht überein.', nameRequired:'Gib einen Namen für den Arbeitsbereich ein.', taskRequired:'Gib eine Aufgabe ein.', identityRequired:'Gib einen Bereichsnamen ein.', weeklyGoalHint:'Wird für die Wochenfortschrittsanzeige verwendet.', deleting:'Wird gelöscht…', saving:'Wird gespeichert…', generating:'Wird vorbereitet…', addFirstTask:'Erste Aufgabe hinzufügen', edit:'Bearbeiten', close:'Schließen', openIdentity:'Bereich öffnen', appTagline:'Deine Pläne an einem Ort', allIdentities:'Alle Bereiche', searchEmpty:'Versuche einen anderen Suchbegriff.', taskCount:'Aufgaben', taskAddedTo:'Hinzugefügt zu', summaryIntro:'Du hast {open} offene und {done} erledigte Aufgaben.', summaryPriority:'Priorisiere „{task}“ und halte Zeit für die wichtigsten Aufgaben dieser Woche frei.', summaryClear:'Aktuell ist nichts offen. Gut gemacht.', workbench:'Arbeitsbereich'
+    }
+  };
+
+  Object.assign(L['zh-CN'], {authLocked:'登录失败次数过多，此 IP 已封锁 {minutes} 分钟。'});
+  Object.assign(L.en, {authLocked:'Too many failed attempts. This IP is blocked for {minutes} minutes.'});
+  Object.assign(L.ja, {authLocked:'ログイン失敗が多すぎます。この IP は {minutes} 分間ブロックされています。'});
+  Object.assign(L.ko, {authLocked:'로그인 실패 횟수가 너무 많습니다. 이 IP는 {minutes}분 동안 차단됩니다.'});
+  Object.assign(L.fr, {authLocked:'Trop de tentatives échouées. Cette adresse IP est bloquée pendant {minutes} minutes.'});
+  Object.assign(L.es, {authLocked:'Demasiados intentos fallidos. Esta IP está bloqueada durante {minutes} minutos.'});
+  Object.assign(L.de, {authLocked:'Zu viele fehlgeschlagene Anmeldeversuche. Diese IP ist {minutes} Minuten gesperrt.'});
+
+  const NOTICE_COPY = {
+    'zh-CN': {events:'通知消息',noNotifications:'暂时没有通知',readAll:'全部标为已读',markRead:'标为已读',enablePush:'开启本设备后台推送',disablePush:'关闭本设备推送',pushIntro:'授权后，本设备可在工作台未打开时收到后续事件通知。',pushUnsupported:'当前浏览器或连接方式不支持推送，请使用 HTTPS 和支持通知的浏览器。',pushDenied:'浏览器通知权限已关闭，请在浏览器设置中允许。',pushOn:'本设备已开启后台推送。',pushOff:'本设备后台推送已关闭。',openNotice:'打开'},
+    en: {events:'Notifications',noNotifications:'No notifications yet',readAll:'Mark all as read',markRead:'Mark as read',enablePush:'Enable background push on this device',disablePush:'Turn off push on this device',pushIntro:'After permission is granted, this device can receive future event notifications while the workbench is closed.',pushUnsupported:'Push is unavailable in this browser or connection. Use HTTPS and a browser with notification support.',pushDenied:'Browser notifications are blocked. Allow them in browser settings.',pushOn:'Background push is enabled on this device.',pushOff:'Background push is turned off on this device.',openNotice:'Open'},
+    ja: {events:'通知',noNotifications:'通知はまだありません',readAll:'すべて既読にする',markRead:'既読にする',enablePush:'この端末でバックグラウンド通知を有効化',disablePush:'この端末の通知を無効化',pushIntro:'許可すると、ワークベンチを閉じていても今後のイベント通知を受け取れます。',pushUnsupported:'このブラウザーまたは接続では通知を利用できません。HTTPS 対応ブラウザーをお使いください。',pushDenied:'ブラウザーの通知がブロックされています。設定で許可してください。',pushOn:'この端末のバックグラウンド通知は有効です。',pushOff:'この端末の通知を無効にしました。',openNotice:'開く'},
+    ko: {events:'알림',noNotifications:'아직 알림이 없습니다',readAll:'모두 읽음으로 표시',markRead:'읽음으로 표시',enablePush:'이 기기에서 백그라운드 푸시 켜기',disablePush:'이 기기의 푸시 끄기',pushIntro:'허용하면 워크벤치가 닫혀 있어도 향후 이벤트 알림을 받을 수 있습니다.',pushUnsupported:'이 브라우저 또는 연결에서는 푸시를 사용할 수 없습니다. HTTPS를 사용하세요.',pushDenied:'브라우저 알림이 차단되었습니다. 브라우저 설정에서 허용하세요.',pushOn:'이 기기의 백그라운드 푸시가 켜져 있습니다.',pushOff:'이 기기의 푸시를 껐습니다.',openNotice:'열기'},
+    fr: {events:'Notifications',noNotifications:'Aucune notification pour le moment',readAll:'Tout marquer comme lu',markRead:'Marquer comme lu',enablePush:'Activer les notifications en arrière-plan sur cet appareil',disablePush:'Désactiver les notifications sur cet appareil',pushIntro:'Après autorisation, cet appareil pourra recevoir les prochaines notifications même lorsque l’application est fermée.',pushUnsupported:'Les notifications ne sont pas disponibles ici. Utilisez HTTPS et un navigateur compatible.',pushDenied:'Les notifications du navigateur sont bloquées. Autorisez-les dans les paramètres.',pushOn:'Les notifications en arrière-plan sont activées sur cet appareil.',pushOff:'Les notifications sont désactivées sur cet appareil.',openNotice:'Ouvrir'},
+    es: {events:'Notificaciones',noNotifications:'Aún no hay notificaciones',readAll:'Marcar todo como leído',markRead:'Marcar como leído',enablePush:'Activar avisos en segundo plano en este dispositivo',disablePush:'Desactivar avisos en este dispositivo',pushIntro:'Al conceder permiso, este dispositivo podrá recibir futuros avisos aunque la aplicación esté cerrada.',pushUnsupported:'Las notificaciones no están disponibles aquí. Usa HTTPS y un navegador compatible.',pushDenied:'Las notificaciones del navegador están bloqueadas. Permítelas en la configuración.',pushOn:'Los avisos en segundo plano están activados en este dispositivo.',pushOff:'Se han desactivado los avisos en este dispositivo.',openNotice:'Abrir'},
+    de: {events:'Benachrichtigungen',noNotifications:'Noch keine Benachrichtigungen',readAll:'Alle als gelesen markieren',markRead:'Als gelesen markieren',enablePush:'Hintergrundbenachrichtigungen auf diesem Gerät aktivieren',disablePush:'Benachrichtigungen auf diesem Gerät deaktivieren',pushIntro:'Nach der Freigabe kann dieses Gerät künftige Hinweise erhalten, auch wenn der Arbeitsbereich geschlossen ist.',pushUnsupported:'Benachrichtigungen sind hier nicht verfügbar. Verwenden Sie HTTPS und einen kompatiblen Browser.',pushDenied:'Browserbenachrichtigungen sind blockiert. Erlauben Sie sie in den Einstellungen.',pushOn:'Hintergrundbenachrichtigungen sind auf diesem Gerät aktiviert.',pushOff:'Benachrichtigungen auf diesem Gerät sind deaktiviert.',openNotice:'Öffnen'}
+  };
+
+  const ICONS = {
+    home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/><path d="M9 21v-6h6v6"/>',
+    grad:'<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c3.2 2.7 8.8 2.7 12 0v-5M22 9v6"/><path d="M22 15l-1.5 2"/>',
+    briefcase:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v2h4v-2"/>',
+    plus:'<path d="M12 5v14M5 12h14"/>', search:'<circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.3 4.3"/>',
+    bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
+    settings:'<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/>',
+    globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+    doc:'<path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5M8 12h8M8 16h8"/>',
+    chart:'<path d="M4 19V9M10 19V4M16 19v-7M22 19V7"/>', spark:'<path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+    calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>', chevron:'<path d="m9 18 6-6-6-6"/>',
+    check:'<path d="m5 12 4 4L19 6"/>', trash:'<path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3"/>',
+    user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', edit:'<path d="m15 5 4 4M4 20l4-.8L19 8l-3-3L5 16z"/>',
+    arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>', close:'<path d="m6 6 12 12M18 6 6 18"/>',
+    lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', refresh:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.7 9A7 7 0 0 1 18.3 7L20 12M4 12l1.7 5a7 7 0 0 0 12.6-2"/>',
+    cloud:'<path d="M7 19h10a4 4 0 0 0 .5-8A5.5 5.5 0 0 0 7 9.5 4.5 4.5 0 0 0 7 19Z"/><path d="M12 12v6M9.5 15 12 12l2.5 3"/>',
+    book:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 5.5v16.5M8 7h8M8 11h8"/>', moon:'<path d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/>', sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'
+  };
+  const state = {data:null, modules:[], moduleImplementations:{}, route:{kind:'overview'}, hermesContext:{kind:'overview',identityId:null}, hermesFrameContextKey:'', hermesFrameURL:'', hermesRequestSeq:0, hermesLoading:false, query:'', taskFilter:'all', showAllTasks:false, identityFilter:'open', identityShowAll:false, aiConfig:null, aiText:'', aiIsRemote:false, aiChatQuestion:'', aiChatAnswer:'', aiChatSources:[], aiChatError:'', aiChatLoading:false, aiPilotLoading:false,  aiPilotAnswer:'',  aiPilotSources:[], aiPilotTimings:null, aiPilotError:'', aiAgentQuestion:'', aiAgentAnswer:'', aiAgentTools:[], aiAgentToolEvents:[], aiAgentError:'', aiAgentLoading:false, aiAgentRequestId:0, isLoading:false, activeModule:null, activeModuleContext:null, activeModuleCleanup:null, moduleAbortController:null, notifications:[], unreadNotifications:0, push:{supported:false,active:false,busy:false}};
+  const HERMES_CONTEXT_TIMEOUT_MS = 15000;
+  const HERMES_FRAME_TIMEOUT_MS = 30000;
+  const HERMES_PANE_COPY = {
+    'zh-CN':{loading:'正在打开 AI 会话…',failed:'无法打开 AI 会话。',contextTimeout:'连接会话服务超时。',frameTimeout:'AI 页面加载超时。',frameFailed:'AI 页面加载失败。',retry:'重试'},
+    en:{loading:'Opening AI conversation…',failed:'Could not open the AI conversation.',contextTimeout:'The conversation service timed out.',frameTimeout:'The AI page took too long to load.',frameFailed:'The AI page failed to load.',retry:'Retry'},
+    ja:{loading:'AI 会話を開いています…',failed:'AI 会話を開けませんでした。',contextTimeout:'会話サービスがタイムアウトしました。',frameTimeout:'AI ページの読み込みがタイムアウトしました。',frameFailed:'AI ページを読み込めませんでした。',retry:'再試行'},
+    ko:{loading:'AI 대화를 여는 중…',failed:'AI 대화를 열 수 없습니다.',contextTimeout:'대화 서비스 시간이 초과되었습니다.',frameTimeout:'AI 페이지 로드 시간이 초과되었습니다.',frameFailed:'AI 페이지를 불러오지 못했습니다.',retry:'다시 시도'},
+    fr:{loading:'Ouverture de la conversation IA…',failed:'Impossible d’ouvrir cette conversation IA.',contextTimeout:'Le service de conversation a expiré.',frameTimeout:'Le chargement de la page IA a expiré.',frameFailed:'La page IA n’a pas pu être chargée.',retry:'Réessayer'},
+    es:{loading:'Abriendo la conversación de IA…',failed:'No se pudo abrir la conversación de IA.',contextTimeout:'Se agotó el tiempo del servicio de conversación.',frameTimeout:'Se agotó el tiempo de carga de la página de IA.',frameFailed:'No se pudo cargar la página de IA.',retry:'Reintentar'},
+    de:{loading:'KI-Unterhaltung wird geöffnet…',failed:'Die KI-Unterhaltung konnte nicht geöffnet werden.',contextTimeout:'Zeitüberschreitung beim Unterhaltungsdienst.',frameTimeout:'Zeitüberschreitung beim Laden der KI-Seite.',frameFailed:'Die KI-Seite konnte nicht geladen werden.',retry:'Erneut versuchen'}
+  };
+  const hermesPaneText = key => (HERMES_PANE_COPY[state.data?.language] || HERMES_PANE_COPY.en)[key];
+  const HERMES_UI_DIAGNOSTIC_EVENTS = new Set(['context_timeout','context_client_error','iframe_src_assigned','iframe_load','iframe_error','iframe_mismatch','iframe_timeout','retry','leave']);
+  function logHermesUi(event) {
+    const attemptId=state.hermesDiagnosticId;
+    if(!attemptId||!HERMES_UI_DIAGNOSTIC_EVENTS.has(event))return;
+    const body={attempt_id:attemptId,event};
+    state.hermesDiagnosticQueue=state.hermesDiagnosticQueue.catch(()=>{}).then(()=>api('/api/hermes/diagnostics/event','POST',body)).catch(()=>{});
+  }
+  async function startHermesDiagnosticAttempt(requestSeq) {
+    if(state.hermesDiagnosticId)return state.hermesDiagnosticId;
+    const controller=new AbortController();
+    state.hermesContextController=controller;
+    const timer=window.setTimeout(()=>controller.abort(),1500);
+    try{
+      const payload=await api('/api/hermes/diagnostics/start','POST',{}, {signal:controller.signal});
+      if(requestSeq!==state.hermesRequestSeq||state.route.kind!=='hermes')return '';
+      if(typeof payload.attempt_id==='string'&&/^[a-f0-9]{16}$/.test(payload.attempt_id)){
+        state.hermesDiagnosticId=payload.attempt_id;
+        return payload.attempt_id;
+      }
+    }catch(_){}
+    finally{
+      window.clearTimeout(timer);
+      if(state.hermesContextController===controller)state.hermesContextController=null;
+    }
+    return '';
+  }
+  function clearHermesContextWait(controller) {
+    if (state.hermesContextController !== controller) return;
+    if (state.hermesContextTimer !== null) window.clearTimeout(state.hermesContextTimer);
+    state.hermesContextTimer = null;
+    state.hermesContextController = null;
+  }
+  function clearHermesFrameWait() {
+    if (state.hermesFrameTimer !== null) window.clearTimeout(state.hermesFrameTimer);
+    state.hermesFrameTimer = null;
+    if(state.hermesReadyTimer){window.clearInterval(state.hermesReadyTimer);state.hermesReadyTimer=null;}
+  }
+  function hermesFrameDocumentReady(frame) {
+    try {
+      const doc=frame.contentDocument;
+      const current=new URL(frame.contentWindow.location.href);
+      const root=doc?.getElementById('app');
+      return !!doc&&!!doc.body&&doc.contentType==='text/html'
+        &&current.origin===window.location.origin&&current.pathname.startsWith('/ekko/')
+        &&!!root?.hasAttribute('data-v-app');
+    } catch (_) { return false; }
+  }
+  function setHermesPaneStatus(copyKey, showRetry=false) {
+    $('#hermesFrameStatusText').textContent = hermesPaneText(copyKey);
+    $('#hermesFrameRetry').hidden = !showRetry;
+    $('#hermesFrameStatus').hidden = false;
+  }
+  function armHermesFrameWait(requestSeq, contextKey) {
+    clearHermesFrameWait();
+    state.hermesReadyTimer=window.setInterval(()=>{
+      if(requestSeq!==state.hermesRequestSeq)return;
+      const frame=$('#hermesFrame');
+      if(!hermesFrameDocumentReady(frame))return;
+      clearHermesFrameWait();
+      frame.hidden=false;
+      $('#hermesFrameStatus').hidden=true;
+      $('#hermesFrameRetry').hidden=true;
+      state.hermesLoading=false;state.hermesErrorStage='';
+    },100);
+    state.hermesFrameTimer = window.setTimeout(() => {
+      clearHermesFrameWait();
+      if (requestSeq !== state.hermesRequestSeq || state.route.kind !== 'hermes' || state.hermesFrameContextKey !== contextKey) return;
+      state.hermesLoading = false;
+      state.hermesErrorStage = 'iframe';
+      $('#hermesFrame').hidden = true;
+      setHermesPaneStatus('frameTimeout', true);
+      logHermesUi('iframe_timeout');
+    }, HERMES_FRAME_TIMEOUT_MS);
+  }
+  function failHermesFrameLoad() {
+    const frame = $('#hermesFrame');
+    if (!state.hermesFrameURL) return;
+    if (state.route.kind !== 'hermes' || frame.src !== state.hermesFrameURL || state.hermesFrameContextKey !== hermesContextKey(state.hermesContext)) {
+      logHermesUi('iframe_mismatch');
+      return;
+    }
+    clearHermesFrameWait();
+    state.hermesLoading = false;
+    state.hermesErrorStage = 'iframe';
+    frame.hidden = true;
+    setHermesPaneStatus('frameFailed', true);
+    logHermesUi('iframe_error');
+  }
+  function retryHermesFrame() {
+    const frame = $('#hermesFrame');
+    if (!state.hermesFrameURL || frame.src !== state.hermesFrameURL || state.hermesFrameContextKey !== hermesContextKey(state.hermesContext)) return false;
+    logHermesUi('retry');
+    clearHermesFrameWait();
+    const requestSeq = ++state.hermesRequestSeq;
+    const contextKey = hermesContextKey(state.hermesContext);
+    state.hermesLoading = true;
+    state.hermesErrorStage = '';
+    frame.hidden = true;
+    setHermesPaneStatus('loading');
+    armHermesFrameWait(requestSeq, contextKey);
+    try {
+      if (!frame.contentWindow) throw new Error('Hermes frame is unavailable.');
+      frame.contentWindow.location.reload();
+    } catch (_) {
+      frame.src = state.hermesFrameURL;
+      logHermesUi('iframe_src_assigned');
+    }
+    return true;
+  }
+  let overviewLayoutCleanup = null;
+  let overviewLayoutGeneration = 0;
+  let toolboxGeneration = 0;
+  state.toolboxDeviceId = '';
+  state.toolboxCleanup = null;
+  state.toolboxHeartbeat = null;
+  state.hermesContextController = null;
+  state.hermesContextTimer = null;
+  state.hermesFrameTimer = null;
+  state.hermesErrorStage = '';
+  state.hermesDiagnosticId = '';
+  state.hermesDiagnosticQueue = Promise.resolve();
+  const TOOLBOX_LABELS = {'zh-CN':'工具箱',en:'Toolbox',ja:'ツール',ko:'도구',fr:'Outils',es:'Herramientas',de:'Werkzeuge'};
+  const $ = (s, root=document) => root.querySelector(s);
+  const $$ = (s, root=document) => [...root.querySelectorAll(s)];
+  const t = (key, vars={}) => {
+    const dict = L[state.data?.language || 'zh-CN'] || L['zh-CN'];
+    let value = dict[key] ?? L['zh-CN'][key] ?? key;
+    for (const [k,v] of Object.entries(vars)) value = value.replaceAll(`{${k}}`, String(v));
+    return value;
+  };
+  const nc = key => (NOTICE_COPY[state.data?.language] || NOTICE_COPY['zh-CN'])[key] || NOTICE_COPY['zh-CN'][key];
+  const IDENTITY_TERMS = {
+    'zh-CN': {
+      learner:{focusLabel:'学习方向',weeklyGoal:'每周学习目标',weekPlan:'本周安排',remaining:'待学习',progress:'学习进度',allTasks:'学习安排',openTasks:'待学习',completedTasks:'已完成',addTask:'添加学习安排',taskTitle:'学习安排',taskHint:'记录一个你想推进的学习步骤；学习内容由你设定。',taskRequired:'请填写学习安排。',noTasks:'目前没有学习安排',emptyTasks:'先聚焦你的学习计划，准备好后再添加学习安排。',identityEmpty:'为你的学习计划添加第一项安排。',weeklyGoalHint:'按你设定的每周目标显示进度。',taskCount:'项安排',showMore:'查看全部安排',showLess:'收起安排'},
+      worker:{focusLabel:'工作重点',weeklyGoal:'每周工作目标',weekPlan:'本周工作',remaining:'待处理',progress:'工作进度',allTasks:'工作事项',openTasks:'待处理',completedTasks:'已完成',addTask:'添加工作事项',taskTitle:'工作事项',taskHint:'记录一项要推进的工作事项。',taskRequired:'请填写工作事项。',noTasks:'目前没有待处理工作事项',emptyTasks:'暂时没有工作事项。准备好时再添加一项。',identityEmpty:'为这个身份添加第一项工作事项。',weeklyGoalHint:'用于显示每周工作进展。',taskCount:'项事项',showMore:'查看全部事项',showLess:'收起事项'}
+    },
+    en:{
+      learner:{focusLabel:'Learning focus',weeklyGoal:'Weekly learning goal',weekPlan:'This week',remaining:'To learn',progress:'Learning progress',allTasks:'Study arrangements',openTasks:'To learn',completedTasks:'Completed',addTask:'Add study item',taskTitle:'Study item',taskHint:'Record a learning step you choose to work on.',taskRequired:'Enter a study item.',noTasks:'No study arrangements yet',emptyTasks:'Start with your learning plan; add study items whenever you are ready.',identityEmpty:'Add the first item to your learning plan.',weeklyGoalHint:'Progress follows the weekly target you set.',taskCount:'items',showMore:'View all arrangements',showLess:'Show less'},
+      worker:{focusLabel:'Work focus',weeklyGoal:'Weekly work goal',weekPlan:'This week',remaining:'Open',progress:'Work progress',allTasks:'Work items',openTasks:'Open',completedTasks:'Completed',addTask:'Add work item',taskTitle:'Work item',taskHint:'Record a work item you want to move forward.',taskRequired:'Enter a work item.',noTasks:'No open work items',emptyTasks:'No work items yet. Add one whenever you are ready.',identityEmpty:'Add the first work item for this identity.',weeklyGoalHint:'Used to show weekly work progress.',taskCount:'items',showMore:'View all items',showLess:'Show less'}
+    },
+    ja:{
+      learner:{focusLabel:'学習の方向性',weeklyGoal:'週間学習目標',weekPlan:'今週の予定',remaining:'これから学ぶ',progress:'学習の進捗',allTasks:'学習の予定',openTasks:'これから学ぶ',completedTasks:'完了',addTask:'学習予定を追加',taskTitle:'学習予定',taskHint:'取り組みたい学習ステップを記録します。',taskRequired:'学習予定を入力してください。',noTasks:'学習予定はまだありません',emptyTasks:'まず学習計画を確認し、必要なときに予定を追加できます。',identityEmpty:'学習計画に最初の予定を追加しましょう。',weeklyGoalHint:'設定した週間目標に沿って進捗を表示します。',taskCount:'件',showMore:'すべての予定を見る',showLess:'折りたたむ'},
+      worker:{focusLabel:'仕事の重点',weeklyGoal:'週間の仕事目標',weekPlan:'今週の仕事',remaining:'未対応',progress:'仕事の進捗',allTasks:'仕事の項目',openTasks:'未対応',completedTasks:'完了',addTask:'仕事の項目を追加',taskTitle:'仕事の項目',taskHint:'進めたい仕事の項目を記録します。',taskRequired:'仕事の項目を入力してください。',noTasks:'未対応の仕事はありません',emptyTasks:'仕事の項目はまだありません。必要なときに追加できます。',identityEmpty:'この役割に最初の仕事の項目を追加します。',weeklyGoalHint:'週間の仕事の進捗表示に使用します。',taskCount:'件',showMore:'すべての項目を見る',showLess:'折りたたむ'}
+    },
+    ko:{
+      learner:{focusLabel:'학습 방향',weeklyGoal:'주간 학습 목표',weekPlan:'이번 주 일정',remaining:'학습 예정',progress:'학습 진행률',allTasks:'학습 일정',openTasks:'학습 예정',completedTasks:'완료',addTask:'학습 일정 추가',taskTitle:'학습 일정',taskHint:'진행하고 싶은 학습 단계를 기록하세요.',taskRequired:'학습 일정을 입력하세요.',noTasks:'아직 학습 일정이 없어요',emptyTasks:'먼저 학습 계획을 살펴보고, 필요할 때 일정을 추가하세요.',identityEmpty:'학습 계획에 첫 일정을 추가하세요.',weeklyGoalHint:'직접 설정한 주간 목표에 따라 진행률을 보여 줍니다.',taskCount:'개',showMore:'일정 모두 보기',showLess:'접기'},
+      worker:{focusLabel:'업무 중점',weeklyGoal:'주간 업무 목표',weekPlan:'이번 주 업무',remaining:'대기 중',progress:'업무 진행률',allTasks:'업무 항목',openTasks:'대기 중',completedTasks:'완료',addTask:'업무 항목 추가',taskTitle:'업무 항목',taskHint:'진행할 업무 항목을 기록하세요.',taskRequired:'업무 항목을 입력하세요.',noTasks:'대기 중인 업무가 없어요',emptyTasks:'아직 업무 항목이 없어요. 필요할 때 추가하세요.',identityEmpty:'이 역할에 첫 업무 항목을 추가하세요.',weeklyGoalHint:'주간 업무 진행률을 보여 주는 데 사용합니다.',taskCount:'개',showMore:'모든 항목 보기',showLess:'접기'}
+    },
+    fr:{
+      learner:{focusLabel:'Axe d’apprentissage',weeklyGoal:'Objectif hebdomadaire',weekPlan:'Cette semaine',remaining:'À apprendre',progress:'Progression',allTasks:'Activités d’apprentissage',openTasks:'À apprendre',completedTasks:'Terminées',addTask:'Ajouter une activité',taskTitle:'Activité d’apprentissage',taskHint:'Notez une étape d’apprentissage que vous souhaitez suivre.',taskRequired:'Saisissez une activité.',noTasks:'Aucune activité pour le moment',emptyTasks:'Commencez par votre plan ; ajoutez des activités quand vous le souhaitez.',identityEmpty:'Ajoutez la première activité à votre plan.',weeklyGoalHint:'La progression suit l’objectif hebdomadaire que vous avez défini.',taskCount:'activités',showMore:'Voir toutes les activités',showLess:'Réduire'},
+      worker:{focusLabel:'Priorité professionnelle',weeklyGoal:'Objectif professionnel hebdomadaire',weekPlan:'Cette semaine',remaining:'À traiter',progress:'Avancement',allTasks:'Actions professionnelles',openTasks:'À traiter',completedTasks:'Terminées',addTask:'Ajouter une action',taskTitle:'Action professionnelle',taskHint:'Notez une action professionnelle à faire avancer.',taskRequired:'Saisissez une action.',noTasks:'Aucune action en attente',emptyTasks:'Aucune action pour le moment. Ajoutez-en une quand vous le souhaitez.',identityEmpty:'Ajoutez la première action pour cette identité.',weeklyGoalHint:'Utilisé pour afficher l’avancement professionnel de la semaine.',taskCount:'actions',showMore:'Voir toutes les actions',showLess:'Réduire'}
+    },
+    es:{
+      learner:{focusLabel:'Enfoque de aprendizaje',weeklyGoal:'Meta semanal de aprendizaje',weekPlan:'Esta semana',remaining:'Por aprender',progress:'Progreso de aprendizaje',allTasks:'Actividades de aprendizaje',openTasks:'Por aprender',completedTasks:'Completadas',addTask:'Añadir actividad',taskTitle:'Actividad de aprendizaje',taskHint:'Anota un paso de aprendizaje que quieras avanzar.',taskRequired:'Escribe una actividad.',noTasks:'Aún no hay actividades',emptyTasks:'Empieza por tu plan y añade actividades cuando quieras.',identityEmpty:'Añade la primera actividad a tu plan.',weeklyGoalHint:'El progreso sigue la meta semanal que definiste.',taskCount:'actividades',showMore:'Ver todas las actividades',showLess:'Mostrar menos'},
+      worker:{focusLabel:'Prioridad laboral',weeklyGoal:'Meta semanal de trabajo',weekPlan:'Trabajo de esta semana',remaining:'Pendiente',progress:'Progreso laboral',allTasks:'Asuntos de trabajo',openTasks:'Pendientes',completedTasks:'Completados',addTask:'Añadir asunto',taskTitle:'Asunto de trabajo',taskHint:'Anota un asunto de trabajo que quieras impulsar.',taskRequired:'Escribe un asunto de trabajo.',noTasks:'No hay asuntos pendientes',emptyTasks:'Aún no hay asuntos de trabajo. Añade uno cuando quieras.',identityEmpty:'Añade el primer asunto de trabajo para esta identidad.',weeklyGoalHint:'Se usa para mostrar el progreso laboral semanal.',taskCount:'asuntos',showMore:'Ver todos los asuntos',showLess:'Mostrar menos'}
+    },
+    de:{
+      learner:{focusLabel:'Lernschwerpunkt',weeklyGoal:'Wöchentliches Lernziel',weekPlan:'Diese Woche',remaining:'Noch zu lernen',progress:'Lernfortschritt',allTasks:'Lernschritte',openTasks:'Noch zu lernen',completedTasks:'Abgeschlossen',addTask:'Lernschritt hinzufügen',taskTitle:'Lernschritt',taskHint:'Halte einen Lernschritt fest, an dem du arbeiten möchtest.',taskRequired:'Bitte einen Lernschritt eingeben.',noTasks:'Noch keine Lernschritte',emptyTasks:'Beginne mit deinem Lernplan und ergänze Lernschritte, wenn du möchtest.',identityEmpty:'Füge den ersten Lernschritt zu deinem Plan hinzu.',weeklyGoalHint:'Der Fortschritt richtet sich nach deinem Wochenziel.',taskCount:'Schritte',showMore:'Alle Lernschritte ansehen',showLess:'Weniger anzeigen'},
+      worker:{focusLabel:'Arbeitsschwerpunkt',weeklyGoal:'Wöchentliches Arbeitsziel',weekPlan:'Diese Woche',remaining:'Offen',progress:'Arbeitsfortschritt',allTasks:'Arbeitsaufgaben',openTasks:'Offen',completedTasks:'Erledigt',addTask:'Arbeitsaufgabe hinzufügen',taskTitle:'Arbeitsaufgabe',taskHint:'Halte eine Arbeitsaufgabe fest, die du voranbringen möchtest.',taskRequired:'Bitte eine Arbeitsaufgabe eingeben.',noTasks:'Keine offenen Arbeitsaufgaben',emptyTasks:'Noch keine Arbeitsaufgaben. Ergänze eine, wenn du bereit bist.',identityEmpty:'Füge die erste Arbeitsaufgabe für diese Identität hinzu.',weeklyGoalHint:'Wird für den wöchentlichen Arbeitsfortschritt verwendet.',taskCount:'Aufgaben',showMore:'Alle Aufgaben ansehen',showLess:'Weniger anzeigen'}
+    }
+  };
+  const identityTerm = (item,key) => IDENTITY_TERMS[state.data?.language || 'zh-CN']?.[item?.module_id]?.[key] || t(key);
+  const IDENTITY_DELETE_COPY = {
+    'zh-CN':{learner:'确定删除这项学习安排吗？',worker:'确定删除这项工作事项吗？'},en:{learner:'Delete this study item?',worker:'Delete this work item?'},
+    ja:{learner:'この学習予定を削除しますか？',worker:'この仕事の項目を削除しますか？'},ko:{learner:'이 학습 일정을 삭제할까요?',worker:'이 업무 항목을 삭제할까요?'},
+    fr:{learner:'Supprimer cette activité d’apprentissage ?',worker:'Supprimer cette action professionnelle ?'},es:{learner:'¿Eliminar esta actividad de aprendizaje?',worker:'¿Eliminar este asunto de trabajo?'},
+    de:{learner:'Diesen Lernschritt löschen?',worker:'Diese Arbeitsaufgabe löschen?'}
+  };
+  const IDENTITY_ACTION_COPY = {
+    'zh-CN':{learner:{created:'学习安排已添加',updated:'学习安排已更新',deleted:'学习安排已删除'},worker:{created:'工作事项已添加',updated:'工作事项已更新',deleted:'工作事项已删除'}},
+    en:{learner:{created:'Study item added',updated:'Study item updated',deleted:'Study item deleted'},worker:{created:'Work item added',updated:'Work item updated',deleted:'Work item deleted'}},
+    ja:{learner:{created:'学習予定を追加しました',updated:'学習予定を更新しました',deleted:'学習予定を削除しました'},worker:{created:'仕事の項目を追加しました',updated:'仕事の項目を更新しました',deleted:'仕事の項目を削除しました'}},
+    ko:{learner:{created:'학습 일정을 추가했어요',updated:'학습 일정을 수정했어요',deleted:'학습 일정을 삭제했어요'},worker:{created:'업무 항목을 추가했어요',updated:'업무 항목을 수정했어요',deleted:'업무 항목을 삭제했어요'}},
+    fr:{learner:{created:'Activité ajoutée',updated:'Activité mise à jour',deleted:'Activité supprimée'},worker:{created:'Action ajoutée',updated:'Action mise à jour',deleted:'Action supprimée'}},
+    es:{learner:{created:'Actividad añadida',updated:'Actividad actualizada',deleted:'Actividad eliminada'},worker:{created:'Asunto añadido',updated:'Asunto actualizado',deleted:'Asunto eliminado'}},
+    de:{learner:{created:'Lernschritt hinzugefügt',updated:'Lernschritt aktualisiert',deleted:'Lernschritt gelöscht'},worker:{created:'Arbeitsaufgabe hinzugefügt',updated:'Arbeitsaufgabe aktualisiert',deleted:'Arbeitsaufgabe gelöscht'}}
+  };
+  const identityAction = (item,action,fallback) => IDENTITY_ACTION_COPY[state.data?.language || 'zh-CN']?.[item?.module_id]?.[action] || fallback;
+  const icon = (name, extra='') => `<svg ${extra} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.spark}</svg>`;
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const locale = () => ({'zh-CN':'zh-CN',en:'en-US',ja:'ja-JP',ko:'ko-KR',fr:'fr-FR',es:'es-ES',de:'de-DE'}[state.data?.language || 'zh-CN']);
+  const identity = id => state.data?.identities.find(x => Number(x.id) === Number(id));
+  const taskById = id => state.data?.tasks.find(x => Number(x.id) === Number(id));
+  const toast = (message, kind='') => {
+    const el = document.createElement('div'); el.className = `toast ${kind}`; el.textContent = message;
+    $('#toastRoot').appendChild(el); setTimeout(() => el.remove(), 3200);
+  };
+  async function api(url, method='GET', body, options={}) {
+    const opts = {method, credentials:'same-origin', headers:{'Accept':'application/json'}};
+    if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    if (options.signal) opts.signal = options.signal;
+    else if (state.moduleAbortController) opts.signal = state.moduleAbortController.signal;
+    if (typeof options.hermesAttemptId==='string' && /^[a-f0-9]{16}$/.test(options.hermesAttemptId)) opts.headers['X-Workbench-Hermes-Attempt-ID'] = options.hermesAttemptId;
+    const response = await fetch(url, opts);
+    let payload = {};
+    try { payload = await response.json(); } catch (_) {}
+    if (!response.ok) { const err = new Error(payload.error || `HTTP ${response.status}`); err.status=response.status; err.retryAfter=Number(response.headers.get('Retry-After'))||0; err.toolEvents=Array.isArray(payload.tool_events)?payload.tool_events:[]; throw err; }
+    return payload;
+  }
+  function updateStaticCopy() {
+    $$('[data-i18n]').forEach(el => { const key=el.dataset.i18n; el.textContent=t(key); });
+    $$('[data-icon]').forEach(el => { if (!el.querySelector('svg')) el.innerHTML=icon(el.dataset.icon); });
+    $('#globalSearchInput').placeholder = t('searchPlaceholder');
+    $('#globalSearchInput').setAttribute('aria-label', t('globalSearch'));
+    const activeIdentity=state.route.kind==='identity'?identity(state.route.id):null;
+    const addLabel=activeIdentity?identityTerm(activeIdentity,'addTask'):t('addTask');
+    $('#quickAddBtn').title = addLabel; $('#quickAddBtn').setAttribute('aria-label', addLabel);
+    $('#mobileAddBtn').setAttribute('aria-label',addLabel);
+    $('#topNotifications').title=t('notifications'); $('#topSettings').title=t('settings');
+    $('#mobileBrandName').textContent=state.data.app_name || t('workbench');
+    $('#brandName').textContent=state.data.app_name || t('workbench');
+    document.title=state.data.app_name || t('workbench');
+    document.documentElement.lang=state.data.language || 'zh-CN';
+    const lang=LOCALES.find(x=>x.id===state.data.language); $('#languageCurrent').textContent=lang?.label || '简体中文';
+    $('#identityLabel').textContent=t('identities');
+    $('#sidebarCaption').textContent=t('appTagline');
+    const admin=state.user?.role==='admin';
+    $('#hermesNav').hidden=!admin;$('#openlistNav').hidden=!admin;$('#mobileAiNav').hidden=!admin;$('#topOpenlist').hidden=!admin;
+    $$('[data-open-openlist],.openlist-settings-section').forEach(el=>el.hidden=!admin);
+    const toolboxLabel=TOOLBOX_LABELS[state.data.language]||TOOLBOX_LABELS['zh-CN'];
+    $('#toolboxNavLabel').textContent=toolboxLabel; $('#toolboxNav').setAttribute('aria-label',toolboxLabel);
+    $('#topToolbox').title=toolboxLabel; $('#topToolbox').setAttribute('aria-label',toolboxLabel);
+    $$('[data-openlist-copy="title"]').forEach(el=>{el.textContent=openlistCopy('title');});
+  }
+  let trustedUi;
+  async function boot() {
+    trustedUi=await import('/trusted-login.js');
+    trustedUi.initTrustedLogin({api,onApproved:()=>enterApp()});
+    try {
+      let status;
+      try { status=await api('/api/bootstrap'); }
+      catch(error) {
+        // During a rolling update an older backend may not expose bootstrap yet.
+        if(error.status!==404)throw error;
+        status=await api('/api/status');
+      }
+      if (status.needs_setup) { showAuth(true); return; }
+      if (!status.authenticated) { showAuth(false); return; }
+      await enterApp(status.data);
+    } catch (e) { showAuth(false, e.message); }
+  }
+  function showAuth(setup, error='') {
+    overviewLayoutGeneration++; toolboxGeneration++;
+    disposeActiveModule(); overviewLayoutCleanup?.(); overviewLayoutCleanup=null;
+    state.toolboxCleanup?.(); state.toolboxCleanup=null;
+    trustedUi?.stopTrustedPair();
+    trustedUi?.refreshTrustedDevice({user:null});
+    invalidateSessionUi();
+    state.openlistLaunchGeneration=(state.openlistLaunchGeneration||0)+1;
+    state.openlistLaunch=null;
+    clearHermesFrameWait();
+    state.hermesRequestSeq++;
+    state.hermesLoading=false;
+    state.hermesFrameURL='';
+    state.hermesFrameContextKey='';
+    state.hermesErrorStage='';
+    $('#hermesFrame').src='about:blank';
+    $('#openlistFrame').src='about:blank';
+    delete $('#openlistFrame').dataset.loaded;
+    $('#authScreen').hidden=false; $('#appShell').hidden=true;
+    $('#authTitle').textContent=setup?t('setupTitle'):t('loginTitle');
+    $('#authCopy').textContent=setup?t('setupCopy'):t('loginCopy');
+    $('#passwordLabel').textContent=setup?t('setupPassword'):t('password');
+    $('#authSubmit').textContent=setup?t('createWorkspace'):t('signIn');
+    $('#authSubmit').disabled=false;
+    $('#authPassword').autocomplete=setup?'new-password':'current-password';
+    $('#confirmWrap').hidden=!setup; $('#authConfirm').required=setup;
+    $('#authFoot').textContent=setup?t('passwordHint'):'';
+    $('#authError').textContent=error;
+    $('#authForm').dataset.setup=setup?'1':'0';
+    if($('#authUsername')){$('#authUsername').value=setup?'Backpeng':$('#authUsername').value;$('#authUsername').readOnly=setup;}
+    if($('#trustedPairRequest'))$('#trustedPairRequest').disabled=false;
+    $('#authPassword').value=''; $('#authConfirm').value='';
+    setTimeout(()=>$('#authPassword').focus(),30);
+  }
+  function startupStillActive(generation) {
+    return state.bootGeneration===generation&&!!state.data;
+  }
+  function canRefreshStartupView() {
+    const active=document.activeElement;
+    return !$('#modalRoot').firstElementChild
+      && !(active&&$('#mainContent').contains(active)&&active.matches('input,textarea,select,[contenteditable]'));
+  }
+  async function loadStartupDevice(generation) {
+    try {
+      const {ensureToolboxDevice}=await import('/toolbox.js');
+      if(!startupStillActive(generation))return;
+      const id=await ensureToolboxDevice();
+      if(!startupStillActive(generation))return;
+      state.toolboxDeviceId=id;
+      if(state.toolboxHeartbeat)clearInterval(state.toolboxHeartbeat);
+      state.toolboxHeartbeat=setInterval(()=>{
+        if(!startupStillActive(generation)||!state.toolboxDeviceId)return;
+        fetch('/api/toolbox/devices',{credentials:'same-origin',headers:{'X-Workbench-Device':state.toolboxDeviceId}}).catch(()=>{});
+      },60000);
+    } catch(error) { console.warn('Device registration failed:',error); }
+  }
+  async function loadStartupModules(generation) {
+    try {
+      const registry=await api('/api/modules');
+      if(!startupStillActive(generation))return;
+      state.modules=registry.modules||[];
+      await Promise.all(state.modules.map(async meta=>{
+        try {
+          const loaded=await import(meta.entry); const plugin=loaded.default;
+          if(!startupStillActive(generation))return;
+          if(plugin&&plugin.id===meta.id&&plugin.apiVersion===registry.api_version&&typeof plugin.render==='function') {
+            state.moduleImplementations[meta.id]=plugin;
+            if(meta.style&&!document.querySelector(`link[data-module-style="${meta.id}"]`)) { const link=document.createElement('link'); link.rel='stylesheet'; link.href=meta.style; link.dataset.moduleStyle=meta.id; document.head.appendChild(link); }
+            if(state.route.kind==='identity'&&identity(state.route.id)?.module_id===meta.id&&canRefreshStartupView())render();
+          }
+        } catch(error) { console.error('Module load failed:',meta.id,error); }
+      }));
+    } catch(error) { console.warn('Module registry unavailable:',error); }
+  }
+  async function loadStartupAi(generation) {
+    try {
+      const config=await api('/api/ai/config');
+      if(!startupStillActive(generation))return;
+      // A settings interaction may already have loaded a newer configuration.
+      if(state.aiConfig===null){
+        state.aiConfig=config;
+        if(state.route.kind==='overview'&&!state.query&&canRefreshStartupView())render();
+      }
+    } catch(error) { console.warn('AI configuration unavailable:',error); }
+  }
+  function invalidateSessionUi(){
+    state.bootGeneration=(state.bootGeneration||0)+1;
+    overviewLayoutGeneration++;
+    toolboxGeneration++;
+    overviewLayoutCleanup?.();overviewLayoutCleanup=null;
+    state.toolboxCleanup?.();state.toolboxCleanup=null;
+    disposeActiveModule();
+    state.modules=[];state.moduleImplementations={};state.aiConfig=null;
+  }
+  async function enterApp(initialData) {
+    const generation=state.bootGeneration=(state.bootGeneration||0)+1;
+    $('#hermesNav').disabled=true;
+    $('#mobileAiNav').disabled=true;
+    // Do not display an inert shell: expose it only when its core data exists.
+    resetAiChat();
+    const data=initialData||await api('/api/data');
+    if(state.bootGeneration!==generation)return;
+    state.data=data;
+    state.user=data.user;
+    trustedUi?.stopTrustedPair();
+    trustedUi?.refreshTrustedDevice({user:state.user});
+    state.modules=[];state.moduleImplementations={};state.aiConfig=null;
+    state.route={kind:'overview'}; state.query=''; state.aiText='';
+    updateStaticCopy(); render();
+    $('#authScreen').hidden=true; $('#appShell').hidden=false;
+    $('#hermesNav').disabled=state.user?.role!=='admin';
+    $('#mobileAiNav').disabled=state.user?.role!=='admin';
+    // Give the browser a paint/input opportunity before loading optional features.
+    window.setTimeout(()=>{
+      if(!startupStillActive(generation))return;
+      void loadStartupDevice(generation);
+      void loadStartupModules(generation);
+      void loadStartupAi(generation);
+      refreshNotifications().catch(()=>{});
+      syncPushSubscription().catch(()=>{});
+    },0);
+    if (new URLSearchParams(window.location.search).get('openlist') === '1') {
+      openOpenList();
+    }
+  }
+  function iconName(identityRow) {
+    if (identityRow?.icon==='grad') return 'grad';
+    if (identityRow?.icon==='briefcase') return 'briefcase';
+    return 'spark';
+  }
+  function colorOf(identityRow) { return ['violet','blue','green','amber','rose'].includes(identityRow?.color)?identityRow.color:'violet'; }
+  function identityTag(id) {
+    const item=identity(id); if (!item) return '';
+    const color=colorOf(item); return `<span class="identity-tag ${color}">${icon(iconName(item))}<span>${esc(item.name)}</span></span>`;
+  }
+  function dueLabel(value) {
+    if (!value) return '';
+    const dateObj=new Date(value); if (Number.isNaN(dateObj.getTime())) return esc(value);
+    const now=new Date(); const day=new Date(dateObj.getFullYear(),dateObj.getMonth(),dateObj.getDate());
+    const today=new Date(now.getFullYear(),now.getMonth(),now.getDate()); const delta=Math.round((day-today)/86400000);
+    const time=dateObj.toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'});
+    if (delta===0) return `${t('today')} ${time}`;
+    if (delta===1) return `${t('tomorrow')} ${time}`;
+    if (delta===-1) return `${t('yesterday')} ${time}`;
+    return dateObj.toLocaleDateString(locale(),{month:'short',day:'numeric'})+` ${time}`;
+  }
+  function getStats(item) {
+    const mine=state.data.tasks.filter(x=>Number(x.identity_id)===Number(item.id));
+    const now=new Date(); const monday=new Date(now.getFullYear(),now.getMonth(),now.getDate()); monday.setDate(monday.getDate()-(monday.getDay()+6)%7);
+    const next=new Date(monday); next.setDate(next.getDate()+7);
+    const weekly=mine.filter(x=>{const d=new Date(x.due_at||x.created_at); return !Number.isNaN(d.getTime()) && d>=monday && d<next;});
+    const completed=weekly.filter(x=>x.done).length;
+    const open=weekly.filter(x=>!x.done).length;
+    const goal=Number(item.weekly_goal)||3;
+    return {mine,weekly,completed,open,goal,progress:Math.min(100,Math.round(completed/goal*100))};
+  }
+  function renderIdentityNav() {
+    const holder=$('#identityNav');
+    holder.innerHTML=state.data.identities.map(item=>{
+      const active=state.route.kind==='identity'&&Number(state.route.id)===Number(item.id);
+      const color=colorOf(item); const pending=state.data.tasks.filter(x=>Number(x.identity_id)===Number(item.id)&&!x.done).length;
+      return `<button class="nav-item identity-nav-item ${active?'active':''}" data-identity-route="${Number(item.id)}"><span class="identity-mini-icon ${color}">${icon(iconName(item))}</span><span class="identity-nav-name">${esc(item.name)}</span>${pending?`<span class="nav-count">${pending}</span>`:''}</button>`;
+    }).join('');
+    const overview=$('#overviewNav'); overview.classList.toggle('active',state.route.kind==='overview');
+    $('#hermesNav').classList.toggle('active',state.route.kind==='hermes');
+    $('#openlistNav').classList.toggle('active',state.route.kind==='openlist');
+    const toolsActive=state.route.kind==='toolbox'; $('#toolboxNav').classList.toggle('active',toolsActive); $('#topToolbox').classList.toggle('active',toolsActive);
+    $$('.mobile-nav-item').forEach(x=>x.classList.remove('active'));
+    const mobileRoute=state.route.kind==='overview'?'[data-mobile-route="overview"]':state.route.kind==='search'?'#mobileSearch':state.route.kind==='identity'?'#mobileIdentityNav':state.route.kind==='hermes'?'#mobileAiNav':null;
+    if(mobileRoute) $(mobileRoute)?.classList.add('active');
+    const mobileIdentity=state.route.kind==='identity'?identity(state.route.id):null;
+    $('#mobileIdentityNav').querySelector('[data-i18n]').textContent=mobileIdentity?.name||t('identities');
+    const pending=state.data.tasks.filter(x=>!x.done).length;
+    const hasNotices=pending>0||state.unreadNotifications>0;
+    $('#noticeDot').hidden=!hasNotices; $('#topNoticeDot').hidden=!hasNotices;
+  }
+  function disposeActiveModule() {
+    state.moduleAbortController?.abort(); state.moduleAbortController=null;
+    if(state.activeModule) {
+      try { if(state.activeModuleCleanup) state.activeModuleCleanup(); state.activeModule.unmount?.($('#mainContent'),state.activeModuleContext); }
+      catch(error) { console.error('Module unmount failed:',state.activeModule.id,error); }
+    }
+    state.activeModule=null; state.activeModuleContext=null; state.activeModuleCleanup=null;
+  }
+  async function mountOverviewLayout(root, generation) {
+    const heading=root.querySelector('.hero');
+    const openlist=root.querySelector('.openlist-card');
+    const card=root.querySelector('.ai-card');
+    const overviewGrid=root.querySelector('.overview-grid');
+    const otherCards=[...overviewGrid?.querySelectorAll(':scope > .section-card')||[]];
+    if(!heading||!card||otherCards.length!==2) return;
+    try {
+      const {mountCanvas:mountFlexibleLayout}=await import('/canvas.js');
+      if(generation!==overviewLayoutGeneration||state.route.kind!=='overview'||state.query.trim()||!root.contains(card)) return;
+      overviewLayoutCleanup=mountFlexibleLayout({
+        moduleRoot:root,
+        heading,
+        cards:[
+          ...(state.user?.role==='admin'?[{key:'openlist',element:openlist}]:[]),
+          {key:'ai-search',element:card},
+          {key:'tasks',element:otherCards[0],editable:false},
+          {key:'plans',element:otherCards[1],editable:false}
+        ],
+        context:{locale:state.data?.language||'zh-CN',escape:esc,api},
+        canvasId:'overview',
+        moduleId:'overview',
+        endpoint:'/api/layouts/overview',
+        defaults:{
+          version:2,
+          desktop:{widgets:{
+            'ai-search':{x:1,y:1,w:12,h:7},
+            tasks:{x:1,y:8,w:7,h:11},
+            plans:{x:8,y:8,w:5,h:11}
+          }},
+          mobile:{widgets:{
+            'ai-search':{order:1,height:null},
+            tasks:{order:2,height:null},
+            plans:{order:3,height:null}
+          }}
+        },
+        minWidths:{'ai-search':4,tasks:7,plans:5},
+        classPrefix:'overview'
+      });
+    } catch(error) {
+      console.error('Overview layout mount failed:',error);
+    }
+  }
+  function render() {
+    if (!state.data) return;
+    overviewLayoutCleanup?.();
+    overviewLayoutCleanup=null;
+    state.toolboxCleanup?.(); state.toolboxCleanup=null;
+    const layoutGeneration=++overviewLayoutGeneration;
+    if(state.route.kind!=='identity'||identity(state.route.id)?.module_id!=='learner') state.identityShowAll=false;
+    disposeActiveModule();
+    updateStaticCopy(); renderIdentityNav();
+    const main=$('#mainContent');
+    const hermesPane=$('#hermesPane');
+    const openlistPane=$('#openlistPane');
+    const showingHermes=state.route.kind==='hermes';
+    const showingOpenlist=state.route.kind==='openlist';
+    const wasShowingHermes=!hermesPane.hidden;
+    $('#appShell').classList.toggle('hermes-active',showingHermes||showingOpenlist);
+    main.hidden=showingHermes||showingOpenlist;
+    hermesPane.hidden=!showingHermes;
+    openlistPane.hidden=!showingOpenlist;
+    if(wasShowingHermes&&!showingHermes){logHermesUi('leave');state.hermesDiagnosticId='';}
+    // Keep the embedded service loading while its pane is hidden. Switching
+    // pages is not a failed navigation and must not force another full load.
+    if(showingHermes||showingOpenlist){$('#globalSearchInput').value=state.query;return;}
+    if (state.query.trim()) { state.route={kind:'search'}; main.innerHTML=renderSearch(); }
+    else if (state.route.kind==='identity') {
+      const item=identity(state.route.id); if (!item) {state.route={kind:'overview'}; main.innerHTML=renderOverview();}
+      else {
+        const fallback=()=>renderIdentity(item);
+        const moduleId=state.modules.some(x=>x.id===item.module_id)?item.module_id:'identity';
+        const plugin=state.moduleImplementations[moduleId]||state.moduleImplementations.identity;
+        const meta=state.modules.find(x=>x.id===moduleId);
+        const moduleController=new AbortController();
+        state.moduleAbortController=moduleController;
+        const moduleApi=(url,method='GET',body,options={})=>api(url,method,body,{...options,signal:options.signal||moduleController.signal});
+        const context={identity:item,locale:state.data.language||'zh-CN',escape:esc,api:moduleApi,refresh:reloadData,notify:toast,tasks:state.data.tasks.filter(task=>Number(task.identity_id)===Number(item.id)),renderDefault:fallback,module:meta};
+        main.innerHTML=plugin?plugin.render(context):fallback();
+        if(plugin) {
+          state.activeModule=plugin; state.activeModuleContext=context;
+          try { const cleanup=plugin.mount?.(main,context); if(typeof cleanup==='function') state.activeModuleCleanup=cleanup; }
+          catch(error) { console.error('Module mount failed:',plugin.id,error); }
+        }
+      }
+    } else if (state.route.kind==='toolbox') {
+      main.innerHTML='<div id="toolboxMount"></div>';
+      const generation=++toolboxGeneration;
+      const category=state.route.category||'';
+      import('/toolbox.js').then(({mountToolbox})=>{
+        if(generation!==toolboxGeneration||state.route.kind!=='toolbox')return;
+        state.toolboxCleanup=mountToolbox($('#toolboxMount'),{api,language:state.data.language||'zh-CN',deviceId:state.toolboxDeviceId,category,notify:toast,navigate:nextCategory=>{state.route={kind:'toolbox',category:nextCategory||''};render();}});
+      }).catch(error=>{console.error('Toolbox load failed:',error);main.innerHTML='<div class="toolbox-loading">Toolbox could not be loaded.</div>';});
+    } else if (state.route.kind==='search') main.innerHTML=renderSearch();
+    else main.innerHTML=renderOverview();
+    $('#globalSearchInput').value=state.query;
+    if(state.user?.role!=='admin'){$$('[data-open-openlist],#aiAgentPilot').forEach(el=>el.hidden=true);}
+    const chatForm=$('#aiChatForm');
+    if(chatForm){const submit=chatForm.querySelector('button[type="submit"]');submit.disabled=state.aiChatLoading;submit.textContent=ac(state.aiChatLoading?'asking':'ask');$('#aiChatInput',chatForm).disabled=state.aiChatLoading;}
+    if(state.route.kind==='overview'&&!state.query.trim()) {
+      mountOverviewLayout(main,layoutGeneration);
+    }
+  }
+  function heroArt() {
+    return `<div class="hero-art" aria-hidden="true"><svg viewBox="0 0 230 126" fill="none">
+      <ellipse cx="123" cy="112" rx="100" ry="7" fill="#f4ede3" opacity=".7"/>
+      <path d="M23 91h97a4 4 0 0 1 4 4v9H23z" fill="#eccea0"/><path d="M18 82h95a4 4 0 0 1 4 4v8H18z" fill="#faf2e6"/>
+      <path d="M54 66h91a4 4 0 0 1 4 4v11H54z" fill="#d9af70"/><path d="M49 57h91a4 4 0 0 1 4 4v7H49z" fill="#f2dfc2"/>
+      <path d="M75 42h74a4 4 0 0 1 4 4v11H75z" fill="#f5efe5"/><path d="M69 34h82a4 4 0 0 1 4 4v7H69z" fill="#abb7d8"/>
+      <path d="M171 99c2-27 3-46 1-69" stroke="#6f9c87" stroke-width="2" stroke-linecap="round"/>
+      <path d="M171 54c-20-1-29-10-31-23 16 0 28 7 31 23Z" fill="#8ab9a0"/><path d="M172 44c2-17 11-27 25-30 2 15-6 26-25 30Z" fill="#a6c8af"/>
+      <path d="M171 70c-19-1-28-8-32-20 16-2 27 5 32 20Z" fill="#79ae95"/><path d="M173 65c7-14 17-20 30-19-4 14-13 21-30 19Z" fill="#a0c5ad"/>
+      <path d="M168 84c-12 0-20-5-23-14 11-1 19 4 23 14Z" fill="#9ec4ae"/><path d="M174 83c5-11 12-16 22-15-3 11-10 16-22 15Z" fill="#7cad94"/>
+      <path d="M156 105h31l-4 13h-24z" fill="#b9dfd0"/><path d="M156 105h31l-2 5h-28z" fill="#92c9b3"/>
+      <circle cx="40" cy="28" r="2" fill="#efd7b2"/><circle cx="198" cy="84" r="2" fill="#f3e1c5"/>
+    </svg></div>`;
+  }
+  function localSummary() {
+    const open=state.data.tasks.filter(x=>!x.done); const done=state.data.tasks.filter(x=>x.done);
+    if(!open.length) return t('summaryClear');
+    const first=[...open].sort((a,b)=>(a.due_at||'9999').localeCompare(b.due_at||'9999'))[0];
+    return `${t('summaryIntro',{open:open.length,done:done.length})} ${t('summaryPriority',{task:first.title})}`;
+  }
+  function taskRows(tasks, options={}) {
+    if(!tasks.length) return `<div class="empty-state">${esc(options.empty || t('noTasks'))}</div>`;
+    return tasks.map(task=>{
+      const item=identity(task.identity_id);
+      return `<div class="task-row ${task.done?'is-done':''}" data-task-row="${task.id}" role="group" aria-label="${esc(task.title)}">
+        <button class="task-check ${task.done?'done':''}" data-task-toggle="${task.id}" aria-pressed="${task.done?'true':'false'}" aria-label="${esc(task.done?t('undo'):t('markDone'))}">${task.done?icon('check'):''}</button>
+        <span class="task-title" title="${esc(task.title)}">${esc(task.title)}</span>
+        ${task.done?`<span class="task-done-badge">${icon('check')}<span>${esc(t('doneLabel'))}</span></span>`:''}
+        ${task.due_at?`<span class="task-due">${icon('calendar')}${esc(dueLabel(task.due_at))}</span>`:''}
+        ${options.showIdentity?identityTag(task.identity_id):''}
+        <span class="task-actions"><button class="mini-icon-button" data-task-delete="${task.id}" aria-label="${esc(t('delete'))}" title="${esc(t('delete'))}">${icon('trash')}</button></span>
+        ${options.showArrow&&item?`<button class="row-arrow" data-open-identity="${item.id}" aria-label="${esc(t('openIdentity'))}">${icon('chevron')}</button>`:''}
+      </div>`;
+    }).join('');
+  }
+  function planCard(item) {
+    const s=getStats(item); const color=colorOf(item);
+    return `<article class="plan-card" data-open-identity="${item.id}" tabindex="0" role="button" aria-label="${esc(t('openIdentity'))}: ${esc(item.name)}">
+      <div class="plan-top"><span class="plan-icon ${color}">${icon(iconName(item))}</span><div><div class="plan-name">${esc(item.name)}</div><div class="plan-desc">${esc(item.description||t('noDescription'))}</div></div><span class="plan-arrow">${icon('chevron')}</span></div>
+      <div class="plan-metrics"><div class="plan-metric"><span>${esc(t('weekPlan'))}</span><strong>${s.weekly.length||0}</strong></div><div class="plan-metric"><span>${esc(t('completed'))}</span><strong>${s.completed}</strong></div><div class="plan-metric"><span>${esc(t('remaining'))}</span><strong>${s.open}</strong></div></div>
+      <div class="plan-progress"><div class="progress-line"><progress class="native-progress" max="100" value="${s.progress}">${s.progress}%</progress></div><span class="plan-percent">${s.progress}%</span></div>
+    </article>`;
+  }
+	  function renderOverview() {
+    const open=state.data.tasks.filter(x=>!x.done).sort((a,b)=>(a.due_at||'9999').localeCompare(b.due_at||'9999'));
+    const filtered=state.taskFilter==='all'?open:open.filter(x=>String(x.identity_id)===state.taskFilter);
+    const display=state.showAllTasks?filtered:filtered.slice(0,6);
+    const connected=Boolean(state.aiConfig?.configured);
+    const summary=state.aiText||localSummary();
+	    const filters=[{id:'all',label:t('all'),count:open.length},...state.data.identities.map(x=>({id:String(x.id),label:x.name,count:open.filter(y=>Number(y.identity_id)===Number(x.id)).length}))];
+    return `<section class="hero"><div class="hero-copy"><h1>${esc(t('overview'))}</h1><p>${esc(t('overviewSubtitle'))}</p></div><div class="hero-aside"><div class="hero-motto">${esc(t('greeting'))}<br><span class="hero-divider-mark">—</span></div>${heroArt()}</div></section>
+      <button type="button" class="card openlist-card" data-open-openlist><span class="openlist-card-icon">${icon('cloud')}</span><span class="openlist-card-copy"><strong>${esc(openlistCopy('title'))}</strong><span>${esc(openlistCopy('description'))}</span></span><span class="openlist-card-action">${esc(openlistCopy('action'))} ${icon('arrow')}</span></button>
+      <div class="overview-grid">
+	      <section class="card ai-card"><div class="ai-symbol">${icon('spark')}</div><div class="ai-body"><div class="ai-card-head"><h2>${esc(t('aiOverview'))}</h2><span class="ai-status ${connected?'connected':''}">${esc(connected?t('aiConfigured'):t('aiLocal'))}</span></div><p class="ai-description">${esc(t('aiAggregated'))}</p><p class="ai-summary" id="aiSummaryText">${esc(summary)}</p><div class="ai-agent-pilot" id="aiAgentPilot"><div class="ai-agent-heading"><strong>${esc(hac('title'))}</strong><span class="ai-agent-badge">${esc(hac('badge'))}</span></div><p class="ai-agent-description">${esc(hac('description'))}</p>${connected?`<form class="ai-chat-form ai-agent-form" id="aiAgentForm"><input id="aiAgentInput" class="ai-chat-input" maxlength="1000" value="${esc(state.aiAgentQuestion)}" placeholder="${esc(hac('placeholder'))}" aria-label="${esc(hac('placeholder'))}" ${state.aiAgentLoading?'disabled':''}><button class="button subtle small" type="submit" ${state.aiAgentLoading?'disabled':''}>${esc(state.aiAgentLoading?hac('asking'):hac('ask'))}</button></form><div class="ai-chat-reply" id="aiAgentReply" aria-live="polite">${renderAiAgentReply()}</div>`:`<p class="ai-agent-connect">${esc(hac('connect'))}</p>`}</div>${connected?`<form class="ai-chat-form" id="aiChatForm"><input id="aiChatInput" class="ai-chat-input" maxlength="2000" value="${esc(state.aiChatQuestion)}" placeholder="${esc(ac('placeholder'))}" aria-label="${esc(ac('placeholder'))}"><button class="button subtle small" type="submit">${esc(ac('ask'))}</button></form><div class="ai-chat-reply" id="aiChatReply">${renderAiChatReply()}</div>`:''}</div><div class="ai-card-actions">${connected?`<button class="button subtle small" id="runAiBtn">${icon('spark')}${esc(t('runAI'))}</button>`:`<button class="button subtle small" id="configureAiBtn">${icon('edit')}${esc(t('configureAI'))}</button>`}</div></section>
+       <section class="card section-card"><div class="section-heading"><span class="section-heading-icon">${icon('doc')}</span><h2>${esc(t('pendingTasks'))}</h2><span class="section-count">${open.length}</span><div class="filter-pills">${filters.map(f=>`<button class="filter-pill ${String(state.taskFilter)===String(f.id)?'active':''}" data-task-filter="${esc(f.id)}">${esc(f.label)} ${f.count}</button>`).join('')}</div></div><div class="task-list">${taskRows(display,{showIdentity:true,showArrow:true,empty:open.length?t('noResults'):t('emptyTasks')})}</div>${filtered.length>display.length?`<button class="tasks-more" id="showAllTasks">${esc(t('allTasks'))} · ${filtered.length} →</button>`:''}</section>
+       <section class="card section-card"><div class="section-heading"><span class="section-heading-icon">${icon('chart')}</span><h2>${esc(t('weeklyPlan'))}</h2><span class="heading-spacer"></span><button class="tasks-more" id="viewAllPlans">${esc(t('allPlans'))} ${icon('chevron')}</button></div><div class="plan-list">${state.data.identities.map(planCard).join('')||`<div class="empty-state">${esc(t('overviewEmpty'))}</div>`}</div></section>
+      </div>`;
+  }
+  function safePilotSources(sources) {
+    if(!Array.isArray(sources))return [];
+    return sources.slice(0,2).filter(source=>{
+      try {
+        const url=new URL(source.url);
+        const hosts=['www.moe.gov.cn','moe.gov.cn','yankao.neea.edu.cn','yz.chsi.com.cn'];
+        return hosts.includes(url.hostname)&&!url.username&&!url.password&&!url.hash&&!url.port&&
+          (url.protocol==='https:'||(url.protocol==='http:'&&['www.moe.gov.cn','moe.gov.cn'].includes(url.hostname)))&&
+          typeof source.excerpt==='string'&&source.excerpt.trim();
+      } catch {return false;}
+    });
+  }
+  function renderAiPilotFeedback() {
+    if(state.aiPilotLoading) return `<p class="ai-pilot-status">${esc(pilotCopy('loading'))}</p>`;
+    if(state.aiPilotError) return `<p class="ai-pilot-error" role="alert">${esc(state.aiPilotError)}</p>`;
+    const sources=safePilotSources(state.aiPilotSources);
+    if(state.aiPilotAnswer&&sources.length) {
+      const seconds=Number(state.aiPilotTimings?.total_seconds);
+      return `<p class="ai-pilot-answer"><strong>${esc(pilotCopy('answerLabel'))}</strong> ${esc(state.aiPilotAnswer)}</p><div class="ai-chat-sources"><strong>${esc(ac('sources'))}</strong>${sources.map(source=>`<div class="ai-chat-source"><a href="${esc(source.url)}" target="_blank" rel="noopener noreferrer">${esc(String(source.title||source.url).slice(0,160))}</a><p>${esc(ac('evidence'))} ${esc(source.excerpt.slice(0,900))}</p></div>`).join('')}</div>${Number.isFinite(seconds)?`<p>${esc(pilotCopy('timingLabel'))}: ${seconds.toFixed(1)} s</p>`:''}`;
+    }
+    return '';
+  }
+
+  function renderAiChatReply() {
+	    if(state.aiChatLoading) return `<p class="ai-chat-status-line">${esc(ac('asking'))}</p>`;
+	    if(state.aiChatError) return `<p class="ai-chat-error">${esc(state.aiChatError)}</p>`;
+    if(!state.aiChatAnswer) return '';
+    const citations=Array.isArray(state.aiChatSources)?state.aiChatSources:[];
+    return `<div class="ai-chat-answer">${esc(state.aiChatAnswer)}</div>${citations.length?`<div class="ai-chat-sources"><strong>${esc(ac('sources'))}</strong>${citations.map(source=>`<div class="ai-chat-source"><a href="${esc(source.source_url)}" target="_blank" rel="noopener noreferrer">${esc(source.source_title||source.source_url)}</a>${source.source_date?`<span class="ai-chat-source-date">${esc(source.source_date)}</span>`:''}${source.cited_text?`<p>${esc(ac('evidence'))} ${esc(source.cited_text)}</p>`:''}</div>`).join('')}</div>`:`<p class="ai-chat-no-sources">${esc(ac('noSources'))}</p>`}`;
+  }
+  function renderAiAgentReply() {
+    if(state.aiAgentLoading) return `<p class="ai-chat-status-line">${esc(hac('asking'))}</p>`;
+    const allowed=new Set(['mcp__workbench__read_pilot_fixture','mcp__workbench__read_pilot_activity','mcp__workbench__propose_workbench_change']);
+    const phases=new Set(['started','completed','failed']);
+    const latest=new Map();
+    if(Array.isArray(state.aiAgentToolEvents)) for(const event of state.aiAgentToolEvents){
+      if(event&&allowed.has(event.tool)&&phases.has(event.phase))latest.set(event.tool,event.phase);
+    }
+    const statusLabel={started:hac('toolStarted'),completed:hac('toolCompleted'),failed:hac('toolFailed')};
+    const eventSummary=[...latest.entries()].map(([tool,phase])=>`${hermesToolLabel(tool)}（${statusLabel[phase]}）`).join(' · ');
+    const eventMarkup=eventSummary?`<p class="ai-agent-tools">${esc(hac('toolEvents'))} ${esc(eventSummary)}</p>`:'';
+    if(state.aiAgentError) return `<p class="ai-chat-error" role="alert">${esc(state.aiAgentError)}</p>${eventMarkup}`;
+    if(!state.aiAgentAnswer) return eventMarkup;
+    const tools=Array.isArray(state.aiAgentTools)?state.aiAgentTools:[];
+    const workbenchTools=tools.filter(name=>name.startsWith('mcp__workbench__'));
+    const visibleTools=workbenchTools.length?workbenchTools:tools;
+    const usage=visibleTools.length?`${hac('tools')} ${visibleTools.map(hermesToolLabel).join(' · ')}`:hac('direct');
+    return `<div class="ai-chat-answer">${esc(state.aiAgentAnswer)}</div>${eventMarkup||`<p class="ai-agent-tools">${esc(usage)}</p>`}`;
+  }
+  function resetAiChat() {
+    state.aiChatRequestId=(state.aiChatRequestId||0)+1;
+    state.aiChatQuestion='';state.aiChatAnswer='';state.aiChatSources=[];state.aiChatError='';state.aiChatLoading=false;
+  }
+  function renderLearnerIdentity(item) {
+    const s=getStats(item); let tasks=s.mine;
+    if(state.identityFilter==='open') tasks=tasks.filter(x=>!x.done);
+    else if(state.identityFilter==='done') tasks=tasks.filter(x=>x.done);
+    const color=colorOf(item); const visible=state.identityShowAll?tasks:tasks.slice(0,3);
+    const terms=key=>identityTerm(item,key);
+    return `<div class="identity-page-head learner-page-head"><span class="identity-hero-icon ${color}">${icon(iconName(item))}</span><div><h1>${esc(item.name)}</h1>${item.description?`<p>${esc(item.description)}</p>`:''}</div><div class="page-actions"><button class="button" id="editIdentityBtn">${icon('edit')}${esc(t('edit'))}</button><button class="button primary" id="identityAddTask">${icon('plus')}${esc(terms('addTask'))}</button></div></div>
+      <section class="card learner-progress-card"><div class="section-heading"><span class="section-heading-icon">${icon('chart')}</span><h2>${esc(terms('weekPlan'))}</h2><span class="heading-spacer"></span><span class="learner-progress-summary">${s.progress}% ${esc(terms('progress'))}</span></div><div class="learner-plan-metrics"><div class="learner-plan-metric"><span>${esc(terms('weeklyGoal'))}</span><strong>${s.goal}</strong></div><div class="learner-plan-metric"><span>${esc(t('completed'))}</span><strong>${s.completed}</strong></div><div class="learner-plan-metric"><span>${esc(terms('remaining'))}</span><strong>${s.open}</strong></div></div><div class="plan-progress"><div class="progress-line"><progress class="native-progress" max="100" value="${s.progress}">${s.progress}%</progress></div><span class="plan-percent">${s.progress}%</span></div><p class="learner-goal-hint">${esc(terms('weeklyGoalHint'))}</p></section>
+      <section class="card identity-tasks-card learner-arrangements-card"><div class="section-heading"><span class="section-heading-icon">${icon('doc')}</span><h2>${esc(terms('allTasks'))}</h2><span class="section-count">${tasks.length}</span><div class="filter-pills"><button class="filter-pill ${state.identityFilter==='open'?'active':''}" data-identity-filter="open">${esc(terms('openTasks'))}</button><button class="filter-pill ${state.identityFilter==='done'?'active':''}" data-identity-filter="done">${esc(terms('completedTasks'))}</button><button class="filter-pill ${state.identityFilter==='all'?'active':''}" data-identity-filter="all">${esc(t('all'))}</button></div></div><div class="task-list">${taskRows(visible,{empty:terms('noTasks')})}</div>${tasks.length>3?`<button class="tasks-more learner-tasks-more" id="learnerExpandTasks">${esc(state.identityShowAll?terms('showLess'):terms('showMore'))} ${icon(state.identityShowAll?'arrow':'chevron')}</button>`:''}</section>`;
+  }
+  function renderIdentity(item) {
+    if(item.module_id==='learner') return renderLearnerIdentity(item);
+    const s=getStats(item); let tasks=s.mine;
+    if(state.identityFilter==='open') tasks=tasks.filter(x=>!x.done);
+    else if(state.identityFilter==='done') tasks=tasks.filter(x=>x.done);
+    const color=colorOf(item); const terms=key=>identityTerm(item,key);
+    return `<div class="identity-page-head"><span class="identity-hero-icon ${color}">${icon(iconName(item))}</span><div><h1>${esc(item.name)}</h1>${item.description?`<p>${esc(item.description)}</p>`:''}</div><div class="page-actions"><button class="button" id="editIdentityBtn">${icon('edit')}${esc(t('edit'))}</button><button class="button primary" id="identityAddTask">${icon('plus')}${esc(terms('addTask'))}</button></div></div>
+      <div class="identity-stats"><div class="stat-card"><div class="stat-label">${esc(terms('weekPlan'))}</div><div class="stat-number">${s.weekly.length}</div><div class="stat-caption">${esc(terms('weeklyGoal'))}: ${s.goal}</div></div><div class="stat-card"><div class="stat-label">${esc(t('completed'))}</div><div class="stat-number">${s.completed}</div><div class="stat-caption">${s.progress}% ${esc(terms('progress'))}</div></div><div class="stat-card"><div class="stat-label">${esc(terms('remaining'))}</div><div class="stat-number">${s.open}</div><div class="stat-caption">${esc(terms('taskCount'))}</div></div></div>
+      <div class="identity-detail-grid"><section class="card identity-tasks-card"><div class="section-heading"><span class="section-heading-icon">${icon('doc')}</span><h2>${esc(terms('allTasks'))}</h2><div class="filter-pills"><button class="filter-pill ${state.identityFilter==='open'?'active':''}" data-identity-filter="open">${esc(terms('openTasks'))}</button><button class="filter-pill ${state.identityFilter==='done'?'active':''}" data-identity-filter="done">${esc(terms('completedTasks'))}</button><button class="filter-pill ${state.identityFilter==='all'?'active':''}" data-identity-filter="all">${esc(t('all'))}</button></div></div><div class="task-list">${taskRows(tasks,{empty:terms('noTasks')})}</div></section><aside class="card identity-side-card"><h3>${esc(terms('weekPlan'))}</h3><div class="plan-metrics"><div class="plan-metric"><span>${esc(terms('weeklyGoal'))}</span><strong>${s.goal}</strong></div><div class="plan-metric"><span>${esc(t('completed'))}</span><strong>${s.completed}</strong></div><div class="plan-metric"><span>${esc(terms('remaining'))}</span><strong>${s.open}</strong></div></div><div class="plan-progress"><div class="progress-line"><progress class="native-progress" max="100" value="${s.progress}">${s.progress}%</progress></div><span class="plan-percent">${s.progress}%</span></div><div class="focus-empty progress-note">${s.open?`${esc(terms('remaining'))}: ${s.open} · ${esc(terms('progress'))}: ${s.progress}%`:esc(t('summaryClear'))}</div></aside></div>`;
+  }
+  function renderSearch() {
+    const q=state.query.trim().toLocaleLowerCase(locale());
+    if(!q) return `<div class="search-view-head"><h1>${esc(t('searchTitle'))}</h1></div><div class="card search-empty">${esc(t('noSearch'))}</div>`;
+    const tasks=state.data.tasks.filter(x=>x.title.toLocaleLowerCase(locale()).includes(q));
+    const identities=state.data.identities.filter(x=>(x.name+' '+x.description).toLocaleLowerCase(locale()).includes(q));
+    const results=[...tasks.map(x=>({kind:'task',item:x})),...identities.map(x=>({kind:'identity',item:x}))];
+    return `<div class="search-view-head"><h1>${esc(t('searchTitle'))}</h1><span class="search-query">“${esc(state.query)}”</span></div>${results.length?`<div class="search-results">${results.map(r=>r.kind==='task'?`<div class="search-result" data-open-identity="${r.item.identity_id}"><span class="section-heading-icon">${icon('doc')}</span><div class="search-result-main"><div class="search-result-title">${esc(r.item.title)}</div><div class="search-result-meta">${esc(dueLabel(r.item.due_at)||t('allTasks'))} · ${esc(identity(r.item.identity_id)?.name||'')}</div></div>${identityTag(r.item.identity_id)}${icon('chevron')}</div>`:`<div class="search-result" data-open-identity="${r.item.id}"><span class="plan-icon ${colorOf(r.item)}">${icon(iconName(r.item))}</span><div class="search-result-main"><div class="search-result-title">${esc(r.item.name)}</div><div class="search-result-meta">${esc(r.item.description||'')}</div></div>${icon('chevron')}</div>`).join('')}</div>`:`<div class="card search-empty">${esc(t('noResults'))} ${esc(t('searchEmpty'))}</div>`}`;
+  }
+  function renderLanguageOptions() {
+    return LOCALES.map(item=>`<button class="language-option ${state.data.language===item.id?'selected':''}" data-language="${item.id}">${esc(item.label)}${state.data.language===item.id?`<span class="language-check">✓</span>`:''}</button>`).join('');
+  }
+  function openModal(content, wide=false) {
+    const root=$('#modalRoot'); root.innerHTML=`<div class="modal-backdrop" data-modal-backdrop><section class="modal-card ${wide?'wide-modal':''}" role="dialog" aria-modal="true">${content}</section></div>`;
+  }
+  function closeModal(){ $('#modalRoot').innerHTML=''; }
+  $('#modalRoot').addEventListener('click',e=>{
+    if(e.target.closest('[data-modal-close]')||e.target.matches('[data-modal-backdrop]'))closeModal();
+  });
+  function openTaskModal(task=null, identityId=null) {
+    const selected=identityId||task?.identity_id|| (state.route.kind==='identity'?state.route.id:state.data.identities[0]?.id);
+    const selectedItem=identity(selected); const taskCopy=key=>selectedItem?identityTerm(selectedItem,key):t(key);
+    const heading=task?t('edit'):taskCopy('addTask');
+    openModal(`<div class="modal-header"><div><h2 id="taskModalHeading">${esc(heading)}</h2><p id="taskHintText">${esc(taskCopy('taskHint'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="taskForm"><div class="form-field"><label class="field-label" id="taskTitleLabel" for="taskTitleInput">${esc(taskCopy('taskTitle'))}</label><input id="taskTitleInput" name="title" class="text-input" maxlength="120" required placeholder="${esc(taskCopy('taskRequired'))}" value="${esc(task?.title||'')}"></div><div class="form-field"><label class="field-label" for="taskIdentityInput">${esc(t('identity'))}</label><select id="taskIdentityInput" name="identity_id" class="select-input">${state.data.identities.map(x=>`<option value="${x.id}" ${Number(x.id)===Number(selected)?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div><div class="form-field"><label class="field-label" for="taskDueInput">${esc(t('dueAt'))}</label><input id="taskDueInput" name="due_at" type="datetime-local" class="text-input" value="${esc(task?.due_at||'')}"></div><p class="form-error" id="taskFormError"></p><div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></form>`);
+    $('#taskIdentityInput').addEventListener('change',e=>{
+      const current=identity(e.target.value); const copy=key=>current?identityTerm(current,key):t(key);
+      $('#taskTitleLabel').textContent=copy('taskTitle'); $('#taskTitleInput').placeholder=copy('taskRequired'); $('#taskHintText').textContent=copy('taskHint');
+      if(!task) $('#taskModalHeading').textContent=copy('addTask');
+    });
+    $('#taskTitleInput').focus();
+    $('#taskForm').addEventListener('submit', async e=>{
+      e.preventDefault(); const title=$('#taskTitleInput').value.trim(); const formIdentity=identity($('#taskIdentityInput').value); const copy=key=>formIdentity?identityTerm(formIdentity,key):t(key); if(!title){$('#taskFormError').textContent=copy('taskRequired');return;}
+      const submit=e.submitter; submit.disabled=true; submit.textContent=t('saving');
+      try{
+        const payload={title,identity_id:Number($('#taskIdentityInput').value),due_at:$('#taskDueInput').value};
+        if(task){await api(`/api/tasks/${task.id}`,'PUT',payload);toast(identityAction(formIdentity,'updated',t('taskUpdated')),'success');}
+        else {await api('/api/tasks','POST',payload);toast(identityAction(formIdentity,'created',t('taskCreated')),'success');}
+        closeModal(); await reloadData();
+      }catch(err){$('#taskFormError').textContent=err.message;submit.disabled=false;submit.textContent=t('save');}
+    });
+  }
+  async function openIdentityModal(item=null) {
+    if(!state.modules.length){
+      const generation=state.bootGeneration;
+      try {
+        const registry=await api('/api/modules');
+        if(!startupStillActive(generation))return;
+        state.modules=registry.modules||[];
+      } catch(error) {toast(error.message,'error');return;}
+    }
+    const editing=Boolean(item);
+    const selectedModule=item?.module_id||'identity';
+    const identityCopy=key=>identityTerm({module_id:selectedModule},key);
+    const moduleOptions=state.modules.map(module=>`<option value="${esc(module.id)}" ${module.id===selectedModule?'selected':''}>${esc(moduleName(module.id))} · ${esc(module.version)}</option>`).join('');
+    openModal(`<div class="modal-header"><div><h2>${esc(editing?t('editIdentity'):t('newIdentity'))}</h2><p>${esc(t('identityDetails'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="identityForm"><div class="form-field"><label class="field-label" for="identityNameInput">${esc(t('identityName'))}</label><input id="identityNameInput" name="name" class="text-input" maxlength="40" required value="${esc(item?.name||'')}" placeholder="${esc(t('identityRequired'))}"></div><div class="form-field"><label class="field-label" for="identityModuleInput">${esc(moduleUi().field)}</label><select id="identityModuleInput" name="module_id" class="select-input">${moduleOptions}</select></div><div class="form-field"><label class="field-label" for="identityDescInput">${esc(t('description'))}</label><textarea id="identityDescInput" name="description" class="textarea-input" maxlength="160">${esc(item?.description||'')}</textarea></div><div class="form-field"><label class="field-label" id="identityWeeklyGoalLabel" for="identityGoalInput">${esc(identityCopy('weeklyGoal'))}</label><input id="identityGoalInput" name="weekly_goal" type="number" class="text-input" min="1" max="50" value="${Number(item?.weekly_goal)||3}"><div class="field-hint" id="identityWeeklyGoalHint">${esc(identityCopy('weeklyGoalHint'))}</div></div><p class="form-error" id="identityFormError"></p><div class="modal-footer split">${editing?`<button type="button" class="button danger" id="deleteIdentityBtn">${icon('trash')}${esc(t('delete'))}</button>`:''}<div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></div></form>`,true);
+    $('#identityModuleInput').addEventListener('change',e=>{
+      const copy=key=>identityTerm({module_id:e.target.value},key);
+      $('#identityWeeklyGoalLabel').textContent=copy('weeklyGoal'); $('#identityWeeklyGoalHint').textContent=copy('weeklyGoalHint');
+    });
+    $('#identityNameInput').focus();
+    $('#identityForm').addEventListener('submit',async e=>{
+      e.preventDefault();const name=$('#identityNameInput').value.trim();if(!name){$('#identityFormError').textContent=t('identityRequired');return;}
+      const submit=e.submitter;submit.disabled=true;
+      const payload={name,description:$('#identityDescInput').value.trim(),weekly_goal:Number($('#identityGoalInput').value)||3,module_id:$('#identityModuleInput').value};
+      try{
+        if(editing){await api(`/api/identities/${item.id}`,'PUT',payload);toast(t('identityUpdated'),'success');}
+        else {const result=await api('/api/identities','POST',payload);state.route={kind:'identity',id:result.identity.id};toast(t('identityCreated'),'success');}
+        closeModal();await reloadData();
+      }catch(err){$('#identityFormError').textContent=err.message;submit.disabled=false;}
+    });
+    if(editing) $('#deleteIdentityBtn').addEventListener('click',async()=>{
+      if(!confirm(t('identityDeleteConfirm')))return;
+      try{await api(`/api/identities/${item.id}`,'DELETE');state.route={kind:'overview'};closeModal();await reloadData();toast(t('identityDeleted'),'success');}
+      catch(e){$('#identityFormError').textContent=e.message;}
+    });
+  }
+  function hermesContextKey(context) {
+    return context?.kind==='identity'&&Number(context.identityId)>0?`identity:${Number(context.identityId)}`:'overview';
+  }
+
+  // OpenList's admin settings page hides its category sidebar below 640px,
+  // which leaves the embedded pane blank on phones. Open the vendor drawer
+  // once per document load so the same categories stay reachable.
+  function openOpenListMobileMenu(frame){
+    if(window.innerWidth>640)return;
+    let tries=0;
+    const tick=()=>{
+      if(state.route.kind!=='openlist'||window.innerWidth>640)return;
+      try{
+        const doc=frame.contentDocument;
+        if(!doc||doc.documentElement.dataset.wbMobileMenu)return;
+        const path=frame.contentWindow.location.pathname;
+        if(!path.startsWith('/openlist/')||!path.includes('/@manage'))return;
+        const btn=doc.querySelector('header button[aria-label="menu"]');
+        if(btn){
+          doc.documentElement.dataset.wbMobileMenu='1';
+          btn.click();
+          return;
+        }
+      }catch(_){}
+      if(++tries<16)setTimeout(tick,300);
+    };
+    setTimeout(tick,400);
+  }
+
+  function openListDocumentReady(frame) {
+    try {
+      const doc=frame.contentDocument;
+      const current=new URL(frame.contentWindow.location.href);
+      return !!doc&&doc.readyState==='complete'&&!!doc.body&&doc.contentType==='text/html'
+        &&current.origin===window.location.origin
+        &&(current.pathname==='/openlist'||current.pathname.startsWith('/openlist/'))
+        &&!/^\/openlist\/@(?:login|init)(?:\/|$)/.test(current.pathname)
+        &&!!doc.getElementById('root');
+    } catch (_) { return false; }
+  }
+  async function launchOpenList(frame, target) {
+    if(state.openlistLaunch)return state.openlistLaunch;
+    const generation=state.openlistLaunchGeneration||0;
+    const controller=new AbortController();
+    const timer=window.setTimeout(()=>controller.abort(),2000);
+    const launch=(async()=>{
+      try {
+        const previous=localStorage.getItem('token')||'';
+        // Preserve explicitly established vendor sessions. For workbench SSO,
+        // prepare the alias before the vendor snapshots its Authorization header.
+        if(!previous||previous.startsWith('wb-openlist-v1.')){
+          const response=await fetch('/openlist/_workbench/sso',{
+            method:'POST',credentials:'same-origin',signal:controller.signal,
+            headers:{'Content-Type':'application/json','Accept':'application/json'},body:'{}'
+          });
+          if(!response.ok)throw new Error('OpenList preparation unavailable');
+          const alias=(await response.json())?.data?.token;
+          if(typeof alias!=='string'||!alias.startsWith('wb-openlist-v1.'))throw new Error('Invalid OpenList alias');
+          if((state.openlistLaunchGeneration||0)!==generation)return;
+          if((localStorage.getItem('token')||'')===previous)localStorage.setItem('token',alias);
+        }
+      } catch (_) {
+        // Keep the existing in-page login recovery as fallback on outages or
+        // disabled storage, rather than trapping the user behind a spinner.
+      } finally {window.clearTimeout(timer);}
+      if((state.openlistLaunchGeneration||0)!==generation)return;
+      if(frame.src===target)return;
+      frame.src=target;
+    })();
+    state.openlistLaunch=launch;
+    try {await launch;} finally {if(state.openlistLaunch===launch)state.openlistLaunch=null;}
+  }
+  function openOpenList() {
+    if(state.user?.role!=='admin')return;
+    state.route={kind:'openlist'};
+    state.query='';
+    $('#globalSearchInput').value='';
+    $('#clearSearch').hidden=true;
+    if(window.innerWidth<=640)$('#searchWrap').classList.add('search-collapsed');
+    render();
+    const frame=$('#openlistFrame');
+    const status=$('#openlistFrameStatus');
+    const target=new URL(OPENLIST_URL, window.location.origin).href;
+    status.hidden=false;
+    if(openListDocumentReady(frame)){
+      frame.dataset.loaded='1';status.hidden=true;return;
+    }
+    if(frame.src===target){status.hidden=frame.dataset.loaded==='1';return;}
+    void launchOpenList(frame,target);
+  }
+  async function openHermesContext() {
+    if(state.user?.role!=='admin')return;
+    if(state.route.kind!=='hermes'){
+      state.hermesContext=state.route.kind==='identity'&&identity(state.route.id)
+        ?{kind:'identity',identityId:Number(state.route.id)}
+        :{kind:'overview',identityId:null};
+      state.route={kind:'hermes'};
+      state.query='';
+      $('#globalSearchInput').value='';
+      $('#clearSearch').hidden=true;
+      if(window.innerWidth<=640)$('#searchWrap').classList.add('search-collapsed');
+      render();
+    }
+    const context=state.hermesContext||{kind:'overview',identityId:null};
+    const contextKey=hermesContextKey(context);
+    const frame=$('#hermesFrame');
+    const status=$('#hermesFrameStatus');
+    // Ekko currently has one embedded workspace, not one document per identity.
+    // Reuse a healthy live document before considering context/retry state.
+    if(state.hermesFrameURL&&hermesFrameDocumentReady(frame)){
+      state.hermesFrameContextKey=contextKey;
+      state.hermesLoading=false;
+      state.hermesErrorStage='';
+      clearHermesFrameWait();
+      frame.hidden=false;status.hidden=true;$('#hermesFrameRetry').hidden=true;
+      return;
+    }
+    if(state.hermesLoading)return;
+    if(state.hermesFrameContextKey!==contextKey)frame.hidden=true;
+    if(state.hermesErrorStage==='iframe'&&state.hermesFrameContextKey===contextKey&&state.hermesFrameURL&&frame.src===state.hermesFrameURL){state.hermesLoading=false;retryHermesFrame();return;}
+    if(state.hermesErrorStage!=='context'&&state.hermesFrameContextKey===contextKey&&state.hermesFrameURL&&frame.src===state.hermesFrameURL&&hermesFrameDocumentReady(frame)){
+      frame.hidden=false;status.hidden=true;$('#hermesFrameRetry').hidden=true;state.hermesLoading=false;logHermesUi('iframe_load');return;
+    }
+    const requestSeq=++state.hermesRequestSeq;
+    const target=new URL('/ekko/',window.location.origin).href;
+    state.hermesFrameURL=target;
+    state.hermesFrameContextKey=contextKey;
+    state.hermesErrorStage='';
+    state.hermesLoading=true;
+    setHermesPaneStatus('loading');
+    frame.hidden=true;
+    armHermesFrameWait(requestSeq,contextKey);
+    if(frame.src===target){
+      try{frame.contentWindow.location.reload();}
+      catch(_){frame.src=target;logHermesUi('iframe_src_assigned');}
+    }else{
+      frame.src=target;
+      logHermesUi('iframe_src_assigned');
+    }
+  }
+  function retryHermesOpen() {
+    if(state.hermesErrorStage==='iframe'&&retryHermesFrame())return;
+    logHermesUi('retry');
+    state.hermesErrorStage='';
+    state.hermesLoading=false;
+    openHermesContext();
+  }
+  async function openSettings() {
+    try { state.aiConfig=await api('/api/ai/config'); } catch (_) { state.aiConfig={configured:false,provider:'openai-compatible',base_url:'https://api.openai.com/v1',model:''}; }
+    renderSettingsModal();
+  }
+  function updateAISettingsHints() {
+    const provider=aiProtocolId($('#aiProvider').value);
+    $('#aiProtocolHint').textContent=aiCopy('protocolHint');
+    $('#aiBaseUrlHint').textContent=aiCopy(AI_PROTOCOLS[provider].hint);
+    $('#aiModel').placeholder=aiCopy('modelPlaceholder');
+    $('#aiKey').placeholder=state.aiConfig?.configured&&provider===$('#aiProvider').dataset.savedProvider?t('apiKeyKeep'):t('apiKeyPlaceholder');
+  }
+  function applyWorkbenchTheme(theme){
+    const value=theme==='night'?'night':'light';
+    document.documentElement.dataset.wbTheme=value;
+    const toggle=document.querySelector('#themeToggle');
+    if(toggle){toggle.setAttribute('aria-label',value==='night'?'切换浅色模式':'切换黑夜模式');toggle.title=value==='night'?'切换浅色模式':'切换黑夜模式';toggle.innerHTML=icon(value==='night'?'sun':'moon');}
+    try{localStorage.setItem('workbench-theme',value);}catch(_){ }
+    const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=value==='night'?'#191b25':'#fff8ef';
+  }
+  function loadWorkbenchTheme(){let value='light';try{value=localStorage.getItem('workbench-theme')||'light';}catch(_){ }applyWorkbenchTheme(value);}
+  loadWorkbenchTheme();
+  function renderSettingsModal() {
+    const cfg=state.aiConfig||{configured:false,provider:'openai-compatible',base_url:'https://api.openai.com/v1',model:''};
+    const provider=aiProtocolId(cfg.provider);
+    openModal(`<div class="modal-header"><div><h2>${esc(t('settingsTitle'))}</h2></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div>
+      <section class="settings-section"><h3 class="settings-section-title">${esc(t('workbenchName'))}</h3><form id="workspaceNameForm"><div class="form-field"><input id="workspaceNameInput" class="text-input" maxlength="48" required value="${esc(state.data.app_name||'')}" aria-label="${esc(t('workbenchName'))}"><div class="field-hint">${esc(t('workbenchNameHint'))}</div></div><div class="setting-actions"><button class="button primary small" type="submit">${esc(t('save'))}</button></div><p class="form-error" id="workspaceNameError"></p></form></section>
+      <section class="settings-section"><h3 class="settings-section-title">主题</h3><div class="theme-switcher"><button type="button" class="locale-choice ${document.documentElement.dataset.wbTheme!=='night'?'selected':''}" data-workbench-theme="light">浅色·橙金</button><button type="button" class="locale-choice ${document.documentElement.dataset.wbTheme==='night'?'selected':''}" data-workbench-theme="night">黑夜·橙金</button></div></section>
+      <section class="settings-section"><h3 class="settings-section-title">${esc(t('language'))}</h3><div class="locale-grid">${LOCALES.map(x=>`<button class="locale-choice ${x.id===state.data.language?'selected':''}" data-language="${x.id}">${esc(x.label)}${x.id===state.data.language?icon('check'):''}</button>`).join('')}</div></section>
+      <section class="settings-section openlist-settings-section"><h3 class="settings-section-title">${esc(openlistCopy('title'))}</h3><p class="openlist-settings-copy">${esc(openlistCopy('description'))}</p><button type="button" class="button subtle small" data-open-openlist>${esc(openlistCopy('action'))} ${icon('arrow')}</button></section>
+      <section class="settings-section"><h3 class="settings-section-title">${esc(t('aiSettings'))}${cfg.configured?` <span class="ai-status connected">${esc(t('aiConfigured'))}</span>`:''}</h3><form id="aiSettingsForm"><div class="form-field"><label class="field-label" for="aiProvider">${esc(aiCopy('protocol'))}</label><select id="aiProvider" class="select-input" data-previous-provider="${provider}"><option value="openai-compatible" ${provider==='openai-compatible'?'selected':''}>${esc(aiCopy('openai'))}</option><option value="google-gemini" ${provider==='google-gemini'?'selected':''}>${esc(aiCopy('gemini'))}</option><option value="anthropic" ${provider==='anthropic'?'selected':''}>${esc(aiCopy('anthropic'))}</option></select><div class="field-hint" id="aiProtocolHint"></div></div><div class="form-field"><label class="field-label" for="aiBaseUrl">${esc(t('baseUrl'))}</label><input id="aiBaseUrl" class="text-input" type="url" maxlength="600" value="${esc(cfg.base_url||AI_PROTOCOLS[provider].defaultBase)}"><div class="field-hint" id="aiBaseUrlHint"></div></div><div class="form-field"><label class="field-label" for="aiModelSelect">${esc(t('model'))}</label><select id="aiModelSelect" class="select-input model-select" disabled><option value="">${esc(aiCopy('modelSelectPrompt'))}</option></select><div class="model-picker"><input id="aiModel" class="text-input" maxlength="160" value="${esc(cfg.model||'')}" aria-label="${esc(aiCopy('modelPlaceholder'))}"><button class="button small" type="button" id="fetchModelsBtn">${icon('refresh')}${esc(aiCopy('fetchModels'))}</button></div><div class="field-hint">${esc(aiCopy('modelManualHint'))}</div><div class="field-hint model-status" id="aiModelStatus" aria-live="polite"></div></div><div class="form-field"><label class="field-label" for="aiKey">${esc(t('apiKey'))}</label><input id="aiKey" class="text-input" type="password" autocomplete="new-password" maxlength="4096" placeholder="${esc(cfg.configured?t('apiKeyKeep'):t('apiKeyPlaceholder'))}"></div><p class="form-error" id="aiError"></p><div class="setting-actions"><button class="button primary small" type="submit">${esc(t('saveAI'))}</button>${cfg.configured?`<button class="button danger small" type="button" id="clearAI">${esc(t('clearAI'))}</button>`:''}</div></form></section>
+      <section class="settings-section danger-zone"><div><strong>${esc(t('logout'))}</strong><p>${esc(t('logoutConfirm'))}</p></div><button class="button small" id="logoutBtn">${esc(t('logout'))}</button></section>`);
+    if(state.user?.role!=='admin')$$('.openlist-settings-section').forEach(el=>el.hidden=true);
+    $('#aiProvider').dataset.savedProvider=provider;
+    updateAISettingsHints();
+    $('#aiProvider').addEventListener('change',e=>{
+      const previous=e.currentTarget.dataset.previousProvider;
+      const next=aiProtocolId(e.currentTarget.value);
+      const base=$('#aiBaseUrl');
+      if(!base.value.trim()||base.value.trim()===AI_PROTOCOLS[previous].defaultBase)base.value=AI_PROTOCOLS[next].defaultBase;
+      e.currentTarget.dataset.previousProvider=next;
+      resetFetchedModels();$('#aiModelStatus').textContent='';
+      updateAISettingsHints();
+    });
+    const resetFetchedModels=()=>{const select=$('#aiModelSelect');select.disabled=true;select.innerHTML=`<option value="">${esc(aiCopy('modelSelectPrompt'))}</option>`;};
+    $('#aiModelSelect').addEventListener('change',e=>{if(e.currentTarget.value)$('#aiModel').value=e.currentTarget.value;});
+    $('#aiModel').addEventListener('input',e=>{const select=$('#aiModelSelect');select.value=[...select.options].some(option=>option.value===e.currentTarget.value.trim())?e.currentTarget.value.trim():'';});
+    $('#aiBaseUrl').addEventListener('input',resetFetchedModels);
+    $('#aiKey').addEventListener('input',resetFetchedModels);
+    $('#workspaceNameForm').addEventListener('submit',async e=>{
+      e.preventDefault();const name=$('#workspaceNameInput').value.trim();if(!name){$('#workspaceNameError').textContent=t('nameRequired');return;}
+      try{await api('/api/settings','PUT',{app_name:name});state.data.app_name=name;updateStaticCopy();renderIdentityNav();toast(t('settingsSaved'),'success');}
+      catch(err){$('#workspaceNameError').textContent=err.message;}
+    });
+    $$('[data-workbench-theme]').forEach(button=>button.addEventListener('click',()=>{applyWorkbenchTheme(button.dataset.workbenchTheme);renderSettingsModal();}));
+    $$('.locale-choice[data-language]').forEach(button=>button.addEventListener('click',async()=>{
+      try{await api('/api/settings','PUT',{language:button.dataset.language});state.data.language=button.dataset.language;state.aiText='';updateStaticCopy();render();renderSettingsModal();}
+      catch(err){toast(err.message,'error');}
+    }));
+    $('#fetchModelsBtn').addEventListener('click',async e=>{
+      const button=e.currentTarget;const status=$('#aiModelStatus');const error=$('#aiError');
+      button.disabled=true;button.innerHTML=`${icon('refresh')}${esc(aiCopy('fetchingModels'))}`;resetFetchedModels();status.textContent='';error.textContent='';
+      try{
+        const result=await api('/api/ai/models','POST',{provider:$('#aiProvider').value,base_url:$('#aiBaseUrl').value.trim(),api_key:$('#aiKey').value});
+        const models=Array.isArray(result.models)?result.models:[];
+        const select=$('#aiModelSelect');
+        select.innerHTML=`<option value="">${esc(aiCopy('modelSelectPrompt'))}</option>`+models.map(model=>`<option value="${esc(model.id)}">${esc(model.name||model.id)}</option>`).join('');
+        // Fetching fills the catalog, never chooses a model or overwrites a saved/manual ID.
+        select.value='';
+        select.disabled=!models.length;
+        status.classList.toggle('error',!models.length);status.textContent=models.length?aiCopy('modelsFetched').replace('{count}',String(models.length)):aiCopy('modelsEmpty');
+      }catch(err){error.textContent=err.message;}
+      finally{button.disabled=false;button.innerHTML=`${icon('refresh')}${esc(aiCopy('fetchModels'))}`;}
+    });
+    $('#aiSettingsForm').addEventListener('submit',async e=>{
+      e.preventDefault();const submit=e.submitter;submit.disabled=true;submit.textContent=t('saving');$('#aiError').textContent='';
+      const payload={provider:$('#aiProvider').value,base_url:$('#aiBaseUrl').value.trim(),model:$('#aiModel').value.trim(),api_key:$('#aiKey').value};
+      try{await api('/api/ai/config','POST',payload);state.aiConfig=await api('/api/ai/config');resetAiChat();toast(t('aiSaved'),'success');render();renderSettingsModal();}
+      catch(err){$('#aiError').textContent=err.message;submit.disabled=false;submit.textContent=t('saveAI');}
+    });
+    $('#clearAI')?.addEventListener('click',async()=>{
+      try{await api('/api/ai/config','DELETE');state.aiConfig={configured:false,provider:'openai-compatible',base_url:'https://api.openai.com/v1',model:''};state.aiText='';resetAiChat();toast(t('aiCleared'),'success');render();renderSettingsModal();}
+      catch(err){$('#aiError').textContent=err.message;}
+    });
+    $('#logoutBtn').addEventListener('click',async()=>{
+      try{await api('/api/logout','POST',{});closeModal();resetAiChat();if(state.toolboxHeartbeat)clearInterval(state.toolboxHeartbeat);state.toolboxHeartbeat=null;state.toolboxDeviceId='';state.data=null;showAuth(false);}
+      catch(e){toast(t('logoutFailed'),'error');}
+    });
+  }
+  function notificationRows() {
+    if(!state.notifications.length)return `<div class="empty-state">${esc(nc('noNotifications'))}</div>`;
+    return state.notifications.map(item=>{
+      const when=new Date(item.created_at); const date=Number.isNaN(when.getTime())?item.created_at:when.toLocaleString(locale(),{dateStyle:'medium',timeStyle:'short'});
+      return `<article class="notification-row ${item.read_at?'':'unread'}" data-notification-item="${Number(item.id)}"><div class="notification-copy"><strong>${esc(item.title)}</strong>${item.body?`<p>${esc(item.body)}</p>`:''}<small>${esc(item.event_type)} · ${esc(date)}</small></div><div class="notification-row-actions">${item.target_url&&item.target_url!=='/'?`<a class="button small" href="${esc(item.target_url)}">${esc(nc('openNotice'))}</a>`:''}${item.read_at?'':`<button class="button subtle small" data-notification-read="${Number(item.id)}">${esc(nc('markRead'))}</button>`}</div></article>`;
+    }).join('');
+  }
+  async function refreshNotifications() {
+    const result=await api('/api/notifications');
+    state.notifications=result.notifications||[];state.unreadNotifications=Number(result.unread_count)||0;
+    if(state.data)renderIdentityNav();
+    const list=$('#modalRoot [data-notification-list]');if(list)list.innerHTML=notificationRows();
+    const readAll=$('#markAllNotificationsRead');if(readAll)readAll.hidden=!state.unreadNotifications;
+  }
+  async function currentPushSubscription() {
+    state.push.supported=Boolean(window.isSecureContext&&('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window));
+    state.push.permission=state.push.supported?Notification.permission:'unsupported';
+    if(!state.push.supported){state.push.active=false;return null;}
+    const registration=await navigator.serviceWorker.getRegistration('/');
+    const subscription=registration?await registration.pushManager.getSubscription():null;
+    state.push.active=Boolean(subscription&&Notification.permission==='granted');
+    return subscription;
+  }
+  function updatePushControls() {
+    const button=$('#notificationPushButton');if(!button)return;
+    button.disabled=state.push.busy||(!state.push.supported&&!state.push.active);
+    button.textContent=state.push.active?nc('disablePush'):nc('enablePush');
+    const status=$('#notificationPushStatus');if(status){
+      status.textContent=state.push.message||(state.push.active?nc('pushOn'):state.push.permission==='denied'?nc('pushDenied'):!state.push.supported?nc('pushUnsupported'):nc('pushIntro'));
+    }
+  }
+  async function syncPushSubscription() {
+    try{
+      const subscription=await currentPushSubscription();
+      if(subscription)await api('/api/push/subscribe','POST',subscription.toJSON());
+    }catch(error){console.warn('Could not sync this device push subscription:',error);}
+  }
+  function publicKeyBytes(value) {
+    const padded=value.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-value.length%4)%4);
+    return Uint8Array.from(atob(padded),character=>character.charCodeAt(0));
+  }
+  async function togglePushSubscription() {
+    if(state.push.busy)return;
+    state.push.busy=true;state.push.message='';updatePushControls();
+    try{
+      const existing=await currentPushSubscription();
+      if(existing){
+        await api('/api/push/unsubscribe','POST',{endpoint:existing.endpoint});
+        await existing.unsubscribe();state.push.active=false;state.push.message=nc('pushOff');toast(nc('pushOff'),'success');
+      }else{
+        if(!state.push.supported){state.push.message=nc('pushUnsupported');return;}
+        const permissionRequest=Notification.permission==='default'?Notification.requestPermission():Promise.resolve(Notification.permission);
+        const permission=await permissionRequest;
+        if(permission!=='granted'){state.push.permission=permission;state.push.message=nc('pushDenied');return;}
+        const registration=await navigator.serviceWorker.register('/service-worker.js',{scope:'/'});
+        const vapid=await api('/api/push/public-key');
+        let subscription=await registration.pushManager.getSubscription();
+        if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKeyBytes(vapid.public_key)});
+        await api('/api/push/subscribe','POST',subscription.toJSON());
+        state.push.active=true;state.push.permission='granted';state.push.message=nc('pushOn');toast(nc('pushOn'),'success');
+      }
+    }catch(error){state.push.message=error.message||nc('pushUnsupported');toast(state.push.message,'error');}
+    finally{state.push.busy=false;updatePushControls();}
+  }
+  function openNotifications() {
+    const open=state.data.tasks.filter(x=>!x.done).sort((a,b)=>(a.due_at||'9999').localeCompare(b.due_at||'9999'));
+    openModal(`<div class="modal-header"><div><h2>${esc(t('notifications'))}</h2><p>${open.length} ${esc(t('pendingTasks'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><section class="notification-center" data-notification-center><div class="notification-section-heading"><h3>${esc(nc('events'))}</h3><button class="button small" id="markAllNotificationsRead" ${state.unreadNotifications?'':'hidden'}>${esc(nc('readAll'))}</button></div><div class="notification-list" data-notification-list aria-live="polite">${notificationRows()}</div><div class="notification-push-controls"><button class="button subtle small" id="notificationPushButton">${esc(nc('enablePush'))}</button><p class="field-hint" id="notificationPushStatus">${esc(nc('pushIntro'))}</p></div></section><section class="notification-tasks"><h3>${esc(t('pendingTasks'))}</h3><div class="task-list" data-task-notification-list>${taskRows(open,{showIdentity:true,showArrow:true,empty:t('noTasks')})}</div></section>`);
+    refreshNotifications().catch(()=>{});
+    currentPushSubscription().then(updatePushControls).catch(()=>{});
+  }
+  function openMobileIdentityPicker() {
+    if(!state.data?.identities.length)return;
+    const selected=state.route.kind==='identity'?Number(state.route.id):null;
+    openModal(`<div class="modal-header"><div><h2>${esc(t('selectIdentity'))}</h2><p>${esc(t('identities'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><div class="mobile-identity-list">${state.data.identities.map(item=>`<button type="button" class="mobile-identity-option ${Number(item.id)===selected?'selected':''}" data-mobile-identity="${Number(item.id)}"><span class="identity-mini-icon ${colorOf(item)}">${icon(iconName(item))}</span><span class="mobile-identity-copy"><strong>${esc(item.name)}</strong><small>${esc(item.description||t('noDescription'))}</small></span>${Number(item.id)===selected?icon('check'):icon('chevron')}</button>`).join('')}</div>`);
+  }
+  async function reloadData() {
+    state.data=await api('/api/data'); updateStaticCopy(); render();
+  }
+  function renderTaskViews() {
+    const notificationsOpen=Boolean($('#modalRoot [data-notification-list]'));
+    render();
+    if(notificationsOpen)openNotifications();
+  }
+  async function toggleTask(id) {
+    const task=taskById(id);if(!task)return;
+    const done=!task.done;
+    try{await api(`/api/tasks/${id}`,'PUT',{done});task.done=done?1:0;renderTaskViews();toast(`${t(done?'doneLabel':'undo')}: ${task.title}`,'success');}
+    catch(err){toast(err.message,'error');}
+  }
+  async function deleteTask(id) {
+    const task=taskById(id); const item=task?identity(task.identity_id):null;
+    const message=IDENTITY_DELETE_COPY[state.data?.language||'zh-CN']?.[item?.module_id]||t('taskDeleteConfirm');
+    if(!confirm(message))return;
+    try{await api(`/api/tasks/${id}`,'DELETE');state.data.tasks=state.data.tasks.filter(x=>Number(x.id)!==Number(id));renderTaskViews();toast(identityAction(item,'deleted',t('taskDeleted')),'success');}
+    catch(err){toast(err.message,'error');}
+  }
+  function showSearch() {
+    $('#searchWrap').classList.remove('search-collapsed'); $('#globalSearchInput').focus();
+    state.route={kind:'search'};render();$('#globalSearchInput').focus();
+  }
+  async function runAi() {
+    if(!state.aiConfig?.configured){openSettings();return;}
+    const button=$('#runAiBtn');if(button){button.disabled=true;button.innerHTML=`${icon('spark')}${esc(t('generating'))}`;}
+    try{const result=await api('/api/ai/summary','POST',{});state.aiText=result.summary;state.aiIsRemote=true;render();}
+    catch(err){toast(`${t('aiFailed')}: ${err.message}`,'error');if(button){button.disabled=false;button.innerHTML=`${icon('spark')}${esc(t('runAI'))}`;}}
+  }
+
+  async function askAiWithWebSearch(form) {
+    if(!state.aiConfig?.configured){await openSettings();return;}
+    if(state.aiChatLoading)return;
+    const input=$('#aiChatInput',form), question=input.value.trim();
+    if(!question){input.focus();return;}
+    state.aiChatQuestion=question;state.aiChatAnswer='';state.aiChatSources=[];state.aiChatError='';state.aiChatLoading=true;
+    const requestId=(state.aiChatRequestId||0)+1;state.aiChatRequestId=requestId;
+    const button=form.querySelector('button[type="submit"]');
+    button.disabled=true;button.textContent=ac('asking');input.disabled=true;
+    const reply=$('#aiChatReply');if(reply)reply.innerHTML=renderAiChatReply();
+    try{
+      const result=await api('/api/ai/chat','POST',{question});
+      if(requestId!==state.aiChatRequestId)return;
+      state.aiChatAnswer=String(result.answer||'');
+      state.aiChatSources=Array.isArray(result.citations)?result.citations:[];
+    }catch(err){if(requestId===state.aiChatRequestId)state.aiChatError=err.message;}
+    finally{
+      if(requestId===state.aiChatRequestId){
+        state.aiChatLoading=false;
+        const currentForm=$('#aiChatForm');
+        if(currentForm){const currentReply=$('#aiChatReply');if(currentReply)currentReply.innerHTML=renderAiChatReply();const currentButton=currentForm.querySelector('button[type="submit"]');currentButton.disabled=false;currentButton.textContent=ac('ask');$('#aiChatInput',currentForm).disabled=false;}
+      }
+    }
+  }
+
+  async function askAiWithHermes(form) {
+    if(!state.aiConfig?.configured){await openSettings();return;}
+    if(state.aiAgentLoading)return;
+    const input=$('#aiAgentInput',form), question=input.value.trim();
+    if(!question){input.focus();return;}
+    state.aiAgentQuestion=question;state.aiAgentAnswer='';state.aiAgentTools=[];state.aiAgentToolEvents=[];state.aiAgentError='';state.aiAgentLoading=true;
+    const requestId=++state.aiAgentRequestId;
+    const button=form.querySelector('button[type="submit"]');
+    button.disabled=true;button.textContent=hac('asking');input.disabled=true;
+    const reply=$('#aiAgentReply');if(reply)reply.innerHTML=renderAiAgentReply();
+    try{
+      const result=await api('/api/ai/agent','POST',{question});
+      if(requestId!==state.aiAgentRequestId)return;
+      state.aiAgentAnswer=String(result.answer||'').slice(0,2000);
+      const allowed=new Set(['mcp__workbench__read_pilot_fixture','mcp__workbench__read_pilot_activity','mcp__workbench__propose_workbench_change']);
+      state.aiAgentTools=Array.isArray(result.tool_calls)?result.tool_calls.filter(name=>typeof name==='string'&&allowed.has(name)).slice(0,10):[];
+      state.aiAgentToolEvents=Array.isArray(result.tool_events)?result.tool_events:[];
+    }catch(err){if(requestId===state.aiAgentRequestId){state.aiAgentError=err.message;state.aiAgentToolEvents=Array.isArray(err.toolEvents)?err.toolEvents:[];}}
+    finally{
+      if(requestId===state.aiAgentRequestId){
+        state.aiAgentLoading=false;
+        const currentForm=$('#aiAgentForm');
+        if(currentForm){const currentReply=$('#aiAgentReply');if(currentReply)currentReply.innerHTML=renderAiAgentReply();const currentButton=currentForm.querySelector('button[type="submit"]');currentButton.disabled=false;currentButton.textContent=hac('ask');$('#aiAgentInput',currentForm).disabled=false;}
+      }
+    }
+  }
+
+  document.addEventListener('submit',async e=>{
+    const agentForm=e.target.closest('#aiAgentForm');
+    if(agentForm){e.preventDefault();await askAiWithHermes(agentForm);return;}
+    const form=e.target.closest('#aiChatForm');
+    if(!form)return;
+    e.preventDefault();
+    await askAiWithWebSearch(form);
+  });
+
+  $('#authForm').addEventListener('submit',async e=>{
+    e.preventDefault();const setup=$('#authForm').dataset.setup==='1';const pass=$('#authPassword').value;const error=$('#authError');error.textContent='';
+    if(setup&&pass.length<8){error.textContent=t('authShort');return;}
+    if(setup&&pass!==$('#authConfirm').value){error.textContent=t('authMismatch');return;}
+    const button=$('#authSubmit');button.disabled=true;button.textContent=setup?t('saving'):t('signIn');
+    try{await api(setup?'/api/setup':'/api/login','POST',{username:$('#authUsername').value.trim(),password:pass,trust_days:Number($('#authTrustDays').value),device_label:$('#authDeviceLabel').value.trim()});await enterApp();}
+    catch(err){error.textContent=err.status===429?t('authLocked',{minutes:Math.ceil((err.retryAfter||900)/60)}):err.message;button.disabled=false;button.textContent=setup?t('createWorkspace'):t('signIn');}
+  });
+  const goHome=()=>{state.route={kind:'overview'};state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;if(window.innerWidth<=640)$('#searchWrap').classList.add('search-collapsed');render();};
+  $('#overviewNav').addEventListener('click',goHome);
+  $('#hermesNav').addEventListener('click',openHermesContext);
+  $('#mobileAiNav').addEventListener('click',openHermesContext);
+  $('#openlistNav').addEventListener('click',openOpenList);
+  $('#topOpenlist').addEventListener('click',openOpenList);
+  $('#hermesFrameRetry').addEventListener('click',retryHermesOpen);
+  $('#hermesFrame').addEventListener('error',failHermesFrameLoad);
+  $('#openlistFrame').addEventListener('load',()=>{
+    const frame=$('#openlistFrame');
+    if(!frame.src||frame.src==='about:blank')return;
+    frame.dataset.loaded='1';
+    $('#openlistFrameStatus').hidden=true;
+    openOpenListMobileMenu(frame);
+  });
+  $('#hermesFrame').addEventListener('load',()=>{
+    const frame=$('#hermesFrame');
+    if(!state.hermesFrameURL)return;
+    if(frame.src!==state.hermesFrameURL||state.hermesFrameContextKey!==hermesContextKey(state.hermesContext)){
+      logHermesUi('iframe_mismatch');
+      return;
+    }
+    // The load event can precede asynchronous SSO and Vue mounting. The
+    // readiness poll and timeout handle that case without a false failure.
+    if(!hermesFrameDocumentReady(frame))return;
+    clearHermesFrameWait();
+    $('#hermesFrameStatus').hidden=true;
+    $('#hermesFrameRetry').hidden=true;
+    frame.hidden=false;
+    state.hermesLoading=false;
+    state.hermesErrorStage='';
+    logHermesUi('iframe_load');
+  });
+  $('#mobileBrand').addEventListener('click',goHome);
+  $('[data-mobile-route="overview"]').addEventListener('click',goHome);
+  const goToolbox=()=>{state.route={kind:'toolbox',category:''};state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;render();};
+  $('#toolboxNav').addEventListener('click',goToolbox); $('#topToolbox').addEventListener('click',goToolbox);
+  $('#addIdentityBtn').addEventListener('click',()=>openIdentityModal());
+  $('#quickAddBtn').addEventListener('click',()=>openTaskModal());
+  $('#mobileAddBtn').addEventListener('click',()=>openTaskModal());
+  $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>applyWorkbenchTheme(document.documentElement.dataset.wbTheme==='night'?'light':'night'));
+  $('#notificationsNav').addEventListener('click',openNotifications); $('#topNotifications').addEventListener('click',openNotifications);
+  $('#searchNav').addEventListener('click',showSearch); $('#mobileSearch').addEventListener('click',showSearch);
+  $('#mobileIdentityNav').addEventListener('click',openMobileIdentityPicker);
+  $('#languageTrigger').addEventListener('click',()=>{const menu=$('#languageMenu');menu.innerHTML=renderLanguageOptions();menu.hidden=!menu.hidden;menu.querySelectorAll('[data-language]').forEach(button=>button.addEventListener('click',async()=>{try{await api('/api/settings','PUT',{language:button.dataset.language});state.data.language=button.dataset.language;state.aiText='';menu.hidden=true;render();}catch(err){toast(err.message,'error');}}));});
+  document.addEventListener('click',async e=>{
+    const mobileIdentity=e.target.closest('[data-mobile-identity]'); if(mobileIdentity){state.route={kind:'identity',id:Number(mobileIdentity.dataset.mobileIdentity)};state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;closeModal();if(window.innerWidth<=640)$('#searchWrap').classList.add('search-collapsed');render();return;}
+    const identityBtn=e.target.closest('[data-identity-route]'); if(identityBtn){state.route={kind:'identity',id:Number(identityBtn.dataset.identityRoute)};state.query='';$('#globalSearchInput').value='';render();return;}
+    const openIdentity=e.target.closest('[data-open-identity]');if(openIdentity&&!e.target.closest('[data-task-toggle],[data-task-delete]')){state.route={kind:'identity',id:Number(openIdentity.dataset.openIdentity)};state.query='';$('#globalSearchInput').value='';closeModal();render();return;}
+    const toggle=e.target.closest('[data-task-toggle]');if(toggle){e.stopPropagation();await toggleTask(Number(toggle.dataset.taskToggle));return;}
+    const del=e.target.closest('[data-task-delete]');if(del){e.stopPropagation();await deleteTask(Number(del.dataset.taskDelete));return;}
+    const markRead=e.target.closest('[data-notification-read]');if(markRead){try{await api(`/api/notifications/${Number(markRead.dataset.notificationRead)}`,'PUT',{read:true});await refreshNotifications();}catch(err){toast(err.message,'error');}return;}
+    if(e.target.closest('#markAllNotificationsRead')){try{await api('/api/notifications/read-all','PUT',{});await refreshNotifications();}catch(err){toast(err.message,'error');}return;}
+    if(e.target.closest('#notificationPushButton')){await togglePushSubscription();return;}
+    const filter=e.target.closest('[data-task-filter]');if(filter){state.taskFilter=filter.dataset.taskFilter;state.showAllTasks=false;render();return;}
+    const identityFilter=e.target.closest('[data-identity-filter]');if(identityFilter){state.identityFilter=identityFilter.dataset.identityFilter;render();return;}
+    if(e.target.closest('#learnerExpandTasks')){state.identityShowAll=!state.identityShowAll;render();return;}
+    const language=e.target.closest('#languageMenu [data-language]');if(language){return;}
+    const searchResult=e.target.closest('.search-result');if(searchResult){return;}
+    if(e.target.closest('[data-open-openlist]')){closeModal();openOpenList();return;}
+    if(e.target.closest('#configureAiBtn')){await openSettings();return;}
+    if(e.target.closest('#runAiBtn')){await runAi();return;}
+    if(e.target.closest('#editIdentityBtn')){const item=identity(state.route.id);if(item)openIdentityModal(item);return;}
+    if(e.target.closest('#identityAddTask')){openTaskModal(null,state.route.id);return;}
+    if(e.target.closest('#viewAllPlans')){state.route={kind:'overview'};state.taskFilter='all';render();return;}
+    if(e.target.closest('#showAllTasks')){state.showAllTasks=true;render();$('#mainContent').scrollIntoView({behavior:'smooth'});return;}
+  });
+  $('#globalSearchInput').addEventListener('input',e=>{state.query=e.target.value;state.route=state.query?{kind:'search'}:{kind:'overview'};render();$('#clearSearch').hidden=!state.query;});
+  $('#globalSearchInput').addEventListener('focus',()=>{});
+  $('#globalSearchInput').addEventListener('keydown',e=>{if(e.key==='Escape'){state.query='';e.currentTarget.value='';$('#clearSearch').hidden=true;state.route={kind:'overview'};render();e.currentTarget.blur();}});
+  $('#clearSearch').addEventListener('click',()=>{state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;state.route={kind:'overview'};render();});
+  $('#globalSearchInput').addEventListener('blur',()=>{if(window.innerWidth<=640&&!state.query)$('#searchWrap').classList.add('search-collapsed');});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showSearch();}});
+  $('#searchWrap').classList.add('search-collapsed');
+  boot();
+})();
