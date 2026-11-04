@@ -132,9 +132,14 @@ const SERVER_TOKEN_EXACT_PATHS = new Set([
   '/api/studio/media/minimax-image-to-video',
 ])
 
+const SERVER_TOKEN_PREFIX_PATHS = new Set([
+  '/api/studio/workflows',
+  '/api/studio/voice/proxy/',
+])
+
 function allowsServerTokenPath(path: string): boolean {
   return SERVER_TOKEN_EXACT_PATHS.has(path) ||
-    path.startsWith('/api/studio/voice/proxy/')
+    [...SERVER_TOKEN_PREFIX_PATHS].some(p => path.startsWith(p))
 }
 
 function isLoopbackRequest(ctx: Context): boolean {

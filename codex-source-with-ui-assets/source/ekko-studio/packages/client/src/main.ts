@@ -72,7 +72,15 @@ async function bootstrapEmbeddedSso(): Promise<void> {
 
 async function mountApp(): Promise<void> {
   const i18n = await i18nReady
-  await bootstrapEmbeddedSso()
+  // SSO 自动登录：Ekko 内嵌在工作台 /ekko/ 时，用工作台的 wb_session cookie
+  // 换取 Studio JWT 并写入 localStorage.hermes_api_key，后续所有 Studio API
+  // （工作流、会话、MCP、配置等）都自动带上 Authorization: Bearer <token>。
+  // 失败不影响页面加载，用户可手动登录兜底。
+  try {
+    await bootstrapEmbeddedSso()
+  } catch (error) {
+    console.warn('[SSO] auto-login failed, falling back to manual login', error)
+  }
   const app = createApp(App)
   app.config.errorHandler = (error, _instance, info) => {
     console.error(`[client] uncaught Vue error (${info})`, error)
