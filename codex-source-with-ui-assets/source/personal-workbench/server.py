@@ -1276,7 +1276,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         return {"identities": identities, "tasks": tasks, "language": language, "app_name": app_name, "user": getattr(self, "_auth_user", None)}
 
     def do_GET(self):
-        if route_trusted_auth():
+        if self.route_trusted_auth():
             return
         if route_ekko_proxy(self, valid_origin):
             return
