@@ -53,6 +53,18 @@ try:
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("Missing dependency: run `python3 -m pip install -r requirements.txt`.") from exc
 
+# 预览环境专用：WORKBENCH_DEV_RELOAD=1 时，允许同目录的 dev-env.override
+# 覆盖启动变量（例如把预览指向另一份数据目录）。生产不设该变量，这里不执行。
+if os.environ.get("WORKBENCH_DEV_RELOAD") == "1":
+    _override = Path(__file__).resolve().parent / "dev-env.override"
+    if _override.exists():
+        for _line in _override.read_text(encoding="utf-8").splitlines():
+            _line = _line.strip()
+            if _line and not _line.startswith("#") and "=" in _line:
+                _key, _value = _line.split("=", 1)
+                os.environ[_key.strip()] = _value.strip()
+        print("[dev-reload] 已应用 dev-env.override", flush=True)
+
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 MODULES_DIR = ROOT / "modules"
@@ -1263,7 +1275,31 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             app_name = conn.execute("SELECT value FROM app_settings WHERE key='app_name'").fetchone()[0]
         return {"identities": identities, "tasks": tasks, "language": language, "app_name": app_name, "user": getattr(self, "_auth_user", None)}
 
+    def route_dev_session(self):
+        """仅预览调试：localhost 拿一次会话 cookie 去开浏览器验 UI，生产无此 env 即失效。"""
+        token = os.environ.get("WORKBENCH_DEBUG_SESSION_TOKEN", "")
+        if not token:
+            return False
+        parts = urllib.parse.urlsplit(self.path)
+        if parts.path != "/__dev_session":
+            return False
+        if self.client_address[0] not in {"127.0.0.1", "::1"}:
+            self.send_error_json(403, "localhost only")
+            return True
+        query = urllib.parse.parse_qs(parts.query)
+        target = (query.get("next") or ["/"])[0]
+        if not target.startswith("/"):
+            target = "/"
+        self.send_response(302)
+        self.send_header("Set-Cookie", f"wb_session={token}; Path=/; SameSite=Strict")
+        self.send_header("Location", target)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return True
+
     def do_GET(self):
+        if self.route_dev_session():
+            return
         if self.route_trusted_auth():
             return
         if route_ekko_proxy(self, valid_origin):
@@ -2824,9 +2860,49 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
 
 
+def _start_dev_reloader() -> None:
+    """仅预览环境：源码变动后让进程自己重启，不依赖外部 kill。
+
+    生产不设置 WORKBENCH_DEV_RELOAD，这段逻辑不会执行。
+    用 os.execv 原地替换进程镜像，端口与 pid 目录保持不变，
+    因此隧道链接不会变，也不需要调用 kill。
+    """
+    if os.environ.get("WORKBENCH_DEV_RELOAD") != "1":
+        return
+
+    import time
+
+    def snapshot() -> dict:
+        mtimes = {}
+        for path in ROOT.rglob("*.py"):
+            if "__pycache__" in path.parts or "data" in path.parts:
+                continue
+            try:
+                mtimes[str(path)] = path.stat().st_mtime
+            except OSError:
+                continue
+        return mtimes
+
+    def watch() -> None:
+        seen = snapshot()
+        while True:
+            time.sleep(1.0)
+            current = snapshot()
+            if current != seen:
+                changed = sorted(p for p, ts in current.items() if seen.get(p) != ts)
+                print("[dev-reload] 源码变动，进程自重启: " + ", ".join(changed)[:300], flush=True)
+                sys.stdout.flush()
+                sys.stderr.flush()
+                os.execv(sys.executable, [sys.executable] + sys.argv)
+
+    threading.Thread(target=watch, name="dev-reloader", daemon=True).start()
+    print("[dev-reload] 已开启：改动 *.py 后自动重启（仅预览环境）", flush=True)
+
+
 def main():
     initialize_db()
     get_fernet()
+    _start_dev_reloader()
     server = WorkbenchHTTPServer((HOST, PORT), WorkbenchHandler)
     server.daemon_threads = True
     print(f"Personal Workbench running at http://{HOST}:{PORT}", flush=True)

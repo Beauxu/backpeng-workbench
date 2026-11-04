@@ -48,10 +48,10 @@ export default defineConfig({
     outDir: '../../dist/client',
     emptyOutDir: true,
     // Use esbuild for minification (much faster than terser)
-    minify: 'esbuild',
+    minify: false,
     // Disable sourcemap generation for faster builds
     sourcemap: false,
-    target: 'es2020',
+    target: 'esnext',
     // Increase chunk size warning limit (default: 500KB)
     chunkSizeWarningLimit: 1000,
     // CSS code splitting for better caching

@@ -5,6 +5,7 @@ import base64
 import hashlib
 import http.client
 import io
+import os
 import time
 from collections import OrderedDict
 import select
@@ -16,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 from ekko_sso import issue_workbench_token
 
 UPSTREAM_HOST = "127.0.0.1"
-UPSTREAM_PORT = 18782
+UPSTREAM_PORT = int(os.environ.get("WORKBENCH_EKKO_PORT", "18782"))
 MAX_BODY = 128 * 1024 * 1024
 PREFIX = "/ekko"
 _ALLOWED_METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
@@ -414,6 +415,8 @@ def proxy_http(handler, valid_origin=None) -> bool:
         conn = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=30)
         conn.request(method, target, body=body or None, headers=headers)
         response = conn.getresponse()
+        if os.environ.get("WORKBENCH_DEV_RELOAD") == "1" and method != "GET":
+            print(f"[ekko-proxy-dev] {method} {target} -> {response.status}", flush=True)
         _send_response(handler, response, cache_key)
     except Exception:
         handler._ekko_proxy = True
