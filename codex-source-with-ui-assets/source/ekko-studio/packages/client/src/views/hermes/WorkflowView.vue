@@ -152,6 +152,10 @@ const message = useMessage()
 const {
   screenToFlowCoordinate, getViewport, setViewport, setNodes, setEdges, updateNodeInternals,
   findNode, addSelectedNodes, removeSelectedElements,
+  // 增量更新画布节点：整数组替换会触发 Vue Flow 的 setNodes 全量 diff，
+  // 与其内部 watchPausable 双向同步交错时会丢节点（表现为"左栏数量对、画布不显示"）。
+  addNodes: addFlowNodes, removeNodes: removeFlowNodes,
+  updateNode: updateFlowNode, updateNodeData: updateFlowNodeData,
 } = useVueFlow('hermes-workflow')
 const defaultViewport: WorkflowViewport = { x: 80, y: 80, zoom: 0.75 }
 const workflowBodyRef = ref<HTMLElement | null>(null)
@@ -595,10 +599,21 @@ function withRuntimeNodeData(data: WorkflowAgentNodeData): WorkflowAgentNodeData
 }
 
 function refreshWorkflowNodeSkillOptions() {
-  nodes.value = nodes.value.map<WorkflowNode>(node => ({
-    ...node,
-    data: withRuntimeNodeData(node.data),
-  }))
+  // 逐节点增量更新 data，避免整表重建触发 Vue Flow 节点丢失。
+  const missingIds: string[] = []
+  for (const node of nodes.value) {
+    if (findNode(node.id)) {
+      updateFlowNodeData(node.id, withRuntimeNodeData(node.data), { replace: true })
+    } else {
+      missingIds.push(node.id)
+    }
+  }
+  if (missingIds.length) {
+    const pending = new Set(missingIds)
+    nodes.value = nodes.value.map<WorkflowNode>(node => (
+      pending.has(node.id) ? { ...node, data: withRuntimeNodeData(node.data) } : node
+    ))
+  }
 }
 
 async function ensureSkillOptionsForAgent(agent: string, profile = activeWorkflowProfile.value): Promise<void> {
@@ -662,7 +677,11 @@ function makeNode(
       priorAgentMode: data.priorAgentMode === 'global' || data.priorAgentMode === 'scoped' ? data.priorAgentMode : undefined,
       provider: usesGlobal ? '' : data.provider || defaultModelSelection.value.provider,
       model: usesGlobal ? (hasLegacyGlobalSelection ? '' : data.model || '') : data.model || defaultModelSelection.value.model,
-      apiMode: data.apiMode || defaultApiMode(data.provider || defaultModelSelection.value.provider),
+      // 服务端要求 provider/model/apiMode 要么齐全要么全空；没选模型时不要先塞一个 apiMode。
+      apiMode: data.apiMode
+        || (data.provider || defaultModelSelection.value.provider
+          ? defaultApiMode(data.provider || defaultModelSelection.value.provider)
+          : ''),
       agentPreset: data.agentPreset,
       reasoningEffort: hasLegacyGlobalSelection ? 'default' : data.reasoningEffort || 'default',
       input: data.input || '',
@@ -935,6 +954,8 @@ watch([agentOptions, modelGroups], () => {
 
 watch([workflowName, workflowWorkspace, nodes, edges, nextNodeIndex], () => {
   syncActiveWorkflow()
+  // 自动保存：编辑停手 ~900ms 后写回服务端，避免刷新/切页丢掉刚加的节点。
+  scheduleWorkflowAutosave()
 }, { deep: true })
 
 onMounted(() => {
@@ -945,11 +966,23 @@ onMounted(() => {
 
   window.addEventListener('resize', handleWorkflowChatPanelViewportResize)
   window.addEventListener('keydown', handleWorkflowUndoShortcut)
+  document.addEventListener('visibilitychange', handleWorkflowVisibilityChange)
+  window.addEventListener('pagehide', handleWorkflowPageHide)
   handleWorkflowChatPanelViewportResize()
   void initializeWorkflowPage()
 })
 
+function handleWorkflowVisibilityChange() {
+  if (document.visibilityState === 'hidden') void flushWorkflowAutosave()
+}
+
+function handleWorkflowPageHide() {
+  void flushWorkflowAutosave()
+}
+
 onUnmounted(() => {
+  // 离开页面前把未落盘的编辑推给服务端，再去清理监听。
+  void flushWorkflowAutosave()
   pageDisposed = true
   workflowSelectionSequence++
   publishVisibleWorkflowApproval(visibleWorkflowApprovalKey.value, false)
@@ -958,6 +991,8 @@ onUnmounted(() => {
 
   window.removeEventListener('resize', handleWorkflowChatPanelViewportResize)
   window.removeEventListener('keydown', handleWorkflowUndoShortcut)
+  document.removeEventListener('visibilitychange', handleWorkflowVisibilityChange)
+  window.removeEventListener('pagehide', handleWorkflowPageHide)
   clearWorkflowEdgePreview()
   stopWorkflowChatResize()
   removeWorkflowStatusListener?.()
@@ -1097,31 +1132,40 @@ function cloneWorkflowEdges(source: WorkflowEdge[]): WorkflowEdge[] {
 }
 
 function serializeWorkflowNodes(source: WorkflowNode[]): unknown[] {
-  return source.map(node => ({
-    id: node.id,
-    type: node.type,
-    position: { ...node.position },
-    dragHandle: node.dragHandle,
-    style: { ...node.style },
-    data: {
-      title: node.data.title,
-      ...workflowSavedAgentFields({
-        agent: node.data.agent,
-        agentMode: node.data.agentMode,
-        priorAgentMode: node.data.priorAgentMode,
-        provider: node.data.provider,
-        model: node.data.model,
-      }),
-      apiMode: node.data.apiMode,
-      agentPreset: node.data.agentPreset,
-      reasoningEffort: node.data.reasoningEffort,
-      input: node.data.input,
-      skills: [...node.data.skills],
-      images: [...node.data.images],
-      approvalRequired: node.data.approvalRequired === true,
-      orchestration: { join: node.data.orchestration?.join === 'any' ? 'any' : 'all' },
-    },
-  }))
+  return source.map(node => {
+    const savedAgent = workflowSavedAgentFields({
+      agent: node.data.agent,
+      agentMode: node.data.agentMode,
+      priorAgentMode: node.data.priorAgentMode,
+      provider: node.data.provider,
+      model: node.data.model,
+    })
+    // 服务端 normalizeWorkflowNode 要求 provider/model/apiMode 同时存在或同时为空。
+    // 草稿里模型没选全时必须整组置空，否则 PATCH 被 400 拒绝、自动保存静默失败，
+    // 用户刷新后就看到"节点加了又消失"。
+    const hasCompleteTarget = Boolean(savedAgent.provider && savedAgent.model)
+    return {
+      id: node.id,
+      type: node.type,
+      position: { ...node.position },
+      dragHandle: node.dragHandle,
+      style: { ...node.style },
+      data: {
+        title: node.data.title,
+        ...savedAgent,
+        provider: hasCompleteTarget ? savedAgent.provider : '',
+        model: hasCompleteTarget ? savedAgent.model : '',
+        apiMode: hasCompleteTarget ? node.data.apiMode : '',
+        agentPreset: node.data.agentPreset,
+        reasoningEffort: node.data.reasoningEffort,
+        input: node.data.input,
+        skills: [...node.data.skills],
+        images: [...node.data.images],
+        approvalRequired: node.data.approvalRequired === true,
+        orchestration: { join: node.data.orchestration?.join === 'any' ? 'any' : 'all' },
+      },
+    }
+  })
 }
 
 function serializeWorkflowEdges(source: WorkflowEdge[]): unknown[] {
@@ -2241,14 +2285,15 @@ function handleWorkflowRuntimeStatus(status: WorkflowRuntimeStatus) {
     }
   }
   if (!selectedWorkflowRunId.value || selectedWorkflowRunId.value !== status.runId) return
-  nodes.value = nodes.value.map<WorkflowNode>(node => ({
-    ...node,
-    data: withRuntimeNodeData({
+  // 逐节点增量更新运行状态，避免整表替换触发画布节点丢失
+  for (const node of nodes.value) {
+    const data = withRuntimeNodeData({
       ...node.data,
       status: workflowNodeStatusFromRuntime(status, node.id),
       statusError: workflowNodeErrorFromRuntime(status, node.id),
-    }),
-  }))
+    })
+    if (findNode(node.id)) updateFlowNodeData(node.id, data, { replace: true })
+  }
 }
 
 function handleWorkflowProfileFilterChange(value: string | null) {
@@ -2387,6 +2432,8 @@ async function applyWorkflow(
     }))
     edges.value = cloneWorkflowEdges(workflow.edges)
     nextNodeIndex.value = workflow.nextNodeIndex
+    // 刚载入的文档就是服务端现状，作为自动保存的比对基线。
+    resetWorkflowAutosaveBaseline()
     await nextTick()
     if (pageDisposed || selection !== workflowSelectionSequence) return
     await setViewport(workflow.viewport, { duration: 0 })
@@ -2408,6 +2455,7 @@ async function selectWorkflow(workflowId: string) {
     return
   }
   syncActiveWorkflow()
+  await flushWorkflowAutosave()
   const workflow = workflows.value.find(item => item.id === workflowId)
   if (!workflow) return
   const nextAutoSelect = new Set(autoSelectRunningWorkflowIds.value)
@@ -2596,7 +2644,20 @@ function workflowLoopValidationMessage(type: string): string {
   return t('workflow.edgeEditor.loopPartialOverlap')
 }
 
-function workflowValidationError(): string | null {
+/**
+ * 保存与运行共用一份校验，但要求不同：
+ * - 保存（草稿）只拦住会写坏文档的结构问题，例如边指向了不存在的节点。
+ *   新建的节点在填写 prompt / 模型之前必须能存下来，否则编辑中的工作流
+ *   一旦刷新或切换就会整个丢掉（历史 bug：节点「添加后消失」）。
+ * - 运行才要求完整可执行：节点非空、模型/provider 齐全、无孤立节点与环。
+ */
+function workflowValidationError(options: { forRun?: boolean } = {}): string | null {
+  const nodeIds = new Set(nodes.value.map(node => node.id))
+  const invalidEdge = edges.value.find(edge => !nodeIds.has(edge.source) || !nodeIds.has(edge.target))
+  if (invalidEdge) return t('workflow.validation.invalidEdge')
+
+  if (!options.forRun) return null
+
   if (nodes.value.length === 0) return t('workflow.validation.nodesRequired')
 
   for (const node of nodes.value) {
@@ -2613,9 +2674,6 @@ function workflowValidationError(): string | null {
     if (!node.data.input.trim()) return t('workflow.validation.inputRequired', { node: label })
   }
 
-  const nodeIds = new Set(nodes.value.map(node => node.id))
-  const invalidEdge = edges.value.find(edge => !nodeIds.has(edge.source) || !nodeIds.has(edge.target))
-  if (invalidEdge) return t('workflow.validation.invalidEdge')
   const invalidDirectionEdge = edges.value.find(edge => !workflowConnectionIsValid(edge))
   if (invalidDirectionEdge) return t('workflow.validation.invalidConnectionDirection')
   const loopError = validateWorkflowAuthoringLoops(nodes.value.map(node => node.id), edges.value)
@@ -2636,11 +2694,11 @@ function workflowValidationError(): string | null {
   return null
 }
 
-async function saveActiveWorkflow(options: { quiet?: boolean } = {}): Promise<boolean> {
+async function saveActiveWorkflow(options: { quiet?: boolean; silent?: boolean } = {}): Promise<boolean> {
   if (!activeWorkflowId.value || savingWorkflow.value || selectedWorkflowRunId.value) return false
   const validationError = workflowValidationError()
   if (validationError) {
-    message.warning(validationError)
+    if (!options.silent) message.warning(validationError)
     return false
   }
   savingWorkflow.value = true
@@ -2661,13 +2719,61 @@ async function saveActiveWorkflow(options: { quiet?: boolean } = {}): Promise<bo
         : workflow
     ))
     if (!options.quiet) message.success(t('common.saved'))
+    lastSavedWorkflowSignature = workflowDefinitionSignature()
     return true
   } catch (err: any) {
-    message.error(err?.message || t('common.saveFailed'))
+    if (!options.silent) message.error(err?.message || t('common.saveFailed'))
+    else console.warn('[workflow] autosave failed:', err)
     return false
   } finally {
     savingWorkflow.value = false
   }
+}
+
+const WORKFLOW_AUTOSAVE_DELAY_MS = 900
+let workflowAutosaveTimer: number | null = null
+// 上次成功写入服务端的定义摘要，用来避免重复 PUT（运行时状态变化不算改动）。
+let lastSavedWorkflowSignature = ''
+
+function workflowDefinitionSignature(): string {
+  if (!activeWorkflowId.value) return ''
+  return JSON.stringify({
+    id: activeWorkflowId.value,
+    name: workflowName.value.trim() || t('workflow.title'),
+    workspace: workflowWorkspace.value,
+    nodes: serializeWorkflowNodes(nodes.value),
+    edges: serializeWorkflowEdges(edges.value),
+  })
+}
+
+function resetWorkflowAutosaveBaseline() {
+  clearWorkflowAutosaveTimer()
+  lastSavedWorkflowSignature = workflowDefinitionSignature()
+}
+
+function clearWorkflowAutosaveTimer() {
+  if (workflowAutosaveTimer === null) return
+  window.clearTimeout(workflowAutosaveTimer)
+  workflowAutosaveTimer = null
+}
+
+function scheduleWorkflowAutosave() {
+  if (typeof window === 'undefined') return
+  if (!activeWorkflowId.value || applyingWorkflow || selectedWorkflowRunId.value || pageDisposed) return
+  clearWorkflowAutosaveTimer()
+  workflowAutosaveTimer = window.setTimeout(() => { void flushWorkflowAutosave() }, WORKFLOW_AUTOSAVE_DELAY_MS)
+}
+
+/** 立即把编辑器里的定义写回服务端；返回是否已是最新状态。 */
+async function flushWorkflowAutosave(): Promise<boolean> {
+  clearWorkflowAutosaveTimer()
+  if (!activeWorkflowId.value || selectedWorkflowRunId.value) return false
+  if (workflowDefinitionSignature() === lastSavedWorkflowSignature) return true
+  if (savingWorkflow.value) {
+    scheduleWorkflowAutosave()
+    return false
+  }
+  return saveActiveWorkflow({ quiet: true, silent: true })
 }
 
 function startWorkflowExecution() {
@@ -2720,6 +2826,12 @@ async function executeWorkflowWithBudget(timeoutMs: number | undefined): Promise
     return false
   }
   const workflowId = activeWorkflowId.value
+  // 允许保存草稿之后，可执行性必须在运行前单独把关。
+  const runValidationError = workflowValidationError({ forRun: true })
+  if (runValidationError) {
+    message.warning(runValidationError)
+    return false
+  }
   const saved = await saveActiveWorkflow({ quiet: true })
   if (!saved) return false
   showWorkflowRunsPanel.value = true
@@ -2843,7 +2955,7 @@ function workflowModelSelectionKey(id: string, agent: string, mode: string) {
 }
 function updateNodeData(id: string, patch: Partial<WorkflowAgentNodeEditableData>) {
   if (selectedWorkflowRunId.value) return
-  nodes.value = nodes.value.map<WorkflowNode>((node) => {
+  const nextNodes = nodes.value.map<WorkflowNode>((node) => {
     if (node.id !== id) return node
     const agentChanged = typeof patch.agent === 'string' && patch.agent !== node.data.agent
     const nextAgent = typeof patch.agent === 'string' ? patch.agent : node.data.agent
@@ -2880,6 +2992,17 @@ function updateNodeData(id: string, patch: Partial<WorkflowAgentNodeEditableData
       }),
     }
   })
+  const changed = nextNodes.find(node => node.id === id)
+  if (changed) {
+    // 优先走 Vue Flow 增量 API：只改节点 data/style，不重建数组，
+    // 避免编辑内容时节点从画布上消失。
+    if (findNode(id)) {
+      updateFlowNodeData(id, changed.data, { replace: true })
+      if (changed.style !== undefined) updateFlowNode(id, { style: changed.style })
+    } else {
+      nodes.value = nextNodes
+    }
+  }
   if (typeof patch.agent === 'string') void ensureSkillOptionsForAgent(patch.agent)
 }
 
@@ -2965,6 +3088,7 @@ function handleWorkflowUndoShortcut(event: KeyboardEvent) {
 }
 
 function deleteNode(nodeId: string) {
+  if (findNode(nodeId)) removeFlowNodes([nodeId])
   nodes.value = nodes.value.filter(node => node.id !== nodeId)
   edges.value = edges.value.filter(edge => edge.source !== nodeId && edge.target !== nodeId)
 }
@@ -3211,14 +3335,32 @@ async function addAgentNode() {
     message.warning(t('codingAgents.notInstalled'))
     return
   }
+  // 防止画布坐标尚未就绪导致节点被放到 NaN 位置而"一闪就消失"。
+  const position = getNextVisibleNodePosition()
+  const safePosition = Number.isFinite(position?.x) && Number.isFinite(position?.y)
+    ? position
+    : { x: 120, y: 120 }
   const id = `agent-${nextNodeIndex.value}`
-  nodes.value = [
-    ...nodes.value,
-    makeNode(id, t('workflow.newNodeTitle', { count: nextNodeIndex.value }), getNextVisibleNodePosition()),
-  ]
-  nextNodeIndex.value += 1
+  const nextId = nextNodeIndex.value
+  let created: WorkflowNode | null = null
+  try {
+    created = makeNode(id, t('workflow.newNodeTitle', { count: nextId }), safePosition)
+    // 用 Vue Flow 增量 API 新增节点；整表替换会与其内部同步机制竞态，导致
+    // "左栏数量已增加、画布上却没有节点"。
+    addFlowNodes([created])
+    nextNodeIndex.value += 1
+  } catch (err) {
+    console.error('[workflow] addAgentNode failed', err)
+    message.error(t('common.saveFailed'))
+    return
+  }
   ensureSkillOptionsForVisibleNodes()
   await nextTick()
+  // 兜底：若增量 API 后外部数组仍未包含新节点，补写一次外部数组
+  if (created && !nodes.value.some(node => node.id === id)) {
+    nodes.value = [...nodes.value, created]
+    console.warn('[workflow] node missing after addNodes, fell back to array assign:', id)
+  }
 }
 
 async function uploadNodeImages(_nodeId: string, files: File[]) {

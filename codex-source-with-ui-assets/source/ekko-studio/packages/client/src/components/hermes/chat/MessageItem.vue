@@ -9,7 +9,7 @@ import {
 } from "@/stores/hermes/chat";
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
-import { useMessage } from "naive-ui";
+import { useMessage, useDialog } from "naive-ui";
 import { downloadFile, getDownloadUrl } from "@/api/studio/download";
 import { copyToClipboard } from "@/utils/clipboard";
 import { parseThinking, countThinkingChars } from "@/utils/thinking-parser";
@@ -63,6 +63,7 @@ const props = withDefaults(defineProps<{
 });
 const { t } = useI18n();
 const toast = useMessage();
+const dialog = useDialog();
 
 const isSystem = computed(() => props.message.role === "system");
 const isAgentError = computed(() => props.message.role === "assistant" && props.message.systemType === "error");
@@ -272,8 +273,47 @@ async function copyBubbleContent() {
   toast.error(t('chat.copyFailed'))
 }
 
-function referenceBubbleContent() {
-  const content = quotableContent.value
+const deletableMessageId = computed(() => {
+  const stored = props.message.storedMessageId ?? Number(props.message.id)
+  return Number.isSafeInteger(stored) && stored > 0 ? stored : null
+})
+const canDeleteMessage = computed(() => {
+  if (isSystem.value) return false
+  if (!chatStore.activeSessionId) return false
+  // 按钮常驻显示：不依赖 storedMessageId（新消息在本地只有临时 id，
+  // 等待回填会让按钮忽隐忽现）。真正删除时再现场解析服务端 id。
+  const hasContent = String(props.message.content || '').trim().length > 0
+  const hasAttachments = (props.message.attachments?.length || 0) > 0
+  return hasContent || hasAttachments
+})
+
+async function deleteBubbleMessage() {
+  const sessionId = chatStore.activeSessionId
+  if (!sessionId) return
+  // 新消息可能还没拿到服务端 id，点击时现场解析（按角色 + 内容匹配）
+  const messageId = deletableMessageId.value
+    ?? await chatStore.resolveStoredMessageId(sessionId, props.message)
+  if (!messageId) {
+    toast.error(t('chat.deleteMessageFailed'))
+    return
+  }
+  const historyRevision = chatStore.activeSession?.historyRevision ?? 0
+  dialog.warning({
+    title: t('chat.deleteMessage'),
+    content: t('chat.deleteMessageConfirm'),
+    positiveText: t('chat.deleteSelectedMessages'),
+    negativeText: t('common.cancel'),
+    onPositiveClick: async () => {
+      try {
+        await chatStore.deleteMessages(sessionId, [messageId], historyRevision)
+      } catch (err: any) {
+        toast.error(err?.message || t('chat.deleteMessageFailed'))
+      }
+    },
+  })
+}
+
+function referenceBubbleContent() {  const content = quotableContent.value
   const sessionId = chatStore.activeSessionId
   if (!content || !sessionId) return
   chatStore.setMessageReference(sessionId, {
@@ -1293,6 +1333,18 @@ onBeforeUnmount(() => {
               </svg>
             </button>
             <button
+              v-if="canDeleteMessage"
+              class="delete-bubble-btn"
+              @click="deleteBubbleMessage"
+              :title="t('chat.deleteMessage')"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6h18" />
+                <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+              </svg>
+            </button>
+            <button
               v-if="copyableContent"
               class="copy-bubble-btn"
               @click="copyBubbleContent"
@@ -1851,7 +1903,8 @@ onBeforeUnmount(() => {
 .copy-bubble-btn,
 .reference-bubble-btn,
 .speech-bubble-btn,
-.fork-bubble-btn {
+.fork-bubble-btn,
+.delete-bubble-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1870,6 +1923,10 @@ onBeforeUnmount(() => {
     background: rgba(0, 0, 0, 0.06);
   }
 
+}
+
+.delete-bubble-btn:hover {
+  color: var(--error-color, #d03050);
 }
 
 .speech-bubble-btn {

@@ -2030,6 +2030,73 @@ function createChatState(scopedSessionId?: string) {
     return result
   }
 
+  /**
+   * 运行结束后回填本地消息的服务端 id。
+   * 新发送的消息在本地只有临时 id（uid），没有 storedMessageId 时，
+   * 依赖 id 的单条删除等操作不会出现入口。
+   */
+  async function backfillStoredMessageIds(sessionId: string): Promise<void> {
+    const target = sessions.value.find(s => s.id === sessionId)
+    if (!target) return
+    const missing = target.messages.filter(message => (
+      !message.storedMessageId
+      && (message.role === 'user' || message.role === 'assistant')
+      && String(message.content || '').trim()
+    ))
+    if (!missing.length) return
+    try {
+      const page = await fetchSessionMessagesPage(sessionId, 0, 30, target.profile)
+      const rows = page?.messages || []
+      if (!rows.length) return
+      for (const message of missing) {
+        const content = String(message.content || '').trim()
+        for (let i = rows.length - 1; i >= 0; i -= 1) {
+          const row = rows[i] as unknown as { id?: unknown; role?: string; content?: unknown }
+          const id = Number(row?.id)
+          if (!Number.isSafeInteger(id) || id <= 0) continue
+          if (row.role !== message.role) continue
+          const rowContent = String(row.content ?? '').trim()
+          if (rowContent !== content && rowContent.slice(0, 24) !== content.slice(0, 24)) continue
+          message.storedMessageId = id
+          break
+        }
+      }
+    } catch {
+      // 回填失败不影响主流程：下次加载会话时会拿到服务端 id
+    }
+  }
+
+  /**
+   * 按角色 + 内容解析某条消息在服务端的 id。
+   * 用于新消息尚未回填 storedMessageId 时执行删除等按 id 的操作。
+   */
+  async function resolveStoredMessageId(
+    sessionId: string,
+    message: { role?: string; content?: string; storedMessageId?: number },
+  ): Promise<number | null> {
+    if (message.storedMessageId) return message.storedMessageId
+    const content = String(message.content || '').trim()
+    if (!content) return null
+    const target = sessions.value.find(s => s.id === sessionId)
+    try {
+      const page = await fetchSessionMessagesPage(sessionId, 0, 30, target?.profile)
+      const rows = page?.messages || []
+      for (let i = rows.length - 1; i >= 0; i -= 1) {
+        const row = rows[i] as unknown as { id?: unknown; role?: string; content?: unknown }
+        const id = Number(row?.id)
+        if (!Number.isSafeInteger(id) || id <= 0) continue
+        if (message.role && row.role !== message.role) continue
+        const rowContent = String(row.content ?? '').trim()
+        if (rowContent !== content && rowContent.slice(0, 24) !== content.slice(0, 24)) continue
+        message.storedMessageId = id
+        return id
+      }
+    } catch {
+      // 解析失败时由调用方提示
+    }
+    return null
+  }
+
   // Re-pull active session from server. Used on tab-visible events.
   async function refreshActiveSession(options: { canApply?: () => boolean } = {}): Promise<boolean> {
     const sid = activeSessionId.value
@@ -4187,6 +4254,8 @@ function createChatState(scopedSessionId?: string) {
               runHadToolActivity = false
               closeStreamingAssistant()
               activeRunMarker = readRunMarker(evt) ?? null
+              // 运行开始后用户消息已落库，稍后回填服务端 id，让删除按钮尽早出现
+              setTimeout(() => { void backfillStoredMessageIds(sid) }, 1200)
               if ((evt as any).queue_length > 0) {
                 queueLengths.value.set(sid, (evt as any).queue_length)
               } else {
@@ -4653,6 +4722,8 @@ function createChatState(scopedSessionId?: string) {
               reasoningAssistantMessageId = null
               activeRunMarker = null
               updateSessionTitle(sid)
+              // 回填服务端消息 id，让新消息也能用单条删除等按 id 操作的功能
+              void backfillStoredMessageIds(sid)
               break
             }
 
@@ -4688,6 +4759,7 @@ function createChatState(scopedSessionId?: string) {
               activeAssistantMessageId = null
               reasoningAssistantMessageId = null
               activeRunMarker = null
+              void backfillStoredMessageIds(sid)
               break
             }
 
@@ -5833,6 +5905,8 @@ function createChatState(scopedSessionId?: string) {
     refreshSessionListOnly,
     refreshActiveSession,
     deleteMessages,
+    backfillStoredMessageIds,
+    resolveStoredMessageId,
     getThinkingObservation,
     noteThinkingDelta,
     noteReasoningStart,
