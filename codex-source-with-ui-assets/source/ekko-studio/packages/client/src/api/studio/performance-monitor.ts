@@ -34,6 +34,7 @@ export interface PerformanceRuntimeSnapshot {
   bridge: {
     endpoint: string
     reachable: boolean
+    idle?: boolean
     error?: string
     broker: {
       running: boolean

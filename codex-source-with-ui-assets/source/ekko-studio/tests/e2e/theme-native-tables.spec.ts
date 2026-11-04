@@ -32,13 +32,6 @@ const cases = [
         cache_write_tokens: 0, sessions: 1, errors: 0, cost: 0.01, cost_coverage: { reported: 1, estimated: 0, unknown: 0 } }],
     },
   },
-  {
-    path: 'api-relay', endpoint: '/api/hermes/api-relay/usage', surface: '.relay-usage-card', table: '.relay-usage-table',
-    payload: { configured: true, checkedAt: '2026-10-15T00:00:00Z', accounts: [{
-      id: 'fixture', endpoint: 'https://example.invalid/usage', sources: [{ profile: 'research', provider: 'fixture', label: 'Fixture' }],
-      status: 'ready', usage: { isValid: true, remaining: 10, unit: 'USD', today: { requests: 1, total_tokens: 150, cost: 0.01 }, modelStats: [] },
-    }] },
-  },
 ]
 
 for (const fixture of cases) {

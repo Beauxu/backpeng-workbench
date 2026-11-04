@@ -17,6 +17,7 @@ const brokerMemory = computed(() => snapshot.value?.bridge.broker.process?.memor
 const webRssMemory = computed(() => snapshot.value?.web.memory.rss ?? null)
 const workerCount = computed(() => snapshot.value?.bridge.workers.length ?? 0)
 const runningWorkerCount = computed(() => snapshot.value?.bridge.workers.filter(worker => worker.running).length ?? 0)
+const brokerRunning = computed(() => Boolean(snapshot.value?.bridge.reachable && snapshot.value?.bridge.broker.running))
 
 function formatBytes(value?: number | null): string {
   if (value == null || !Number.isFinite(value)) return '-'
@@ -147,8 +148,8 @@ onBeforeUnmount(() => {
               </div>
               <span>{{ formatPercent(snapshot.bridge.broker.process?.cpuPercent) }}</span>
               <span>{{ formatBytes(brokerMemory) }}</span>
-              <span class="status" :class="{ running: snapshot.bridge.reachable && snapshot.bridge.broker.running }">
-                {{ snapshot.bridge.reachable && snapshot.bridge.broker.running ? statusText(true) : statusText(false) }}
+              <span class="status" :class="{ running: brokerRunning, idle: snapshot.bridge.idle }">
+                {{ brokerRunning ? statusText(true) : (snapshot.bridge.idle ? t('performance.idle') : statusText(false)) }}
               </span>
             </div>
           </div>

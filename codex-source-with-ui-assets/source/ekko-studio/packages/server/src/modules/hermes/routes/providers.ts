@@ -1,12 +1,8 @@
 import Router from '@koa/router'
 import * as ctrl from '../controllers/providers'
 import { requireAdmin, requireUserProfile } from '../../studio/public/auth'
-import * as apiRelayCtrl from '../controllers/api-relay'
 
 export const providerRoutes = new Router()
-
-/** Read APIKEY.FAN usage, deduplicated across the current user's accessible profiles. */
-providerRoutes.get('/api/hermes/api-relay/usage', apiRelayCtrl.getRelayUsage)
 
 providerRoutes.post('/api/hermes/config/providers', ctrl.create)
 // Probe a provider with a chosen model: sends one minimal completion so a

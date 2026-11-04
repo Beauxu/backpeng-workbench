@@ -40,6 +40,10 @@ export interface OpsRuntimeSnapshot {
   bridge: {
     endpoint: string
     reachable: boolean
+    // True when the broker simply hasn't been started yet. The broker starts on
+    // demand with the first Hermes request, so an absent IPC socket is a normal
+    // idle state rather than a failure worth surfacing as an alert.
+    idle?: boolean
     error?: string
     broker: {
       running: boolean
@@ -535,6 +539,7 @@ export function createEmptyOpsRuntimeSnapshot(error?: string): OpsRuntimeSnapsho
 export async function getOpsRuntimeSnapshot(): Promise<OpsRuntimeSnapshot> {
   const managerState = getPrimaryAgentBridgeRuntimeState()
   let bridgeReachable = false
+  let bridgeIdle = false
   let bridgeError: string | undefined
   let bridgePing: Record<string, any> = {}
 
@@ -542,7 +547,14 @@ export async function getOpsRuntimeSnapshot(): Promise<OpsRuntimeSnapshot> {
     bridgePing = await pingPrimaryAgentBridge(managerState.endpoint) as Record<string, any>
     bridgeReachable = true
   } catch (err: any) {
-    bridgeError = err?.message || 'Agent bridge is not reachable'
+    const message = err?.message || 'Agent bridge is not reachable'
+    // The broker is lazy: it is spawned on the first Hermes request. While it is
+    // not running, the IPC socket legitimately does not exist yet, so report the
+    // bridge as idle instead of raising a connection error.
+    const notStarted = !managerState.running &&
+      (/ENOENT/.test(message) || /ECONNREFUSED/.test(message))
+    if (notStarted) bridgeIdle = true
+    else bridgeError = message
   }
 
   const workerEntries = Object.entries((bridgePing.worker_details || {}) as Record<string, unknown>)
@@ -614,6 +626,7 @@ export async function getOpsRuntimeSnapshot(): Promise<OpsRuntimeSnapshot> {
     bridge: {
       endpoint: managerState.endpoint,
       reachable: bridgeReachable,
+      idle: bridgeIdle,
       error: bridgeError,
       broker: {
         running: managerState.running,
