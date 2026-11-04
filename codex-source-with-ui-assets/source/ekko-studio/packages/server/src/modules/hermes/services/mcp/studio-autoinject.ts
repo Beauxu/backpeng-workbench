@@ -15,6 +15,22 @@ const MANAGED_SERVERS: ReadonlyArray<{ name: string; toolset: string }> = [
   { name: 'ekko-studio-interaction', toolset: 'plan' },
 ]
 const MANAGED_SERVER_NAMES: Set<string> = new Set(MANAGED_SERVERS.map(server => server.name))
+
+/**
+ * Optional allowlist so constrained deployments can inject only the toolsets
+ * they can afford to run (for example `api` on a 1 GB host). Accepts toolset
+ * names (`api`, `browser`, `use`, `plan`) or full server names. Unset means all.
+ */
+function managedServersToInject(): ReadonlyArray<{ name: string; toolset: string }> {
+  const raw = String(process.env.HERMES_WEB_UI_MCP_TOOLSETS || '').trim()
+  if (!raw) return MANAGED_SERVERS
+  const wanted = new Set(raw.split(',').map(value => value.trim().toLowerCase()).filter(Boolean))
+  const selected = MANAGED_SERVERS.filter(server => wanted.has(server.toolset) || wanted.has(server.name))
+  if (selected.length === 0) {
+    logger.warn({ requested: raw }, '[mcp-autoinject] HERMES_WEB_UI_MCP_TOOLSETS matched no managed server')
+  }
+  return selected
+}
 // Hermes Agent applies this per managed MCP server. Keep the long-running
 // `use` toolset above Studio's 30-minute chat-run cap with bounded delivery
 // headroom; unrelated API/browser calls retain the client default.
@@ -277,7 +293,7 @@ async function injectIntoProfile(
       }
     }
 
-    for (const server of MANAGED_SERVERS) {
+    for (const server of managedServersToInject()) {
       const desired = managedConfig(profile, server.name, server.toolset, bundledScript)
       const existing = cfg.mcp_servers[server.name]
       if (!existing) {
@@ -341,7 +357,7 @@ export async function injectBundledMcpServer(): Promise<BundledMcpInjectionResul
     bundledScript,
   )
   const result: BundledMcpInjectionResult = {
-    serverNames: MANAGED_SERVERS.map(server => server.name),
+    serverNames: managedServersToInject().map(server => server.name),
     command: String(commandInfo.command),
     targets: [],
   }
