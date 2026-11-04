@@ -1275,32 +1275,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             app_name = conn.execute("SELECT value FROM app_settings WHERE key='app_name'").fetchone()[0]
         return {"identities": identities, "tasks": tasks, "language": language, "app_name": app_name, "user": getattr(self, "_auth_user", None)}
 
-    def route_dev_session(self):
-        """仅预览调试：localhost 拿一次会话 cookie 去开浏览器验 UI，生产无此 env 即失效。"""
-        token = os.environ.get("WORKBENCH_DEBUG_SESSION_TOKEN", "")
-        if not token:
-            return False
-        parts = urllib.parse.urlsplit(self.path)
-        if parts.path != "/__dev_session":
-            return False
-        if self.client_address[0] not in {"127.0.0.1", "::1"}:
-            self.send_error_json(403, "localhost only")
-            return True
-        query = urllib.parse.parse_qs(parts.query)
-        target = (query.get("next") or ["/"])[0]
-        if not target.startswith("/"):
-            target = "/"
-        self.send_response(302)
-        self.send_header("Set-Cookie", f"wb_session={token}; Path=/; SameSite=Strict")
-        self.send_header("Location", target)
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-        return True
-
     def do_GET(self):
-        if self.route_dev_session():
-            return
-        if self.route_trusted_auth():
+        if route_trusted_auth():
             return
         if route_ekko_proxy(self, valid_origin):
             return
