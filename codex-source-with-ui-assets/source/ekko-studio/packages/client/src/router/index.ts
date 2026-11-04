@@ -17,12 +17,6 @@ const router = createRouter({
       } }),
     },
     {
-      path: '/desktop-pet',
-      name: 'desktop.pet',
-      component: () => import('@/views/hermes/DesktopPetView.vue'),
-      meta: { public: true },
-    },
-    {
       path: '/',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
@@ -144,11 +138,6 @@ const router = createRouter({
       meta: { hermesConfig: true },
     },
     {
-      path: '/hermes/petdex',
-      name: 'hermes.petdex',
-      component: () => import('@/views/hermes/PetdexView.vue'),
-    },
-    {
       path: '/hermes/memory',
       name: 'hermes.memory',
       component: () => import('@/views/hermes/MemoryView.vue'),
@@ -177,22 +166,10 @@ const router = createRouter({
       meta: { hermesConfig: true },
     },
     {
-      path: '/social-messages',
-      redirect: {
-        name: 'hermes.connections',
-        query: { view: 'messages' },
-      },
-    },
-    {
       path: '/hermes/terminal',
       name: 'hermes.terminal',
       component: () => import('@/views/hermes/TerminalView.vue'),
       meta: { requiresSuperAdmin: true },
-    },
-    {
-      path: '/hermes/connections',
-      name: 'hermes.connections',
-      component: () => import('@/views/hermes/ChatView.vue'),
     },
     {
       path: '/studio/agents',

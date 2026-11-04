@@ -78,9 +78,6 @@ const ProviderConfigurationPrompt = defineAsyncComponent(
     (await import("@/components/hermes/models/ProviderConfigurationPrompt.vue"))
       .default,
 );
-const WebPet = defineAsyncComponent(
-  async () => (await import("@/components/hermes/pets/WebPet.vue")).default,
-);
 const GlobalPendingActions = defineAsyncComponent(
   async () =>
     (await import("@/components/layout/GlobalPendingActions.vue")).default,
@@ -128,7 +125,7 @@ const isStandaloneChatPage = computed(
 );
 const isInviteOnlyPage = computed(() => route.meta?.inviteOnly === true);
 const personPresence = usePersonPresenceStore();
-watch(() => !isLoginPage.value && !isInviteOnlyPage.value && route.name !== 'desktop.pet', enabled => {
+watch(() => !isLoginPage.value && !isInviteOnlyPage.value, enabled => {
   if (enabled) personPresence.start(); else personPresence.stop();
 }, { immediate: true });
 const wideViewportQuery = window.matchMedia('(min-width: 769px)');
@@ -141,7 +138,7 @@ function handleViewportResize() {
   viewportWidth.value = window.innerWidth;
 }
 const hasNavigationRail = computed(() =>
-  !isLoginPage.value && !isStandaloneChatPage.value && route.name !== 'desktop.pet',
+  !isLoginPage.value && !isStandaloneChatPage.value,
 );
 const showNavigationRail = computed(() => isWideViewport.value && hasNavigationRail.value);
 provide(navigationRailKey, hasNavigationRail);
@@ -152,7 +149,7 @@ provide(mobileNavigationKey, {
   target: computed(() => !isWideViewport.value && hasNavigationRail.value ? mobileSidebarHost.value : null),
 });
 const hasMobileContextSidebar = computed(() =>
-  !['hermes.connections', 'hermes.agentManager', 'hermes.models', 'hermes.usage'].includes(String(route.name)),
+  !['hermes.agentManager', 'hermes.models', 'hermes.usage'].includes(String(route.name)),
 );
 watch([hasNavigationRail, isWideViewport], () => { mobileNavigationOpen.value = false; });
 watch(sessionSearchOpen, (open) => { if (open) mobileNavigationOpen.value = false; });
@@ -169,7 +166,6 @@ const usesPageSidebar = computed(() =>
     "hermes.person",
     "hermes.chat",
     "hermes.session",
-    "hermes.connections",
     "hermes.agentManager",
     "hermes.models",
     "hermes.usage",
@@ -243,14 +239,6 @@ const desktopTitleBarLeft = computed(() => {
     return appStore.sidebarCollapsed ? 64 : sidebarLayoutWidth.value;
   return appStore.pageSidebarExpanded ? sidebarLayoutWidth.value : 10;
 });
-const isDesktopPetRoute = computed(() => route.name === "desktop.pet");
-const showWebPet = computed(
-  () =>
-    !isLoginPage.value &&
-    !isStandaloneChatPage.value &&
-    !isDesktopShell.value &&
-    !isDesktopPetRoute.value,
-);
 const desktopPlatformClass = computed(() =>
   desktopPlatform.value ? `desktop-platform-${desktopPlatform.value}` : "",
 );
@@ -322,9 +310,7 @@ useKeyboard();
       <AuthEventListener />
       <NDialogProvider>
         <NNotificationProvider>
-          <router-view v-if="isDesktopPetRoute" />
           <div
-            v-else
             class="app-shell"
             :style="{ '--studio-sidebar-width': `${sidebarLayoutWidth}px` }"
             :class="[
@@ -422,29 +408,28 @@ useKeyboard();
               </div>
             </div>
           </div>
-          <WebPet v-if="showWebPet" />
           <SessionSearchModal
             v-if="
-              !isDesktopPetRoute && !isStandaloneChatPage && sessionSearchOpen
+              !isStandaloneChatPage && sessionSearchOpen
             "
           />
           <DefaultCredentialPrompt
-            v-if="!isDesktopPetRoute && !isStandaloneChatPage"
+            v-if="!isStandaloneChatPage"
           />
           <ProviderConfigurationPrompt
-            v-if="!isDesktopPetRoute && !isStandaloneChatPage"
+            v-if="!isStandaloneChatPage"
           />
           <GlobalPendingActions
-            v-if="!isLoginPage && !isDesktopPetRoute && !isStandaloneChatPage"
+            v-if="!isLoginPage && !isStandaloneChatPage"
           />
           <RuntimeRestartPrompt
-            v-if="!isLoginPage && !isDesktopPetRoute && !isStandaloneChatPage && isStoredSuperAdmin()"
+            v-if="!isLoginPage && !isStandaloneChatPage && isStoredSuperAdmin()"
           />
           <ComputerUsePermissionPrompt
-            v-if="!isLoginPage && !isInviteOnlyPage && !isDesktopPetRoute && desktopBridge()?.computerUsePermissions?.claimReminder"
+            v-if="!isLoginPage && !isInviteOnlyPage && desktopBridge()?.computerUsePermissions?.claimReminder"
           />
           <StudioAnnouncementPrompt
-            v-if="!isLoginPage && !isInviteOnlyPage && !isDesktopPetRoute && !isStandaloneChatPage"
+            v-if="!isLoginPage && !isInviteOnlyPage && !isStandaloneChatPage"
           />
         </NNotificationProvider>
       </NDialogProvider>
@@ -754,10 +739,6 @@ useKeyboard();
   :deep(.history-panel),
   :deep(.group-chat-panel),
   :deep(.workflow-view),
-  :deep(.petdex-view) {
-    background-color: transparent;
-  }
-
   .studio-frame-surface,
   :deep(.desktop-titlebar:not(.desktop-titlebar--flush)),
   :deep(.chat-panel > .chat-main > .chat-header),

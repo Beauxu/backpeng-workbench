@@ -49,7 +49,6 @@ import { ensureAppRelayHostClient } from '../modules/studio/services/app-relay/c
 import { setupGlobalEkkoAgent } from './ekko'
 import { injectManagedEkkoMcpServers } from '../modules/ekko/services/mcp'
 import { WorkflowSocketServer } from '../modules/studio/sockets/workflow'
-import { PetStateSocketServer } from '../modules/studio/sockets/pet-state'
 import { PersonPresenceSocketServer } from '../modules/studio/sockets/person-presence'
 import { logger } from '../modules/studio/public/logging'
 import { createStaticCompressionMiddleware } from '../modules/studio/middleware/static-compression'
@@ -92,7 +91,6 @@ const servers: any[] = []
 let groupChatServer: GroupChatServer | null = null
 let chatRunServer: any = null
 let workflowSocketServer: WorkflowSocketServer | null = null
-let petStateSocketServer: PetStateSocketServer | null = null
 let groupAgentRelayServer: GroupAgentRelayServer | null = null
 let agentBridgeManager: any = null
 let desktopShutdownHandler: ShutdownHandler | null = null
@@ -585,12 +583,6 @@ export async function bootstrap() {
   additionalShutdownSteps.push({ name: 'Mobile terminal PTY sessions', close: () => mobileTerminal.close() })
   startLocalAppRelayServer(activeGroupChatServer.getIO(), { localBaseUrl: loopbackBaseUrl })
   console.log('[bootstrap] local App relay server ready')
-  if (
-    listAppConnections().some(connection => connection.connection_type === 'cloud')
-    || hasPendingCloudAppConnectionRevocations()
-  ) {
-    void ensureAppRelayHostClient().catch(err => logger.warn(err, '[app-relay] cloud host restore failed'))
-  }
   const groupAgentOutboundRelayManager = getGroupAgentOutboundRelayManager(
     () => activeGroupChatServer.getChatRunService(),
   )
@@ -626,8 +618,6 @@ export async function bootstrap() {
     close: () => workflowSocketServer?.close(),
   })
 
-  petStateSocketServer = new PetStateSocketServer(activeGroupChatServer.getIO())
-  petStateSocketServer.init()
   const personPresenceServer = new PersonPresenceSocketServer(activeGroupChatServer.getIO())
   personPresenceServer.init()
   additionalShutdownSteps.push({ name: 'Person presence', close: () => personPresenceServer.close() })

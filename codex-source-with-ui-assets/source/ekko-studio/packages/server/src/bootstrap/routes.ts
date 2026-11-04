@@ -2,7 +2,6 @@ import { desktopBrowserRoutes } from '../modules/studio/routes/desktop-browser'
 import type { Context, Next } from 'koa'
 import './hermes-ops-adapter'
 import './agent-log-adapter'
-import './mcu-voice-adapter'
 import './workflow-runtime-adapter'
 import './chat-agent-runtime-adapter'
 import './group-chat-agent-runtime-adapter'
@@ -14,7 +13,7 @@ import { healthRoutes } from './health'
 import { updateRoutes } from './update'
 import { themeRoutes } from '../modules/studio/routes/theme'
 import { announcementRoutes } from '../modules/studio/routes/announcements'
-import { appConnectionRoutes, appRelayRoutes } from './app-relay'
+import { appRelayRoutes } from './app-relay'
 import { socialMessageRoutes } from '../modules/studio/routes/social-messages'
 import {
   claudeCodeProxyRoutes,
@@ -26,7 +25,7 @@ import {
 import { uploadRoutes } from '../modules/studio/routes/upload'
 import { appUploadRoutes } from '../modules/studio/routes/app-upload'
 import { authPublicRoutes, authProtectedRoutes } from '../modules/studio/routes/auth'
-import { mcuDevicePublicRoutes, mcuDeviceRoutes } from '../modules/studio/routes/mcu-devices'
+
 
 import { sessionRoutes } from '../modules/studio/routes/sessions'
 import { modelApiRoutes } from '../modules/studio/routes/model-api'
@@ -56,7 +55,7 @@ import { workflowRoutes } from '../modules/studio/routes/workflows'
 import { ttsRoutes, ttsProtectedRoutes } from '../modules/studio/routes/tts'
 import { sttProtectedRoutes } from '../modules/studio/routes/stt'
 import { jevRoutes } from '../modules/studio/routes/jev'
-import { mcuFirmwareRoutes } from '../modules/studio/routes/mcu-firmware'
+
 import { mediaRoutes } from '../modules/studio/routes/media'
 import { groupChatPublicRoutes, groupChatRoutes } from '../modules/studio/routes/group-chat'
 import { chatRunRoutes } from '../modules/studio/routes/chat-run'
@@ -72,8 +71,8 @@ import { ekkoMemoryRoutes } from '../modules/ekko/routes/memory'
 import { ekkoSkillRoutes } from '../modules/ekko/routes/skills'
 import { ekkoMcpRoutes } from '../modules/ekko/routes/mcp'
 import { ekkoConfigRoutes } from '../modules/ekko/routes/config'
-import { petdexPublicRoutes, petdexRoutes } from '../modules/studio/routes/petdex'
-import { petRoutes } from '../modules/studio/routes/pets'
+
+
 import { legacyAppApiCompatibility } from '../modules/studio/middleware/legacy-app-api'
 
 /**
@@ -87,12 +86,10 @@ export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, ne
   // --- Public routes (no auth required) ---
   app.use(healthRoutes.routes())
   app.use(authPublicRoutes.routes())
-  app.use(mcuDevicePublicRoutes.routes())
   app.use(claudeCodeProxyRoutes.routes())
   app.use(codexProxyRoutes.routes())
   app.use(ttsRoutes.routes())
   app.use(apiDocsRoutes.routes())
-  app.use(petdexPublicRoutes.routes())
   app.use(groupChatPublicRoutes.routes())
   app.use(sessionSharePublicRoutes.routes())
   app.use(chatWebhookPublicRoutes.routes())
@@ -103,8 +100,6 @@ export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, ne
   // --- Protected routes (auth required) ---
   app.use(authProtectedRoutes.routes())
   app.use(desktopBrowserRoutes.routes())
-  app.use(mcuDeviceRoutes.routes())
-  app.use(appConnectionRoutes.routes())
   app.use(uploadRoutes.routes())
   app.use(appUploadRoutes.routes())
   app.use(updateRoutes.routes())           // Must be before proxy (proxy catch-all matches everything)
@@ -150,7 +145,6 @@ export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, ne
   app.use(ttsProtectedRoutes.routes())
   app.use(sttProtectedRoutes.routes())
   app.use(jevRoutes.routes())
-  app.use(mcuFirmwareRoutes.routes())
   app.use(mediaRoutes.routes())
   app.use(performanceMonitorRoutes.routes())
   app.use(journeyRoutes.routes())
@@ -158,6 +152,4 @@ export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, ne
   app.use(runtimeVersionRoutes.routes())         // Runtime and version management
   app.use(legacyDataMigrationRoutes.routes())    // One-time legacy Windows Hermes data migration
   app.use(writeGateRoutes.routes())              // Hermes Agent write approval review
-  app.use(petdexRoutes.routes())
-  app.use(petRoutes.routes())
 }

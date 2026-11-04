@@ -553,10 +553,10 @@ export default {
   sidebar: {
     resize: 'Kenar çubuğunu yeniden boyutlandır',
     chat: 'Sohbet', backToChat: 'Geri', search: 'Ara', history: 'Geçmiş', jobs: 'İşler', kanban: 'Kanban',
-    workflow: 'İş akışı', models: 'Modeller', profiles: 'Profiller', skills: 'Yetenekler', plugins: 'Eklentiler', mcp: 'MCP', petdex: 'Evcil hayvanlar',
+    workflow: 'İş akışı', models: 'Modeller', profiles: 'Profiller', skills: 'Yetenekler', plugins: 'Eklentiler', mcp: 'MCP',
     memory: 'Bellek', logs: 'Günlükler', usage: 'Kullanım', performance: 'Performans', journey: 'Yolculuk', skillsUsage: 'Yetenek kullanımı',
     channels: 'Kanallar', socialMessages: 'Mesaj gönder', gateways: 'Ağ geçitleri', terminal: 'Terminal', browser: 'Tarayıcı', singleChat: 'Sohbet',
-    globalAgent: 'Genel aracı', groupChat: 'Grup sohbeti', files: 'Dosyalar', devices: 'Cihazlar', connections: 'Cihaz bağlantıları',
+    globalAgent: 'Genel aracı', groupChat: 'Grup sohbeti', files: 'Dosyalar', devices: 'Cihazlar',
     agentManager: 'Aracı yöneticisi', groupConversation: 'Konuşma', groupConversationShort: 'Kon', groupPlatform: 'Platform', groupAgent: 'Aracı',
     groupAgentShort: 'Aracı', groupSystem: 'Sistem', groupSystemShort: 'Sis', groupMonitoring: 'İzleme', groupMonitoringShort: 'İzl',
     groupTools: 'Araçlar', groupToolsShort: 'Araçlar', codingAgents: 'Kodlama araçları', versionPreview: 'Sürüm önizlemesi', theme: 'Tema',
