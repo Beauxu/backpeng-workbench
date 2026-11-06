@@ -724,5 +724,235 @@ class McpBridgeTests(unittest.TestCase):
         self.assertEqual(response["error"]["code"], -32601)
 
 
+class McpSessionTokenTests(unittest.TestCase):
+    """The bridge must call with a 10-minute token, not the service token."""
+
+    def setUp(self):
+        from control import mcp_server
+
+        self.bridge = mcp_server
+        self._reset()
+        self.addCleanup(self._reset)
+
+    def _reset(self):
+        self.bridge._SESSION.update({"token": "", "expires_at": 0.0, "session_id": ""})
+        self.bridge._FALLBACK["until"] = 0.0
+
+    def _patch(self, responder):
+        calls = []
+
+        def fake_http(method, path, body=None, token=None):
+            calls.append((method, path, dict(body or {}), token))
+            return responder(method, path, body)
+
+        patcher = patch.object(self.bridge, "_http", side_effect=fake_http)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        service = patch.object(self.bridge, "_service_token", return_value="svc-token")
+        service.start()
+        self.addCleanup(service.stop)
+        return calls
+
+    def test_exchange_once_then_reuse(self):
+        calls = self._patch(
+            lambda method, path, body: (
+                200,
+                {"token": "sess-1", "expires_in": 600, "session_id": body["session_id"]},
+            )
+        )
+        self.assertEqual("sess-1", self.bridge._token())
+        self.assertEqual("sess-1", self.bridge._token())
+        self.assertEqual(1, len(calls))
+        method, path, body, token = calls[0]
+        self.assertEqual(("POST", "/api/control/session-token"), (method, path))
+        self.assertEqual("svc-token", token)
+        self.assertTrue(body["session_id"].startswith("mcp-"))
+
+    def test_expiring_token_is_refreshed_early(self):
+        calls = self._patch(
+            lambda method, path, body: (
+                200,
+                {"token": "sess-fresh", "expires_in": 600, "session_id": "mcp-x"},
+            )
+        )
+        self.bridge._SESSION.update({"token": "stale", "expires_at": time.time() + 30, "session_id": "mcp-x"})
+        self.assertEqual("sess-fresh", self.bridge._token())
+        self.assertEqual(1, len(calls))
+
+    def test_missing_endpoint_falls_back_and_backs_off(self):
+        calls = self._patch(lambda method, path, body: (404, {"error": "not found"}))
+        self.assertEqual("svc-token", self.bridge._token())
+        self.assertEqual("svc-token", self.bridge._token())
+        self.assertEqual(1, len(calls), "a refusal should not be retried on every call")
+
+
+class FakeRequestHandler:
+    """Just enough of a handler for gateway._session_token."""
+
+    def __init__(self, token="", peer="10.0.0.5", body=None):
+        self.headers = {"Authorization": f"Bearer {token}"} if token else {}
+        self.client_address = (peer, 4321)
+        self.path = "/api/control/session-token"
+        self.command = "POST"
+        self._auth_user = None
+        self._body = body
+        self.status = None
+        self.payload = None
+
+    def body_json(self, max_bytes=None):
+        return self._body
+
+    def send_json(self, status, payload, headers=None):
+        self.status = status
+        self.payload = payload
+
+    def send_error_json(self, status, message):
+        self.status = status
+        self.payload = {"error": message}
+
+    def authenticated(self):
+        return False
+
+
+class SessionTokenTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="control-session-")
+        self.patch_dir = patch.object(workbench_server, "DATA_DIR", Path(self.temp.name))
+        self.patch_dir.start()
+        self.patch_db = patch.object(workbench_server, "DB_PATH", Path(self.temp.name) / "workbench.db")
+        self.patch_db.start()
+        policy._SECRET_CACHE.clear()
+        workbench_server.initialize_db()
+        self.service = policy.issue(policy.SERVICE_SUBJECT, policy.SYSTEM_SCOPES)["token"]
+
+    def tearDown(self):
+        self.patch_db.stop()
+        self.patch_dir.stop()
+        self.temp.cleanup()
+        policy._SECRET_CACHE.clear()
+
+    # ---------------------------------------------------------------- policy
+    def test_session_token_lifetime_is_ten_minutes(self):
+        issued = policy.issue_session("mcp-1-abcd")
+        self.assertEqual(policy.SESSION_TOKEN_TTL_SECONDS, 600)
+        self.assertEqual(issued["expires_in"], 600)
+        self.assertEqual(issued["payload"]["exp"], issued["payload"]["iat"] + 600)
+        self.assertEqual(issued["payload"]["sid"], "mcp-1-abcd")
+
+    def test_session_id_is_validated(self):
+        for bad in ("", "   ", "x" * 65, "bad id", "semi;colon"):
+            with self.assertRaises(policy.PolicyError):
+                policy.issue_session(bad)
+        self.assertEqual("a-b_c.d:e", policy.issue_session("  a-b_c.d:e  ")["payload"]["sid"])
+
+    def test_only_the_service_token_counts_as_service(self):
+        self.assertTrue(
+            policy.is_service_token(policy.issue("ekko-service", policy.SYSTEM_SCOPES)["payload"])
+        )
+        self.assertFalse(policy.is_service_token(policy.issue_session("mcp-1")["payload"]))
+        self.assertFalse(
+            policy.is_service_token(policy.issue("someone-else", policy.SYSTEM_SCOPES)["payload"])
+        )
+
+    def test_expired_session_token_is_rejected(self):
+        token = policy.issue_session("mcp-1", ttl_seconds=-1)["token"]
+        with self.assertRaises(policy.PolicyError):
+            policy.verify(token)
+
+    # ----------------------------------------------------------------- route
+    def _call(self, token, peer="127.0.0.1", body=None):
+        from control import gateway
+
+        handler = FakeRequestHandler(token=token, peer=peer, body=body)
+        gateway._session_token(handler)
+        return handler
+
+    def test_service_token_exchanges_for_a_session_token(self):
+        handler = self._call(self.service, body={"session_id": "mcp-9-zzzz"})
+        self.assertEqual(200, handler.status, handler.payload)
+        self.assertEqual("mcp-9-zzzz", handler.payload["session_id"])
+        self.assertEqual(600, handler.payload["expires_in"])
+        payload = policy.verify(handler.payload["token"])
+        self.assertEqual("mcp-9-zzzz", payload["sid"])
+        self.assertEqual(policy.SYSTEM_SCOPES, payload["scopes"])
+
+    def test_session_token_cannot_mint_another(self):
+        first = self._call(self.service, body={"session_id": "mcp-9"}).payload["token"]
+        handler = self._call(first, body={"session_id": "mcp-9"})
+        self.assertEqual(403, handler.status)
+        self.assertIn("cannot mint", handler.payload["error"])
+
+    def test_missing_or_bad_token_is_rejected(self):
+        self.assertEqual(401, self._call("").status)
+        self.assertEqual(401, self._call("not-a-token").status)
+
+    def test_non_loopback_peer_is_rejected(self):
+        handler = self._call(self.service, peer="203.0.113.9", body={"session_id": "mcp-9"})
+        self.assertEqual(403, handler.status)
+        self.assertIn("only issued to this host", handler.payload["error"])
+
+    def test_session_id_defaults_when_absent(self):
+        handler = self._call(self.service)
+        self.assertEqual(200, handler.status, handler.payload)
+        self.assertTrue(handler.payload["session_id"].startswith("bridge-"))
+
+    # ------------------------------------------------------------------ http
+    def test_http_exchange_and_use(self):
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), workbench_server.WorkbenchHandler)
+        httpd.daemon_threads = True
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+
+        def request(method, path, body=None, token=None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            headers = {"Authorization": f"Bearer {token}"} if token else {}
+            payload = json.dumps(body).encode("utf-8") if body is not None else None
+            if payload:
+                headers["Content-Type"] = "application/json"
+            conn.request(method, path, body=payload, headers=headers)
+            response = conn.getresponse()
+            raw = response.read().decode("utf-8")
+            conn.close()
+            try:
+                return response.status, json.loads(raw)
+            except ValueError:
+                return response.status, raw
+
+        status, data = request("GET", "/api/control/manifest", token=self.service)
+        self.assertEqual(200, status, data)
+
+        status, data = request(
+            "POST", "/api/control/session-token", {"session_id": "mcp-http-1"}, token=self.service
+        )
+        self.assertEqual(200, status, data)
+        session_token = data["token"]
+        self.assertEqual(600, data["expires_in"])
+
+        # The short-lived token really works against the gateway...
+        status, data = request(
+            "POST", "/api/control/invoke",
+            {"capability": "workbench.get_context", "args": {}},
+            token=session_token,
+        )
+        self.assertEqual(200, status, data)
+
+        # ...and the audit trail carries its session id.
+        status, data = request("GET", "/api/control/audit?limit=5", token=session_token)
+        self.assertEqual(200, status, data)
+        self.assertTrue(
+            any(entry.get("session_id") == "mcp-http-1" for entry in data["entries"]),
+            data["entries"][:2],
+        )
+
+        # A session token cannot be refreshed by itself.
+        status, _ = request(
+            "POST", "/api/control/session-token", {"session_id": "mcp-http-1"}, token=session_token
+        )
+        self.assertEqual(403, status)
+
+
 if __name__ == "__main__":
     unittest.main()

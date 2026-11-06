@@ -12,9 +12,9 @@ contract for every handler:
 from __future__ import annotations
 
 import json
-from datetime import datetime
 
 from control import audit, body, events, manifest
+from services import tasks as tasks_service
 
 
 def _row_to_dict(row) -> dict:
@@ -146,26 +146,14 @@ def list_identities(ctx, args, dry_run):
 
 
 def list_tasks(ctx, args, dry_run):
-    conn = ctx["conn"]
-    clauses, params = [], []
-    if args.get("identity_id"):
-        clauses.append("identity_id = ?")
-        params.append(int(args["identity_id"]))
-    if args.get("done") is not None:
-        clauses.append("done = ?")
-        params.append(1 if args["done"] else 0)
-    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-    limit = int(args.get("limit", 50))
-    rows = conn.execute(
-        f"SELECT id,identity_id,title,due_at,done,created_at,updated_at FROM tasks{where} "
-        # Newest first inside a due-date bucket: a freshly created task with no
-        # due date used to sort last and fall outside the LIMIT window.
-        f"ORDER BY done, (due_at = ''), due_at, id DESC LIMIT ?",
-        (*params, limit),
-    ).fetchall()
-    total = conn.execute(f"SELECT COUNT(*) FROM tasks{where}", tuple(params)).fetchone()[0]
+    rows, total = tasks_service.list_tasks(
+        ctx["conn"],
+        identity_id=args.get("identity_id"),
+        done=args.get("done"),
+        limit=args.get("limit", tasks_service.DEFAULT_LIMIT),
+    )
     return {
-        "result": {"tasks": [_row_to_dict(row) for row in rows], "total": int(total)},
+        "result": {"tasks": rows, "total": total},
         "diff": None,
         "undo": None,
     }
@@ -174,29 +162,13 @@ def list_tasks(ctx, args, dry_run):
 # ----------------------------------------------------------------- write side
 def create_task(ctx, args, dry_run):
     conn = ctx["conn"]
-    title = args["title"].strip()
-    if not title:
-        raise ValueError("title must not be empty")
-    due_at = str(args.get("due_at") or "").strip()
-    if due_at:
-        datetime.fromisoformat(due_at)  # ValueError bubbles up as 400
+    title = tasks_service.clean_title(args["title"])
+    due_at = tasks_service.clean_due_at(args.get("due_at") or "")
     identity_id = args.get("identity_id")
     if identity_id:
-        if not conn.execute("SELECT 1 FROM identities WHERE id=?", (int(identity_id),)).fetchone():
-            raise LookupError("identity not found")
-        identity_id = int(identity_id)
+        identity_id = tasks_service.resolve_identity(conn, identity_id)
     else:
-        # Prefer the identity the user last filed a task under; falling back to
-        # "first identity" dumped AI-created tasks into 学习者 while the human
-        # was working in 工作者.
-        row = conn.execute(
-            "SELECT identity_id FROM tasks ORDER BY created_at DESC, id DESC LIMIT 1"
-        ).fetchone()
-        if row is None:
-            row = conn.execute("SELECT id AS identity_id FROM identities ORDER BY id LIMIT 1").fetchone()
-        if row is None:
-            raise LookupError("no identity exists yet")
-        identity_id = int(row["identity_id"])
+        identity_id = tasks_service.default_identity(conn)
 
     if dry_run:
         return {
@@ -205,24 +177,13 @@ def create_task(ctx, args, dry_run):
             "undo": None,
         }
 
-    now = _iso_now()
-    cur = conn.execute(
-        "INSERT INTO tasks(identity_id,title,due_at,done,created_at,updated_at) VALUES(?,?,?,0,?,?)",
-        (identity_id, title, due_at, now, now),
-    )
-    row = conn.execute(
-        "SELECT id,identity_id,title,due_at,done FROM tasks WHERE id=?", (cur.lastrowid,)
-    ).fetchone()
-    task = _row_to_dict(row)
-    events.record(
+    task = tasks_service.create(
         conn,
-        events.KIND_TASK_CREATED,
-        ts=now,
-        entity="task",
-        entity_id=task["id"],
+        identity_id=identity_id,
+        title=title,
+        due_at=due_at,
         source="agent",
         actor=ctx.get("session_id") or ctx.get("actor"),
-        payload={"title": task["title"], "identity_id": task["identity_id"], "due_at": task["due_at"]},
     )
     return {
         "result": {"task": task},
@@ -234,24 +195,15 @@ def create_task(ctx, args, dry_run):
 def update_task(ctx, args, dry_run):
     conn = ctx["conn"]
     task_id = int(args["task_id"])
-    before = conn.execute(
-        "SELECT id,identity_id,title,due_at,done FROM tasks WHERE id=?", (task_id,)
-    ).fetchone()
+    before = tasks_service.get(conn, task_id)
     if before is None:
         raise LookupError("task not found")
-    before = dict(before)
 
     changes: dict = {}
     if args.get("title") is not None:
-        title = args["title"].strip()
-        if not title:
-            raise ValueError("title must not be empty")
-        changes["title"] = title
+        changes["title"] = tasks_service.clean_title(args["title"])
     if args.get("due_at") is not None:
-        due = str(args["due_at"]).strip()
-        if due:
-            datetime.fromisoformat(due)
-        changes["due_at"] = due
+        changes["due_at"] = tasks_service.clean_due_at(args["due_at"])
     if args.get("done") is not None:
         changes["done"] = 1 if args["done"] else 0
     if not changes:
@@ -264,32 +216,17 @@ def update_task(ctx, args, dry_run):
     if dry_run:
         return {"result": {"would_update": {"id": task_id, **changes}}, "diff": diff, "undo": None}
 
-    assignments = ",".join(f"{key}=?" for key in changes)
-    conn.execute(
-        f"UPDATE tasks SET {assignments}, updated_at=? WHERE id=?",
-        (*changes.values(), _iso_now(), task_id),
-    )
-    after = conn.execute(
-        "SELECT id,identity_id,title,due_at,done FROM tasks WHERE id=?", (task_id,)
-    ).fetchone()
-    events.record(
+    result = tasks_service.update(
         conn,
-        events.KIND_TASK_UPDATED,
-        ts=_iso_now(),
-        entity="task",
-        entity_id=task_id,
+        task_id,
+        changes,
         source="agent",
         actor=ctx.get("session_id") or ctx.get("actor"),
-        payload={"changed": sorted(changes), "after": changes},
     )
     return {
-        "result": {"task": _row_to_dict(after), "changed": sorted(changes)},
+        "result": {"task": result["task"], "changed": result["changed"]},
         "diff": diff,
-        "undo": {
-            "op": "restore_task_fields",
-            "id": task_id,
-            "fields": {key: before[key] for key in changes},
-        },
+        "undo": {"op": "restore_task_fields", "id": task_id, "fields": result["before"]},
     }
 
 
@@ -326,26 +263,17 @@ def notify_user(ctx, args, dry_run):
 def delete_task(ctx, args, dry_run):
     conn = ctx["conn"]
     task_id = int(args["task_id"])
-    row = conn.execute(
-        "SELECT id,identity_id,title,due_at,done,created_at,updated_at FROM tasks WHERE id=?",
-        (task_id,),
-    ).fetchone()
-    if row is None:
+    task = tasks_service.get(conn, task_id)
+    if task is None:
         raise LookupError("task not found")
-    task = _row_to_dict(row)
     diff = {"delete": {"table": "tasks", "row": task}}
     if dry_run:
         return {"result": {"would_delete": task}, "diff": diff, "undo": None}
-    conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
-    events.record(
+    tasks_service.delete(
         conn,
-        events.KIND_TASK_DELETED,
-        ts=_iso_now(),
-        entity="task",
-        entity_id=task_id,
+        task_id,
         source="agent",
         actor=ctx.get("session_id") or ctx.get("actor"),
-        payload={"title": task.get("title")},
     )
     return {
         "result": {"deleted": task},

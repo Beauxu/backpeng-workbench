@@ -1,0 +1,277 @@
+{
+  "version": 1,
+  "note": "Every mutating /api route must be listed here. `service` points at a function in the services/ package shared by the UI route and the capability handler; `shared` names an existing module-level function; `exempt` documents why no shared implementation is needed; `pending` marks routes still implemented inline (count may not grow).",
+  "pending_baseline": 29,
+  "endpoints": [
+    {
+      "method": "DELETE",
+      "match": "eq",
+      "path": "/api/ai/config",
+      "pending": "clears AI credentials"
+    },
+    {
+      "method": "DELETE",
+      "match": "prefix",
+      "path": "/api/identities/",
+      "pending": "identity delete; no capability yet"
+    },
+    {
+      "method": "DELETE",
+      "match": "prefix",
+      "path": "/api/learner/milestones/",
+      "pending": "learner domain"
+    },
+    {
+      "method": "DELETE",
+      "match": "prefix",
+      "path": "/api/learner/shortcuts/",
+      "pending": "learner domain"
+    },
+    {
+      "method": "DELETE",
+      "match": "prefix",
+      "path": "/api/notifications/",
+      "pending": "notification delete"
+    },
+    {
+      "method": "DELETE",
+      "match": "prefix",
+      "path": "/api/tasks/",
+      "service": "tasks.delete"
+    },
+    {
+      "method": "DELETE",
+      "match": "prefix",
+      "path": "/api/toolbox/items/",
+      "pending": "toolbox mixin"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/ai/agent",
+      "pending": "proxies to the configured agent endpoint"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/ai/chat",
+      "pending": "proxies to the configured chat endpoint"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/ai/config",
+      "pending": "encrypts the API key; needs its own service before reuse"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/ai/models",
+      "exempt": "read-only upstream model listing; no local write"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/ai/pilot",
+      "pending": "AI pilot loop; no capability counterpart yet"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/ai/summary",
+      "pending": "AI summary generation"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/ekko/sso-token",
+      "exempt": "short-lived SSO token issuance, auth boundary"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/hermes/context",
+      "exempt": "in-memory Hermes session association only"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/hermes/diagnostics/event",
+      "exempt": "writes a diagnostics log file only"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/hermes/diagnostics/start",
+      "exempt": "writes a diagnostics log file only"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/identities",
+      "pending": "identity create; no capability yet"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/learner/milestone-plans",
+      "pending": "learner domain"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/learner/milestones",
+      "pending": "learner domain"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/learner/shortcuts",
+      "pending": "learner domain"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/login",
+      "exempt": "cookie session issued by trusted_auth; no domain data"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/logout",
+      "exempt": "clears the cookie session only"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/notifications",
+      "shared": "server.publish_notification"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/presence/heartbeat",
+      "shared": "control.presence.touch"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/push/subscribe",
+      "pending": "push subscription storage"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/push/unsubscribe",
+      "pending": "push subscription storage"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/setup",
+      "exempt": "one-shot first-run initialisation"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/tasks",
+      "service": "tasks.create"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/toolbox/devices",
+      "pending": "toolbox mixin"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/toolbox/text",
+      "pending": "toolbox mixin"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/toolbox/upload",
+      "pending": "toolbox mixin"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/ui-diagnostics",
+      "exempt": "front-end diagnostics upload, log only"
+    },
+    {
+      "method": "POST",
+      "match": "prefix",
+      "path": "/api/learner/milestone-plans/",
+      "pending": "learner research trigger"
+    },
+    {
+      "method": "PUT",
+      "match": "eq",
+      "path": "/api/learner/layout",
+      "pending": "learner domain"
+    },
+    {
+      "method": "PUT",
+      "match": "eq",
+      "path": "/api/notifications/read-all",
+      "pending": "notification read state"
+    },
+    {
+      "method": "PUT",
+      "match": "eq",
+      "path": "/api/settings",
+      "service": "settings.apply"
+    },
+    {
+      "method": "PUT",
+      "match": "eq",
+      "path": "/api/toolbox/devices/current",
+      "pending": "toolbox mixin"
+    },
+    {
+      "method": "PUT",
+      "match": "prefix",
+      "path": "/api/canvases/",
+      "shared": "canvas_store.save"
+    },
+    {
+      "method": "PUT",
+      "match": "prefix",
+      "path": "/api/identities/",
+      "pending": "identity update; no capability yet"
+    },
+    {
+      "method": "PUT",
+      "match": "prefix",
+      "path": "/api/layouts/",
+      "pending": "module layout storage"
+    },
+    {
+      "method": "PUT",
+      "match": "prefix",
+      "path": "/api/learner/milestones/",
+      "pending": "learner domain"
+    },
+    {
+      "method": "PUT",
+      "match": "prefix",
+      "path": "/api/notifications/",
+      "pending": "notification read state"
+    },
+    {
+      "method": "PUT",
+      "match": "prefix",
+      "path": "/api/tasks/",
+      "service": "tasks.update"
+    },
+    {
+      "method": "PUT",
+      "match": "prefix",
+      "path": "/api/toolbox/items/",
+      "pending": "toolbox mixin"
+    }
+  ]
+}

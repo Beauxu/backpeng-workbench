@@ -14,7 +14,9 @@ would be swallowed by the MagicMock-based tests that drive ``do_GET``.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
+import time
 import urllib.parse
 
 from control import audit, breaker, handlers, manifest, policy
@@ -77,6 +79,9 @@ def route_control(handler) -> bool:
     if method == "POST" and path == "/api/control/reject":
         _reject(handler)
         return True
+    if method == "POST" and path == "/api/control/session-token":
+        _session_token(handler)
+        return True
     if method == "POST" and path == "/api/control/invoke":
         _invoke(handler)
         return True
@@ -91,6 +96,60 @@ def route_control(handler) -> bool:
 
 
 # ------------------------------------------------------------------ endpoints
+def _session_token(handler) -> None:
+    """Exchange the long-lived service token for a ten-minute session token.
+
+    Only the service token may mint one, only from this host, and a session
+    token can never mint another — otherwise a stolen short-lived token could
+    be refreshed forever.
+    """
+    from server import resolve_client_ip  # deferred: avoids an import cycle
+
+    token = _token(handler)
+    if not token:
+        handler.send_error_json(401, "control token required")
+        return
+    try:
+        payload = policy.verify(token)
+    except policy.PolicyError as exc:
+        handler.send_error_json(exc.status, str(exc))
+        return
+    if not policy.is_service_token(payload):
+        handler.send_error_json(403, "session tokens cannot mint session tokens")
+        return
+    try:
+        peer = resolve_client_ip(
+            handler.client_address[0], handler.headers.get("X-Forwarded-For", "")
+        )
+        local = ipaddress.ip_address(peer).is_loopback
+    except (ValueError, IndexError, AttributeError):
+        local = False
+    if not local:
+        handler.send_error_json(403, "session tokens are only issued to this host")
+        return
+    try:
+        body = handler.body_json(max_bytes=2048) or {}
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    try:
+        issued = policy.issue_session(body.get("session_id") or f"bridge-{int(time.time())}")
+    except policy.PolicyError as exc:
+        handler.send_error_json(exc.status, str(exc))
+        return
+    handler.send_json(
+        200,
+        {
+            "token": issued["token"],
+            "session_id": issued["payload"]["sid"],
+            "scopes": issued["payload"]["scopes"],
+            "expires_in": issued["expires_in"],
+            "expires_at": issued["payload"]["exp"],
+        },
+    )
+
+
 def _manifest(handler) -> None:
     try:
         _principal(handler, "workbench:read")

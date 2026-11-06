@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import sys
 import time
 import urllib.error
@@ -67,7 +68,7 @@ def _log(message: str) -> None:
     print(f"[{SERVER_NAME}] {message}", file=sys.stderr, flush=True)
 
 
-def _token() -> str:
+def _service_token() -> str:
     if TOKEN_FILE:
         # The workbench may still be starting; wait for the file briefly.
         for _ in range(20):
@@ -81,9 +82,63 @@ def _token() -> str:
     )
 
 
-def _http(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+SESSION_SAFETY_SECONDS = 60
+_FALLBACK: dict = {"until": 0.0}
+_SESSION: dict = {"token": "", "expires_at": 0.0, "session_id": ""}
+
+
+def _session_id() -> str:
+    """One id per bridge process; WORKBENCH_CONTROL_SESSION_ID overrides it."""
+    if not _SESSION["session_id"]:
+        _SESSION["session_id"] = (
+            os.environ.get("WORKBENCH_CONTROL_SESSION_ID", "").strip()
+            or f"mcp-{os.getpid()}-{secrets.token_hex(4)}"
+        )
+    return _SESSION["session_id"]
+
+
+def _session_token() -> str:
+    """Ten-minute token bound to this bridge session, refreshed a minute early."""
+    now = time.time()
+    if _SESSION["token"] and _SESSION["expires_at"] - now > SESSION_SAFETY_SECONDS:
+        return _SESSION["token"]
+    status, payload = _http(
+        "POST",
+        "/api/control/session-token",
+        {"session_id": _session_id()},
+        token=_service_token(),
+    )
+    if status != 200 or not payload.get("token"):
+        raise RuntimeError(f"session token refused ({status}): {payload.get('error', '')}")
+    _SESSION["token"] = payload["token"]
+    _SESSION["expires_at"] = now + int(payload.get("expires_in") or 600)
+    _FALLBACK["until"] = 0.0
+    _log(
+        f"session token acquired (sid={_session_id()}, ttl={payload.get('expires_in')}s)"
+    )
+    return _SESSION["token"]
+
+
+def _token() -> str:
+    """Calls use the session token; the service token is only a fallback.
+
+    A refused exchange is remembered for a minute so a workbench without the
+    endpoint does not add a failed round-trip to every single tool call.
+    """
+    now = time.time()
+    if _FALLBACK["until"] > now:
+        return _service_token()
+    try:
+        return _session_token()
+    except Exception as exc:  # noqa: BLE001 - any failure must not break tool calls
+        _FALLBACK["until"] = now + 60
+        _log(f"falling back to the service token for 60s: {exc}")
+        return _service_token()
+
+
+def _http(method: str, path: str, body: dict | None = None, token: str | None = None) -> tuple[int, dict]:
     data = None
-    headers = {"Authorization": f"Bearer {_token()}", "Accept": "application/json"}
+    headers = {"Authorization": f"Bearer {token or _token()}", "Accept": "application/json"}
     if body is not None:
         data = json.dumps(body).encode("utf-8")
         headers["Content-Type"] = "application/json"

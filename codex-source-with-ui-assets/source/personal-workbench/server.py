@@ -34,6 +34,8 @@ from sqlite_migration import migrate_sqlite_tables
 from toolbox_server import ToolboxRoutesMixin
 from control import events, presence
 from control.gateway import route_control
+from services import settings as settings_service
+from services import tasks as tasks_service
 from hermes_diagnostics import (
     accept_client_attempt_event,
     associate_hermes_session,
@@ -1788,25 +1790,12 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 cursor = conn.execute("UPDATE notifications SET read_at=? WHERE id=?", (read_at, notification_id))
             self.send_json(200 if cursor.rowcount else 404, {"ok": bool(cursor.rowcount)})
         elif path == "/api/settings":
-            updates = {}
-            if "language" in data:
-                language = str(data.get("language", ""))
-                if language not in LOCALES:
-                    self.send_error_json(400, "Unsupported language.")
-                    return
-                updates["language"] = language
-            if "app_name" in data:
-                app_name = str(data.get("app_name", "")).strip()
-                if not app_name or len(app_name) > 48:
-                    self.send_error_json(400, "Workbench name must be 1–48 characters.")
-                    return
-                updates["app_name"] = app_name
-            if not updates:
-                self.send_error_json(400, "No settings supplied.")
+            try:
+                with db_connect() as conn:
+                    settings_service.apply(conn, data, languages=LOCALES)
+            except ValueError as exc:
+                self.send_error_json(400, str(exc))
                 return
-            with db_connect() as conn:
-                for key, value in updates.items():
-                    conn.execute("INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
             self.send_json(200, {"ok": True})
         elif path.startswith('/api/canvases/'):
             try:
@@ -1895,9 +1884,13 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             except ValueError:
                 self.send_error_json(400, "Invalid task id.")
                 return
-            with db_connect() as conn:
-                cur = conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
-            self.send_json(200 if cur.rowcount else 404, {"ok": bool(cur.rowcount)})
+            try:
+                with db_connect() as conn:
+                    tasks_service.delete(conn, task_id, source="ui", actor="owner")
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+            self.send_json(200, {"ok": True})
         elif path.startswith("/api/identities/"):
             try:
                 identity_id = int(path.rsplit("/", 1)[1])
@@ -2495,80 +2488,35 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         self.send_json(200 if cur.rowcount else 404, {"ok": bool(cur.rowcount)})
 
     def create_task(self, data: dict):
-        title = str(data.get("title", "")).strip()
-        if not title or len(title) > 120:
-            self.send_error_json(400, "Task title is required (up to 120 characters).")
-            return
-        try:
-            identity_id = int(data.get("identity_id"))
-        except (ValueError, TypeError):
-            self.send_error_json(400, "Choose an identity.")
-            return
-        due_at = str(data.get("due_at", "")).strip()
-        if due_at:
+        with db_connect() as conn:
             try:
-                datetime.fromisoformat(due_at)
-            except ValueError:
-                self.send_error_json(400, "Enter a valid date and time.")
-                return
-        with db_connect() as conn:
-            if not conn.execute("SELECT 1 FROM identities WHERE id=?", (identity_id,)).fetchone():
-                self.send_error_json(404, "Identity not found.")
-                return
-            cur = conn.execute("INSERT INTO tasks(identity_id,title,due_at,done,created_at,updated_at) VALUES(?,?,?,0,?,?)", (identity_id, title, due_at, utc_now(), utc_now()))
-            row = conn.execute("SELECT * FROM tasks WHERE id=?", (cur.lastrowid,)).fetchone()
-            events.record(
-                conn,
-                events.KIND_TASK_CREATED,
-                ts=utc_now(),
-                entity="task",
-                entity_id=cur.lastrowid,
-                source="ui",
-                actor="owner",
-                payload={"title": title, "identity_id": identity_id, "due_at": due_at},
-            )
-        self.send_json(201, {"task": dict(row)})
-
-    def update_task(self, task_id: int, data: dict):
-        allowed = {}
-        if "done" in data:
-            allowed["done"] = 1 if data["done"] else 0
-        if "title" in data:
-            title = str(data["title"]).strip()
-            if not title or len(title) > 120:
-                self.send_error_json(400, "Task title must be 1–120 characters.")
-                return
-            allowed["title"] = title
-        if "due_at" in data:
-            due = str(data["due_at"]).strip()
-            if due:
-                try:
-                    datetime.fromisoformat(due)
-                except ValueError:
-                    self.send_error_json(400, "Enter a valid date and time.")
-                    return
-            allowed["due_at"] = due
-        if not allowed:
-            self.send_error_json(400, "No editable fields supplied.")
-            return
-        allowed["updated_at"] = utc_now()
-        with db_connect() as conn:
-            cur = conn.execute("UPDATE tasks SET " + ",".join(f"{k}=?" for k in allowed) + " WHERE id=?", (*allowed.values(), task_id))
-            if cur.rowcount:
-                events.record(
+                task = tasks_service.create(
                     conn,
-                    events.KIND_TASK_UPDATED,
-                    ts=allowed["updated_at"],
-                    entity="task",
-                    entity_id=task_id,
+                    identity_id=data.get("identity_id"),
+                    title=data.get("title"),
+                    due_at=data.get("due_at", ""),
                     source="ui",
                     actor="owner",
-                    payload={
-                        "changed": sorted(key for key in allowed if key != "updated_at"),
-                        "after": {key: value for key, value in allowed.items() if key != "updated_at"},
-                    },
                 )
-        self.send_json(200 if cur.rowcount else 404, {"ok": bool(cur.rowcount)})
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+            except ValueError as exc:
+                self.send_error_json(400, str(exc))
+                return
+        self.send_json(201, {"task": task})
+
+    def update_task(self, task_id: int, data: dict):
+        with db_connect() as conn:
+            try:
+                tasks_service.update(conn, task_id, data, source="ui", actor="owner")
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+            except ValueError as exc:
+                self.send_error_json(400, str(exc))
+                return
+        self.send_json(200, {"ok": True})
 
     def save_ai_config(self, data: dict):
         provider = normalize_ai_provider(data.get("provider", "openai-compatible"))

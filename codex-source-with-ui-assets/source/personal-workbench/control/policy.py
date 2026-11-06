@@ -17,6 +17,12 @@ import time
 
 RATE_LIMIT_PER_MINUTE = 60
 SERVICE_TOKEN_TTL_SECONDS = 30 * 24 * 3600
+# A session token is what the MCP bridge actually calls with: it expires every
+# ten minutes and carries the caller's session id into every audit row, so a
+# leaked token stops working quickly and the timeline can say who did what.
+SESSION_TOKEN_TTL_SECONDS = 10 * 60
+MAX_SESSION_ID_LENGTH = 64
+SERVICE_SUBJECT = "ekko-service"
 SECRET_FILE = "control-secret"
 TOKEN_FILE = "control.token"
 SYSTEM_SCOPES = ["workbench:read", "workbench:write"]
@@ -107,6 +113,30 @@ def issue(subject: str, scopes: list[str], session_id: str | None = None,
 
 def service_token_path():
     return _workspace() / TOKEN_FILE
+
+
+def clean_session_id(value) -> str:
+    session_id = str(value or "").strip()
+    if not session_id:
+        raise PolicyError("session_id is required", 400)
+    if len(session_id) > MAX_SESSION_ID_LENGTH:
+        raise PolicyError(f"session_id must be at most {MAX_SESSION_ID_LENGTH} characters", 400)
+    if not all(ch.isalnum() or ch in "-_.:" for ch in session_id):
+        raise PolicyError("session_id may only contain letters, digits, '-', '_', '.' and ':'", 400)
+    return session_id
+
+
+def issue_session(session_id: str, scopes: list[str] | None = None,
+                  subject: str = SERVICE_SUBJECT,
+                  ttl_seconds: int = SESSION_TOKEN_TTL_SECONDS) -> dict:
+    """Short-lived token bound to one caller session."""
+    session_id = clean_session_id(session_id)
+    return issue(subject, scopes or SYSTEM_SCOPES, session_id=session_id, ttl_seconds=ttl_seconds)
+
+
+def is_service_token(payload: dict) -> bool:
+    """Only the long-lived service token may mint session tokens."""
+    return payload.get("sub") == SERVICE_SUBJECT and not payload.get("sid")
 
 
 def ensure_service_token() -> str:
