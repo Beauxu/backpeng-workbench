@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from control import audit, events, manifest
+from control import audit, body, events, manifest
 
 
 def _row_to_dict(row) -> dict:
@@ -79,6 +79,7 @@ def get_context(ctx, args, dry_run):
             # Cursor for get_events: pass it back as since_id to see what changed
             # after this snapshot.
             "latest_event_id": events.latest_id(conn),
+            "body_summary": body.summary(body.snapshot(conn)),
         },
         "diff": None,
         "undo": None,
@@ -96,6 +97,16 @@ def get_presence(ctx, args, dry_run):
             "ttl_seconds": presence.TTL_SECONDS,
             "idle_active_seconds": presence.IDLE_ACTIVE_SECONDS,
         },
+        "diff": None,
+        "undo": None,
+    }
+
+
+def get_body(ctx, args, dry_run):
+    """The durable shape of this workbench: what it is, not what it is doing."""
+    snapshot = body.snapshot(ctx["conn"])
+    return {
+        "result": {**snapshot, "summary": body.summary(snapshot)},
         "diff": None,
         "undo": None,
     }
@@ -347,6 +358,7 @@ HANDLERS = {
     "workbench.search_capabilities": search_capabilities,
     "workbench.get_context": get_context,
     "workbench.get_presence": get_presence,
+    "workbench.get_body": get_body,
     "workbench.get_events": get_events,
     "workbench.list_modules": list_modules,
     "workbench.list_identities": list_identities,

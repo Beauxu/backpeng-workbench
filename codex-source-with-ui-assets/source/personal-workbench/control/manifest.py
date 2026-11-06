@@ -17,7 +17,7 @@ import hashlib
 import json
 from typing import Any
 
-MANIFEST_VERSION = "1.2.0"
+MANIFEST_VERSION = "1.3.0"
 
 _TASK_ID = {"type": "integer", "minimum": 1}
 _IDENTITY_ID = {"type": "integer", "minimum": 1}
@@ -69,6 +69,16 @@ CAPABILITIES: list[dict] = [
         "when_not": "只是看任务或身份状态时用 get_context，不必单独调它。",
         "params": _schema(),
         "returns": "{present:bool,sessions:[{view,identity_id,idle_seconds,visible,age_seconds,active}]}（心跳超过 120 秒即视为不在）",
+    },
+    {
+        "name": "workbench.get_body",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "读取这副身体（工作台）的稳定画像：模块、身份、任务规模、作息、禁忌目录。",
+        "when": "新会话开局想一次记住这个工作台是什么样、或个人记忆里需要长期事实时调用；也能用 digest 判断身体是否变过。",
+        "when_not": "要的是此刻在做什么（任务列表、用户在不在）时用 get_context / get_presence。",
+        "params": _schema(),
+        "returns": "{body:{modules,identities,scale{identities,open_tasks,done_tasks,overdue_tasks}},rhythm{active_hours_local,utc_offset_hours,busiest_events,sample_events},taboos:[path],digest,summary}（整体 ≤500 token）",
     },
     {
         "name": "workbench.get_events",

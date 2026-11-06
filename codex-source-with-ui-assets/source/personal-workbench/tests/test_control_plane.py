@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import server as workbench_server  # noqa: E402
-from control import audit, events, handlers, manifest, policy, presence  # noqa: E402
+from control import audit, body, breaker, events, handlers, manifest, policy, presence  # noqa: E402
 
 
 class ManifestTests(unittest.TestCase):
@@ -235,6 +235,25 @@ class HttpTests(unittest.TestCase):
             "POST", "/api/control/undo", {"receipt": receipt}, token=self._token()
         )
         self.assertEqual(status, 409)
+
+    def test_repeated_failures_open_the_breaker(self):
+        breaker.reset()
+        self.addCleanup(breaker.reset)
+        token = self._token()
+        for _ in range(breaker.FAILURE_THRESHOLD):
+            status, _ = self._request(
+                "POST", "/api/control/invoke",
+                {"capability": "workbench.update_task", "args": {"task_id": 999999, "done": True}},
+                token=token,
+            )
+            self.assertEqual(status, 404)
+        status, data = self._request(
+            "POST", "/api/control/invoke",
+            {"capability": "workbench.list_tasks", "args": {"limit": 1}},
+            token=token,
+        )
+        self.assertEqual(status, 429, data)
+        self.assertIn("circuit open", data["error"])
 
     def test_write_scope_required(self):
         status, data = self._request(
@@ -548,6 +567,95 @@ class EventJournalTests(unittest.TestCase):
 
     def test_manifest_exposes_events_as_read_only(self):
         entry = manifest.get("workbench.get_events")
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry["tier"], "T0")
+        self.assertIn("workbench:read", entry["scopes"])
+
+
+class BreakerTests(unittest.TestCase):
+    def setUp(self):
+        breaker.reset()
+        self.addCleanup(breaker.reset)
+
+    def test_opens_after_threshold_and_blocks(self):
+        key = breaker.key_for("agent:test", "s1")
+        for _ in range(breaker.FAILURE_THRESHOLD - 1):
+            breaker.record_failure(key, now=0)
+        breaker.check(key, now=0)  # still closed
+
+        breaker.record_failure(key, now=0)
+        with self.assertRaises(policy.PolicyError) as caught:
+            breaker.check(key, now=1)
+        self.assertEqual(caught.exception.status, 429)
+
+    def test_success_resets_the_streak(self):
+        key = breaker.key_for("agent:test", "s1")
+        for _ in range(breaker.FAILURE_THRESHOLD - 1):
+            breaker.record_failure(key)
+        breaker.record_success(key)
+        for _ in range(breaker.FAILURE_THRESHOLD - 1):
+            breaker.record_failure(key, now=0)
+        breaker.check(key, now=0)  # counter restarted, still closed
+
+    def test_cools_down_then_lets_one_call_through(self):
+        key = breaker.key_for("agent:test", "s1")
+        for _ in range(breaker.FAILURE_THRESHOLD):
+            breaker.record_failure(key, now=0)
+        with self.assertRaises(policy.PolicyError):
+            breaker.check(key, now=breaker.COOLDOWN_SECONDS - 1)
+        breaker.check(key, now=breaker.COOLDOWN_SECONDS + 1)  # half-open
+        self.assertNotIn(key, breaker.state())
+        breaker.check(key, now=breaker.COOLDOWN_SECONDS + 2)  # stays closed
+
+    def test_actors_are_isolated(self):
+        bad = breaker.key_for("agent:bad", "s1")
+        good = breaker.key_for("agent:good", "s2")
+        for _ in range(breaker.FAILURE_THRESHOLD):
+            breaker.record_failure(bad, now=0)
+        breaker.check(good, now=1)
+
+
+class BodyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.patch = patch.object(workbench_server, "DATA_DIR", Path(self.tmp.name))
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        workbench_server.initialize_db()
+        self.conn = workbench_server.db_connect()
+        self.addCleanup(self.conn.close)
+        self.ctx = {"conn": self.conn, "actor": "agent:test", "session_id": "s1"}
+
+    def test_snapshot_has_shape_and_digest_is_stable(self):
+        first = body.snapshot(self.conn)
+        for field in ("body", "rhythm", "taboos", "digest"):
+            self.assertIn(field, first)
+        self.assertIn("modules", first["body"])
+        self.assertIn("identities", first["body"])
+        self.assertIn("scale", first["body"])
+        self.assertEqual(len(first["digest"]), 16)
+        self.assertEqual(body.snapshot(self.conn)["digest"], first["digest"])
+
+    def test_digest_moves_when_the_body_changes(self):
+        before = body.snapshot(self.conn)["digest"]
+        handlers.create_task(self.ctx, {"title": "让身体变一下"}, False)
+        self.conn.commit()
+        self.assertNotEqual(body.snapshot(self.conn)["digest"], before)
+
+    def test_summary_stays_one_line(self):
+        text = body.summary(body.snapshot(self.conn))
+        self.assertNotIn("\n", text)
+        self.assertLessEqual(len(text), 200)
+
+    def test_capability_and_context_agree(self):
+        direct = handlers.get_body(self.ctx, {}, False)["result"]
+        context = handlers.get_context(self.ctx, {}, False)["result"]
+        self.assertEqual(context["body_summary"], direct["summary"])
+        self.assertEqual(direct["body"]["scale"]["identities"], len(direct["body"]["identities"]))
+
+    def test_manifest_exposes_body_as_read_only(self):
+        entry = manifest.get("workbench.get_body")
         self.assertIsNotNone(entry)
         self.assertEqual(entry["tier"], "T0")
         self.assertIn("workbench:read", entry["scopes"])

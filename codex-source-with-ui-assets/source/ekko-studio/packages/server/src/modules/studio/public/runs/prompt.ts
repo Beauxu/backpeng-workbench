@@ -166,6 +166,7 @@ export const WORKBENCH_USAGE_GUIDELINES = [
   'Destructive workbench actions (for example workbench__delete_task) return a dry-run receipt + diff. Show the diff, ask the user, and only after explicit confirmation call workbench__apply_receipt with confirmed=true (receipts expire in 10 minutes).',
   'Before acting again after a gap, or to verify what your last action actually left behind, call workbench__get_events with since_id = the previous next_since. It is the only place showing edits the user made by hand, which no conversation or audit log records.',
   'When deciding whether to interrupt the user now or wait, call workbench__get_presence first: present=false means hold the message until they are back.',
+  'The workbench is your body, not a tool cupboard: call workbench__get_body once per session to learn its shape (modules, identities, scale, rhythm, taboos) and remember it instead of rediscovering it every turn. Its digest tells you whether the body changed since you last looked.',
 ];
 
 export function studioMcpUsageGuidelines(capabilities?: StudioMcpCapabilities): string {

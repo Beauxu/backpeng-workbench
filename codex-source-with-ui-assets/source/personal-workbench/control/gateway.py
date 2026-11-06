@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import urllib.parse
 
-from control import audit, handlers, manifest, policy
+from control import audit, breaker, handlers, manifest, policy
 
 
 # --------------------------------------------------------------------- helpers
@@ -219,9 +219,11 @@ def _invoke(handler) -> None:
     else:
         dry_run = bool(body.get("dry_run", False))
 
+    breaker_key = breaker.key_for(principal.get("actor"), principal.get("session_id"))
     try:
         policy.require_scope(principal, spec["scopes"][0])
         policy.check_rate_limit(principal)
+        breaker.check(breaker_key)
         args = policy.validate_args(spec["params"], body.get("args") or {})
     except policy.PolicyError as exc:
         handler.send_error_json(exc.status, str(exc))
@@ -285,16 +287,21 @@ def _invoke(handler) -> None:
                      "diff": outcome.get("diff")},
                 )
             conn.commit()
+        breaker.record_success(breaker_key)
     except policy.PolicyError as exc:
+        breaker.record_failure(breaker_key)
         handler.send_error_json(exc.status, str(exc))
         return
     except LookupError as exc:
+        breaker.record_failure(breaker_key)
         handler.send_error_json(404, str(exc))
         return
     except (ValueError, TypeError) as exc:
+        breaker.record_failure(breaker_key)
         handler.send_error_json(400, str(exc))
         return
     except Exception as exc:  # pragma: no cover - last resort
+        breaker.record_failure(breaker_key)
         handler.send_error_json(500, f"capability failed: {exc}")
         return
 
