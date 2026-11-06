@@ -1,0 +1,70 @@
+#!/bin/sh
+# 预览环境一键拉起（幂等）：Ekko 18782 + 工作台 8090 + cloudflare 隧道。
+# 所有数据都落在 <项目>/.preview/ 下（NAS 持久化），不再用 /tmp：
+# 宿主/沙箱重启后账号、设备信任、Ekko 会话都还在，不用重新创建账号。
+set -u
+
+ROOT=$(cd "$(dirname "$0")" && pwd)
+PREVIEW="$ROOT/.preview"
+EKKO_SRC="$ROOT/codex-source-with-ui-assets/source/ekko-studio"
+WB_SRC="$ROOT/codex-source-with-ui-assets/source/personal-workbench"
+VENV="$PREVIEW/venv"
+CF="$PREVIEW/bin/cloudflared"
+
+# Ekko 的 app home 必须是 <PREVIEW>/studio：工作台里的 ekko_sso._app_home() = $WORKBENCH_EKKO_DATA_DIR/studio，
+# 两边不是同一个目录就拿不到同一个 .token，SSO 换票会 400 "Invalid request"。
+EKKO_HOME="$PREVIEW/studio"
+mkdir -p "$PREVIEW/logs" "$PREVIEW/wb-data" "$EKKO_HOME" "$PREVIEW/bin"
+
+# 共享签名密钥：Ekko 与工作台都读这个文件，缺失时工作台直接 400。
+if [ ! -s "$EKKO_HOME/.token" ]; then
+  /usr/bin/python3 - "$EKKO_HOME/.token" <<'PY'
+import os, secrets, sys
+p = sys.argv[1]
+with open(p, 'w', encoding='utf-8') as fh:
+    fh.write(secrets.token_hex(32))
+os.chmod(p, 0o600)
+PY
+fi
+
+port_up() {
+  curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1/" && return 0
+  return 1
+}
+
+# 1) Ekko（预览实例，数据目录 = .preview/ekko-home）
+if ! port_up 18782; then
+  echo "[preview] 启动 Ekko :18782"
+  ( cd "$EKKO_SRC" && setsid env PORT=18782 HERMES_WEB_UI_HOME="$EKKO_HOME" \
+      node dist/server/index.js >> "$PREVIEW/logs/ekko-18782.log" 2>&1 & )
+fi
+
+# 2) 工作台（数据目录 = .preview/wb-data）
+if [ ! -x "$VENV/bin/python" ]; then
+  echo "[preview] 创建 venv 并安装依赖"
+  /usr/bin/python3 -m venv "$VENV" || exit 1
+  "$VENV/bin/pip" install -q --disable-pip-version-check -r "$WB_SRC/requirements.txt" || exit 1
+fi
+if ! port_up 8090; then
+  echo "[preview] 启动工作台 :8090"
+  ( cd "$WB_SRC" && setsid env PORT=8090 WORKBENCH_DEV_RELOAD=1 \
+      WORKBENCH_DATA_DIR="$PREVIEW/wb-data" \
+      WORKBENCH_TRUSTED_PROXIES=127.0.0.1 \
+      WORKBENCH_EKKO_DATA_DIR="$PREVIEW" \
+      WORKBENCH_EKKO_DIR="$EKKO_SRC" \
+      "$VENV/bin/python" server.py >> "$PREVIEW/logs/wb-8090.log" 2>&1 & )
+fi
+
+# 3) cloudflared 快速隧道（指向工作台；/ekko/ 由工作台反代到 18782）
+if ! ps -eo args 2>/dev/null | grep -q "[c]loudflared tunnel --url http://127.0.0.1:8090"; then
+  echo "[preview] 启动 cloudflared 隧道"
+  setsid "$CF" tunnel --url http://127.0.0.1:8090 --no-autoupdate \
+    >> "$PREVIEW/logs/tunnel.log" 2>&1 &
+  sleep 10
+fi
+
+sleep 2
+URL=$(grep -o "https://[a-z0-9-]*\.trycloudflare\.com" "$PREVIEW/logs/tunnel.log" 2>/dev/null | tail -1)
+echo "Ekko      : http://127.0.0.1:18782 ($(port_up 18782 && echo up || echo DOWN))"
+echo "工作台    : http://127.0.0.1:8090 ($(port_up 8090 && echo up || echo DOWN))"
+echo "公网入口  : ${URL:-隧道未就绪，看 $PREVIEW/logs/tunnel.log}"
