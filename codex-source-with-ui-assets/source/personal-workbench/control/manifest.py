@@ -1,0 +1,219 @@
+"""Capability manifest: the single source of truth for what the AI may do here.
+
+Every entry is intent-shaped (what the user wants), not transport-shaped (a raw
+endpoint). The manifest drives tool exposure, argument validation, audit fields
+and the human-facing docs, so adding a feature means adding one entry here plus
+one handler in ``control/handlers.py``.
+
+Tiers
+-----
+T0  read only, no approval
+T1  reversible write, approval inheritable from the session switch
+T2  destructive / irreversible, always dry-run then commit (never auto-approved)
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+MANIFEST_VERSION = "1.0.0"
+
+_TASK_ID = {"type": "integer", "minimum": 1}
+_IDENTITY_ID = {"type": "integer", "minimum": 1}
+_TEXT_120 = {"type": "string", "minLength": 1, "maxLength": 120}
+
+
+def _schema(**properties: Any) -> dict:
+    required = sorted(key for key, value in properties.items() if not value.get("optional"))
+    cleaned = {
+        key: {k: v for k, v in value.items() if k != "optional"}
+        for key, value in properties.items()
+    }
+    return {
+        "type": "object",
+        "properties": cleaned,
+        "required": required,
+        "additionalProperties": False,
+    }
+
+
+CAPABILITIES: list[dict] = [
+    # ---------------------------------------------------------------- discovery
+    {
+        "name": "workbench.search_capabilities",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "按关键词查找工作台能力（动作）。",
+        "when": "不确定是否有某个动作、或用户要求去做的事不在当前工具列表里时先查一次。",
+        "when_not": "已经知道要调用哪个能力时不要空查。",
+        "params": _schema(query={"type": "string", "maxLength": 60, "optional": True}),
+        "returns": "{capabilities:[{name,tier,summary,params}]}（不传 query 返回全部能力清单）",
+    },
+    {
+        "name": "workbench.get_context",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "读取工作台当前状态：用户、身份、任务概览、模块、设置。",
+        "when": "每一轮开始需要知道‘身体’现在什么状态时调用一次即可。",
+        "when_not": "同一轮内不要重复调用，它反映的是快照。",
+        "params": _schema(task_limit={"type": "integer", "minimum": 1, "maximum": 50, "optional": True}),
+        "returns": "{user,identities,tasks,modules,settings}",
+    },
+    {
+        "name": "workbench.list_modules",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "列出已安装的模块（身份/学习者/工作者等）。",
+        "when": "需要知道有哪些模块可用、或要按模块分组时。",
+        "when_not": "已经拿到 get_context 结果时不必单独调用。",
+        "params": _schema(),
+        "returns": "{modules:[{id,name,kind,description}]}",
+    },
+    {
+        "name": "workbench.list_identities",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "列出身份（每个身份有自己的目标与任务）。",
+        "when": "创建任务前需要确定 identity_id 时。",
+        "when_not": "用户没有指定身份且只有一个身份时可省。",
+        "params": _schema(),
+        "returns": "{identities:[{id,name,weekly_goal,module_id}]}",
+    },
+    {
+        "name": "workbench.list_tasks",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "列出任务，可按身份、完成状态过滤。",
+        "when": "用户询问待办、进度、今天要做什么时。",
+        "when_not": "用户要求‘直接建好’时先建再报，不要先列。",
+        "params": _schema(
+            identity_id={**_IDENTITY_ID, "optional": True},
+            done={"type": "boolean", "optional": True},
+            limit={"type": "integer", "minimum": 1, "maximum": 100, "optional": True},
+        ),
+        "returns": "{tasks:[{id,identity_id,title,due_at,done}],total}",
+    },
+    # ------------------------------------------------------------------- writes
+    {
+        "name": "workbench.create_task",
+        "tier": "T1",
+        "scopes": ["workbench:write"],
+        "summary": "在用户的工作台待办清单里新建一条任务（用户在「工作台」界面能看到的就是这张表）。",
+        "when": "用户说记到待办、加到待办、提醒我、帮我建个任务、别忘了我明天要… 等任何要长期记住的待办事项时，直接调用本工具。逾期时间用 due_at（ISO 8601，例如 2026-11-07T09:00:00+08:00）。",
+        "when_not": "不要用 update_session_tasks / 会话任务账本代替本工具——那只是本次对话的执行目标，不会出现在用户的工作台待办里。用户只是讨论或询问时也不要建。",
+        "params": _schema(
+            title=_TEXT_120,
+            identity_id={**_IDENTITY_ID, "optional": True},
+            due_at={"type": "string", "maxLength": 40, "optional": True},
+        ),
+        "returns": "{task:{id,identity_id,title,due_at,done}}",
+        "undoable": True,
+    },
+    {
+        "name": "workbench.update_task",
+        "tier": "T1",
+        "scopes": ["workbench:write"],
+        "summary": "修改任务标题、截止时间或完成状态。",
+        "when": "用户要求改期、改名、标记完成/未完成时。",
+        "when_not": "只想看任务清单时不要调用。",
+        "params": _schema(
+            task_id=_TASK_ID,
+            title={**_TEXT_120, "optional": True},
+            due_at={"type": "string", "maxLength": 40, "optional": True},
+            done={"type": "boolean", "optional": True},
+        ),
+        "returns": "{task:{...},changed:[fields]}",
+        "undoable": True,
+    },
+    {
+        "name": "workbench.notify_user",
+        "tier": "T1",
+        "scopes": ["workbench:write"],
+        "summary": "在工作台发一条站内通知（会推送到已订阅设备）。",
+        "when": "用户要求提醒、或长任务完成后需要主动告知时。",
+        "when_not": "聊天里能直接说的话不要改成通知；同一件事不要重复发。",
+        "params": _schema(
+            title={"type": "string", "minLength": 1, "maxLength": 80},
+            body={"type": "string", "maxLength": 300, "optional": True},
+            url={"type": "string", "maxLength": 200, "optional": True},
+        ),
+        "returns": "{notification:{id,title,created_at}}",
+        "undoable": True,
+    },
+    # -------------------------------------------------------------- destructive
+    {
+        "name": "workbench.delete_task",
+        "tier": "T2",
+        "scopes": ["workbench:write"],
+        "summary": "删除一条任务（不可从界面恢复，只能靠回执撤销）。",
+        "when": "用户明确要求删除某条任务时。",
+        "when_not": "用户说‘不做了’通常应先问是标记完成还是删除。",
+        "params": _schema(task_id=_TASK_ID),
+        "returns": "{deleted:{...}}",
+        "undoable": True,
+    },
+]
+
+_BY_NAME = {item["name"]: item for item in CAPABILITIES}
+
+
+def manifest_payload() -> dict:
+    digest = hashlib.sha256(
+        json.dumps(CAPABILITIES, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()[:16]
+    return {
+        "version": MANIFEST_VERSION,
+        "hash": digest,
+        "tiers": {
+            "T0": "read-only",
+            "T1": "reversible write (undo recorded)",
+            "T2": "destructive, requires dry_run receipt",
+        },
+        "capabilities": [
+            {
+                "name": item["name"],
+                "tier": item["tier"],
+                "summary": item["summary"],
+                "when": item["when"],
+                "when_not": item["when_not"],
+                "params": item["params"],
+                "undoable": bool(item.get("undoable")),
+            }
+            for item in CAPABILITIES
+        ],
+    }
+
+
+def get(name: str) -> dict | None:
+    return _BY_NAME.get(name)
+
+
+def search(query: str) -> list[dict]:
+    needle = query.strip().lower()
+    if not needle:
+        # No filter means "show me the outline": agents call this first to see
+        # what exists. Returning nothing here only taught them to give up.
+        return [
+            {"name": item["name"], "tier": item["tier"], "summary": item["summary"], "params": item["params"]}
+            for item in CAPABILITIES
+        ]
+    scored: list[tuple[int, dict]] = []
+    for item in CAPABILITIES:
+        haystack = " ".join(
+            [item["name"], item["summary"], item.get("when", ""), item.get("when_not", "")]
+        ).lower()
+        score = 0
+        if needle in item["name"].lower():
+            score += 5
+        if needle in item["summary"].lower():
+            score += 3
+        if needle in haystack:
+            score += 1
+        if score:
+            scored.append((score, item))
+    scored.sort(key=lambda pair: -pair[0])
+    return [
+        {"name": item["name"], "tier": item["tier"], "summary": item["summary"], "params": item["params"]}
+        for _, item in scored[:8]
+    ]

@@ -372,6 +372,7 @@
     const el = document.createElement('div'); el.className = `toast ${kind}`; el.textContent = message;
     $('#toastRoot').appendChild(el); setTimeout(() => el.remove(), 3200);
   };
+  state.control={entries:[],pending:[],loading:false,error:'',timer:null};
   async function api(url, method='GET', body, options={}) {
     const opts = {method, credentials:'same-origin', headers:{'Accept':'application/json'}};
     if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
@@ -592,6 +593,7 @@
     const overview=$('#overviewNav'); overview.classList.toggle('active',state.route.kind==='overview');
     $('#hermesNav').classList.toggle('active',state.route.kind==='hermes');
     $('#openlistNav').classList.toggle('active',state.route.kind==='openlist');
+    $('#controlNav').classList.toggle('active',state.route.kind==='control');
     const toolsActive=state.route.kind==='toolbox'; $('#toolboxNav').classList.toggle('active',toolsActive); $('#topToolbox').classList.toggle('active',toolsActive);
     $$('.mobile-nav-item').forEach(x=>x.classList.remove('active'));
     const mobileRoute=state.route.kind==='overview'?'[data-mobile-route="overview"]':state.route.kind==='search'?'#mobileSearch':state.route.kind==='identity'?'#mobileIdentityNav':state.route.kind==='hermes'?'#mobileAiNav':null;
@@ -655,6 +657,7 @@
   }
   function render() {
     if (!state.data) return;
+    if(state.control.timer){clearInterval(state.control.timer);state.control.timer=null;}
     overviewLayoutCleanup?.();
     overviewLayoutCleanup=null;
     state.toolboxCleanup?.(); state.toolboxCleanup=null;
@@ -703,6 +706,9 @@
         if(generation!==toolboxGeneration||state.route.kind!=='toolbox')return;
         state.toolboxCleanup=mountToolbox($('#toolboxMount'),{api,language:state.data.language||'zh-CN',deviceId:state.toolboxDeviceId,category,notify:toast,navigate:nextCategory=>{state.route={kind:'toolbox',category:nextCategory||''};render();}});
       }).catch(error=>{console.error('Toolbox load failed:',error);main.innerHTML='<div class="toolbox-loading">Toolbox could not be loaded.</div>';});
+    } else if (state.route.kind==='control') {
+      main.innerHTML=renderControl();
+      mountControl(main);
     } else if (state.route.kind==='search') main.innerHTML=renderSearch();
     else main.innerHTML=renderOverview();
     $('#globalSearchInput').value=state.query;
@@ -852,6 +858,102 @@
     const results=[...tasks.map(x=>({kind:'task',item:x})),...identities.map(x=>({kind:'identity',item:x}))];
     return `<div class="search-view-head"><h1>${esc(t('searchTitle'))}</h1><span class="search-query">“${esc(state.query)}”</span></div>${results.length?`<div class="search-results">${results.map(r=>r.kind==='task'?`<div class="search-result" data-open-identity="${r.item.identity_id}"><span class="section-heading-icon">${icon('doc')}</span><div class="search-result-main"><div class="search-result-title">${esc(r.item.title)}</div><div class="search-result-meta">${esc(dueLabel(r.item.due_at)||t('allTasks'))} · ${esc(identity(r.item.identity_id)?.name||'')}</div></div>${identityTag(r.item.identity_id)}${icon('chevron')}</div>`:`<div class="search-result" data-open-identity="${r.item.id}"><span class="plan-icon ${colorOf(r.item)}">${icon(iconName(r.item))}</span><div class="search-result-main"><div class="search-result-title">${esc(r.item.name)}</div><div class="search-result-meta">${esc(r.item.description||'')}</div></div>${icon('chevron')}</div>`).join('')}</div>`:`<div class="card search-empty">${esc(t('noResults'))} ${esc(t('searchEmpty'))}</div>`}`;
   }
+  // --------------------------------------------------------------- AI 动作
+  const CONTROL_LABELS={'workbench.search_capabilities':'发现能力','workbench.get_context':'读取上下文','workbench.get_module':'读取模块','workbench.get_identity':'读取身份','workbench.list_tasks':'读待办','workbench.create_task':'新建任务','workbench.update_task':'修改任务','workbench.notify':'发通知','workbench.delete_task':'删除任务','workbench.undo':'撤销','workbench.apply_receipt':'确认执行'};
+  function controlLabel(name){return CONTROL_LABELS[name]||String(name||'').replace('workbench.','');}
+  function controlClock(ts){const d=new Date(ts);if(Number.isNaN(d.getTime()))return String(ts||'');const pad=n=>String(n).padStart(2,'0');const today=new Date();const sameDay=d.toDateString()===today.toDateString();return (sameDay?'':`${d.getMonth()+1}/${d.getDate()} `)+`${pad(d.getHours())}:${pad(d.getMinutes())}`;}
+  function controlArgsText(args){if(!args)return '（无参数）';const keys=Object.keys(args);if(!keys.length)return '（无参数）';return keys.map(k=>`${k}=${typeof args[k]==='object'?JSON.stringify(args[k]):String(args[k])}`).join(' · ');}
+  function controlDiffText(diff){if(!diff)return '';try{return JSON.stringify(diff,null,1);}catch(_){return String(diff);}}
+  function controlMmss(seconds){const s=Math.max(0,Math.floor(seconds));return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;}
+  function renderControl(){
+    return `<section class="control-view">
+      <div class="control-head"><div><h1>AI 动作</h1><p class="control-sub">Ekko 在工作台里做的每一步都记在这里：先看得到，再决定要不要。破坏性操作会等你点确认才真的执行。</p></div><button class="button small" id="controlRefresh">${icon('refresh')}<span>刷新</span></button></div>
+      <div class="control-block" id="controlPendingBlock"></div>
+      <div class="control-block" id="controlTimelineBlock"></div>
+    </section>`;
+  }
+  function renderControlPending(){
+    const items=state.control.pending||[];
+    const head=`<h2 class="control-block-title">${icon('clock')}<span>等你确认</span><span class="control-count">${items.length}</span></h2>`;
+    if(!items.length)return `${head}<p class="control-empty">没有待确认的动作。AI 要删除或改动数据时，会先来这里等你点头。</p>`;
+    return head+`<div class="control-stack">`+items.map(item=>`<article class="control-card">
+      <div class="control-card-top"><strong>${esc(controlLabel(item.capability))}</strong><span class="control-tier ${esc(item.tier||'T2')}">${esc(item.tier||'T2')}</span><span class="control-countdown" data-control-expire="${Number(item.expires_at)||0}">${controlMmss(Number(item.expires_in)||0)}</span></div>
+      <p class="control-args">${esc(item.summary||'')}${item.summary?'<br>':''}参数：${esc(controlArgsText(item.args))}</p>
+      ${item.diff?`<pre class="control-diff">${esc(controlDiffText(item.diff))}</pre>`:''}
+      <div class="control-actions"><button class="button primary small" data-control-confirm="${esc(item.receipt)}">确认执行</button><button class="button small" data-control-reject="${esc(item.receipt)}">丢弃</button></div>
+    </article>`).join('')+`</div>`;
+  }
+  function renderControlTimeline(){
+    const entries=state.control.entries||[];
+    const head=`<h2 class="control-block-title">${icon('chart')}<span>动作时间线</span></h2>`;
+    if(state.control.error)return head+`<p class="control-error">${esc(state.control.error)}</p>`;
+    if(!entries.length)return head+`<p class="control-empty">还没有记录。让 Ekko 建一条待办试试。</p>`;
+    return head+entries.map(entry=>{
+      const rejected=entry.result&&entry.result.rejected;
+      let status;
+      if(rejected)status=`<span class="control-chip rejected">已丢弃</span>`;
+      else if(!entry.ok)status=`<span class="control-chip fail">失败</span>`;
+      else if(entry.undone_at)status=`<span class="control-chip undone">已撤销</span>`;
+      else if(entry.result&&Object.keys(entry.result).some(key=>key.startsWith('would_')))status=`<span class="control-chip">仅预览</span>`;
+      else status=`<span class="control-chip ok">已执行</span>`;
+      const undone='';
+      const undo=entry.undoable&&!entry.undone_at&&!rejected?`<button class="control-link" data-control-undo="${esc(entry.receipt)}">撤销</button>`:'';
+      const diff=entry.diff?`<pre class="control-diff" hidden data-control-diff="${esc(entry.receipt)}">${esc(controlDiffText(entry.diff))}</pre>`:'';
+      const detail=entry.diff?`<button class="control-link" data-control-detail="${esc(entry.receipt)}" title="查看这一步具体改动了哪些字段">看改动</button>`:'';
+      return `<article class="control-row ${entry.ok?'':'fail'}${entry.undone_at?' undone':''}"><div class="control-row-main"><span class="control-tier ${esc(entry.tier||'')}">${esc(entry.tier||'')}</span><strong>${esc(controlLabel(entry.capability))}</strong>${status}${undone}<span class="control-actor">${esc(String(entry.actor||'').replace(/^(agent|user):/,''))}</span><time>${esc(controlClock(entry.ts))}</time></div><p class="control-args">${esc(controlArgsText(entry.args))}</p>${diff}<div class="control-row-foot">${undo}${detail}</div></article>`;
+    }).join('');
+  }
+  function paintControl(){
+    if(state.route.kind!=='control')return;
+    const pending=$('#controlPendingBlock'), timeline=$('#controlTimelineBlock');
+    if(!pending||!timeline)return;
+    pending.innerHTML=renderControlPending();
+    timeline.innerHTML=renderControlTimeline();
+  }
+  async function loadControl(){
+    if(state.route.kind==='control'&&!state.control.entries.length){const p=$('#controlPendingBlock');if(p)p.innerHTML='<p class="control-empty">正在读取…</p>';}
+    try{
+      const [audit,pending]=await Promise.all([api('/api/control/audit?limit=40'),api('/api/control/pending')]);
+      state.control.entries=audit.entries||[];
+      state.control.pending=pending.pending||[];
+      state.control.error='';
+    }catch(err){state.control.error=err.message||'读取失败';}
+    paintControl();
+    setControlDot((state.control.pending||[]).length);
+  }
+  function setControlDot(count){const dot=$('#controlDot');if(dot)dot.hidden=!count;const nav=$('#controlNav');if(nav)nav.title=count?`AI 有 ${count} 个动作等你确认`:'AI 动作';}
+  async function refreshControlBadge(){try{const data=await api('/api/control/pending');state.control.pending=data.pending||[];setControlDot(state.control.pending.length);}catch(_){setControlDot(0);}}
+  function mountControl(root){
+    if(state.control.timer)clearInterval(state.control.timer);
+    state.control.timer=setInterval(()=>{
+      const nodes=$$('[data-control-expire]',root);
+      if(!nodes.length)return;
+      const now=Date.now()/1000;
+      let expired=false;
+      nodes.forEach(node=>{const left=Number(node.dataset.controlExpire)-now;node.textContent=controlMmss(left);if(left<=0)expired=true;});
+      if(expired&&!state.control.loading){state.control.loading=true;loadControl().finally(()=>{state.control.loading=false;});}
+    },1000);
+    loadControl();
+  }
+  function openControlConfirmModal(receipt){
+    const item=(state.control.pending||[]).find(row=>row.receipt===receipt);
+    if(!item)return;
+    openModal(`<div class="modal-header"><div><h2>确认让 AI 执行？</h2><p>${esc(controlLabel(item.capability))} · 这一步会真的改动工作台数据</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><p class="control-args">参数：${esc(controlArgsText(item.args))}</p>${item.diff?`<pre class="control-diff">${esc(controlDiffText(item.diff))}</pre>`:''}<div class="modal-footer"><button class="button" data-modal-close>再想想</button><button class="button primary" id="controlConfirmGo">确认执行</button></div>`);
+    $('#controlConfirmGo').addEventListener('click',async()=>{
+      try{const result=await api('/api/control/confirm','POST',{receipt});closeModal();toast(`已执行：${controlLabel(result.capability)}`,'success');}
+      catch(error){closeModal();toast(error.message||'执行失败','error');}
+      await loadControl();
+    });
+  }
+  async function controlReject(receipt){
+    try{await api('/api/control/reject','POST',{receipt});toast('已丢弃，什么都没改');}catch(error){toast(error.message||'丢弃失败','error');}
+    await loadControl();
+  }
+  async function controlUndo(receipt){
+    try{await api('/api/control/undo','POST',{receipt});toast('已撤销','success');}catch(error){toast(error.message||'撤销失败','error');}
+    await loadControl();
+  }
+
   function renderLanguageOptions() {
     return LOCALES.map(item=>`<button class="language-option ${state.data.language===item.id?'selected':''}" data-language="${item.id}">${esc(item.label)}${state.data.language===item.id?`<span class="language-check">✓</span>`:''}</button>`).join('');
   }
@@ -1393,10 +1495,12 @@
   $('[data-mobile-route="overview"]').addEventListener('click',goHome);
   const goToolbox=()=>{state.route={kind:'toolbox',category:''};state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;render();};
   $('#toolboxNav').addEventListener('click',goToolbox); $('#topToolbox').addEventListener('click',goToolbox);
+  const goControl=()=>{state.route={kind:'control'};state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;render();};
   $('#addIdentityBtn').addEventListener('click',()=>openIdentityModal());
   $('#quickAddBtn').addEventListener('click',()=>openTaskModal());
   $('#mobileAddBtn').addEventListener('click',()=>openTaskModal());
   $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>applyWorkbenchTheme(document.documentElement.dataset.wbTheme==='night'?'light':(document.documentElement.dataset.wbThemePreference==='light'?'night':'auto')));
+  $('#controlNav').addEventListener('click',goControl);
   $('#notificationsNav').addEventListener('click',openNotifications); $('#topNotifications').addEventListener('click',openNotifications);
   $('#searchNav').addEventListener('click',showSearch); $('#mobileSearch').addEventListener('click',showSearch);
   $('#mobileIdentityNav').addEventListener('click',openMobileIdentityPicker);
@@ -1407,6 +1511,11 @@
     const openIdentity=e.target.closest('[data-open-identity]');if(openIdentity&&!e.target.closest('[data-task-toggle],[data-task-delete]')){state.route={kind:'identity',id:Number(openIdentity.dataset.openIdentity)};state.query='';$('#globalSearchInput').value='';closeModal();render();return;}
     const toggle=e.target.closest('[data-task-toggle]');if(toggle){e.stopPropagation();await toggleTask(Number(toggle.dataset.taskToggle));return;}
     const del=e.target.closest('[data-task-delete]');if(del){e.stopPropagation();await deleteTask(Number(del.dataset.taskDelete));return;}
+    const controlConfirm=e.target.closest('[data-control-confirm]');if(controlConfirm){openControlConfirmModal(controlConfirm.dataset.controlConfirm);return;}
+    const controlRejectBtn=e.target.closest('[data-control-reject]');if(controlRejectBtn){await controlReject(controlRejectBtn.dataset.controlReject);return;}
+    const controlUndoBtn=e.target.closest('[data-control-undo]');if(controlUndoBtn){await controlUndo(controlUndoBtn.dataset.controlUndo);return;}
+    if(e.target.closest('#controlRefresh')){await loadControl();return;}
+    const controlDetail=e.target.closest('[data-control-detail]');if(controlDetail){const box=$(`[data-control-diff="${controlDetail.dataset.controlDetail}"]`);if(box){box.hidden=!box.hidden;controlDetail.textContent=box.hidden?'看改动':'收起';}return;}
     const markRead=e.target.closest('[data-notification-read]');if(markRead){try{await api(`/api/notifications/${Number(markRead.dataset.notificationRead)}`,'PUT',{read:true});await refreshNotifications();}catch(err){toast(err.message,'error');}return;}
     if(e.target.closest('#markAllNotificationsRead')){try{await api('/api/notifications/read-all','PUT',{});await refreshNotifications();}catch(err){toast(err.message,'error');}return;}
     if(e.target.closest('#notificationPushButton')){await togglePushSubscription();return;}
@@ -1431,4 +1540,6 @@
   document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showSearch();}});
   $('#searchWrap').classList.add('search-collapsed');
   boot();
+  refreshControlBadge();
+  setInterval(refreshControlBadge,60000);
 })();

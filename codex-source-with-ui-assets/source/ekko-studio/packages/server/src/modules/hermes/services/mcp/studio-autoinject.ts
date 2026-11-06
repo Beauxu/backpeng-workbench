@@ -17,15 +17,33 @@ const MANAGED_SERVERS: ReadonlyArray<{ name: string; toolset: string }> = [
 const MANAGED_SERVER_NAMES: Set<string> = new Set(MANAGED_SERVERS.map(server => server.name))
 
 /**
+ * The workbench capability gateway is not bundled with Studio: it is a Python
+ * stdio server that talks to a locally running workbench. It is injected only
+ * when WORKBENCH_CONTROL_SRC points at that workbench's source directory (the
+ * directory containing the `control` package), so other deployments are
+ * unaffected.
+ */
+const WORKBENCH_CONTROL_SERVER = 'workbench-control'
+const WORKBENCH_CONTROL_TOOLSET = 'workbench'
+
+function workbenchControlSrc(): string | null {
+  const src = String(process.env.WORKBENCH_CONTROL_SRC || '').trim()
+  return src || null
+}
+
+/**
  * Optional allowlist so constrained deployments can inject only the toolsets
  * they can afford to run (for example `api` on a 1 GB host). Accepts toolset
  * names (`api`, `browser`, `use`, `plan`) or full server names. Unset means all.
  */
 function managedServersToInject(): ReadonlyArray<{ name: string; toolset: string }> {
+  const all = workbenchControlSrc()
+    ? [...MANAGED_SERVERS, { name: WORKBENCH_CONTROL_SERVER, toolset: WORKBENCH_CONTROL_TOOLSET }]
+    : MANAGED_SERVERS
   const raw = String(process.env.HERMES_WEB_UI_MCP_TOOLSETS || '').trim()
-  if (!raw) return MANAGED_SERVERS
+  if (!raw) return all
   const wanted = new Set(raw.split(',').map(value => value.trim().toLowerCase()).filter(Boolean))
-  const selected = MANAGED_SERVERS.filter(server => wanted.has(server.toolset) || wanted.has(server.name))
+  const selected = all.filter(server => wanted.has(server.toolset) || wanted.has(server.name))
   if (selected.length === 0) {
     logger.warn({ requested: raw }, '[mcp-autoinject] HERMES_WEB_UI_MCP_TOOLSETS matched no managed server')
   }
@@ -192,6 +210,26 @@ function managedConfig(
   toolset: string,
   bundledScript: string | null,
 ): Record<string, unknown> {
+  if (serverName === WORKBENCH_CONTROL_SERVER) {
+    const src = workbenchControlSrc()
+    return {
+      command: String(process.env.WORKBENCH_CONTROL_PYTHON || 'python3').trim(),
+      args: ['-m', 'control.mcp_server'],
+      env: {
+        // PYTHONPATH (not a cwd change) so the stdio child resolves the
+        // `control` package without depending on where Studio was started.
+        PYTHONPATH: src || '',
+        WORKBENCH_CONTROL_URL: String(
+          process.env.WORKBENCH_CONTROL_URL || `http://127.0.0.1:${config.port}`,
+        ).trim(),
+        WORKBENCH_CONTROL_TOKEN_FILE: String(process.env.WORKBENCH_CONTROL_TOKEN_FILE || '').trim(),
+        HERMES_WEB_UI_PROFILE: profile,
+        [MANAGED_ENV_KEY]: '1',
+      },
+      enabled: true,
+    }
+  }
+
   const env: Record<string, string> = {
     // process.execPath can be Electron. Persist Node mode for external MCP
     // clients (such as Gateway) that do not inherit the desktop server's env.

@@ -154,6 +154,18 @@ export const HERMES_MCP_USAGE_GUIDELINES = [
   'Ekko Studio session lookup: when the user provides a session id (for example a value like "muy...") or asks to read, inspect, or summarize a previous Studio conversation, use the ekko_studio_use_toolset MCP tool - call it with action=describe then action=call for ekko_studio_use_session_get or ekko_studio_use_session_messages, passing session_id (and profile when the id is not in the current profile). Read the transcript through that toolset instead of guessing local SQLite file paths or opening the Web UI in a browser, both of which fail silently behind the login wall.',
 ];
 
+/**
+ * Guidance for the workbench capability gateway (`workbench-control`).
+ * The user's real to-do list lives in the workbench; the session task ledger
+ * (update_session_tasks) is a per-conversation goal list and must not be used
+ * as a substitute, which is the mistake this rule exists to prevent.
+ */
+export const WORKBENCH_USAGE_GUIDELINES = [
+  'Workbench (工作台) usage: when the user asks to put something on their to-do list / 待办 / 提醒我 / 建个任务 / 记一下要做的事, call workbench__create_task with a concise title, and add due_at (ISO 8601) when a time is stated. Confirm with workbench__list_tasks or workbench__search_capabilities if unsure.',
+  'update_session_tasks is only this conversation\'s goal ledger. Never tell the user something is "added to 待办" because of update_session_tasks; the workbench to-do list is the only place the user sees.',
+  'Destructive workbench actions (for example workbench__delete_task) return a dry-run receipt + diff. Show the diff, ask the user, and only after explicit confirmation call workbench__apply_receipt with confirmed=true (receipts expire in 10 minutes).',
+];
+
 export function studioMcpUsageGuidelines(capabilities?: StudioMcpCapabilities): string {
   if (!capabilities) return ''
   const rules: string[] = []
@@ -162,6 +174,7 @@ export function studioMcpUsageGuidelines(capabilities?: StudioMcpCapabilities): 
   if (Object.values(capabilities).some(Boolean)) rules.push(HERMES_MCP_USAGE_GUIDELINES[4])
   if (capabilities.api || capabilities.use) rules.push(HERMES_MCP_USAGE_GUIDELINES[5])
   if (capabilities.use) rules.push(HERMES_MCP_USAGE_GUIDELINES[6])
+  if (capabilities.workbench) rules.push(...WORKBENCH_USAGE_GUIDELINES)
   return rules.join('\n')
 }
 

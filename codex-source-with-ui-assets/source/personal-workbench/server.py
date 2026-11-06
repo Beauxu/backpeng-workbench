@@ -32,6 +32,7 @@ import canvas_store
 from openlist_sessions import clear_openlist_session, is_course_path
 from sqlite_migration import migrate_sqlite_tables
 from toolbox_server import ToolboxRoutesMixin
+from control.gateway import route_control
 from hermes_diagnostics import (
     accept_client_attempt_event,
     associate_hermes_session,
@@ -1289,6 +1290,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.begin_hermes_diagnostic("hermes_context")
         if path.startswith("/api/") and path != "/api/status" and self.reject_blocked_ip():
             return
+        if route_control(self):
+            return
         if path == "/health":
             self.send_json(200, {"ok": True})
             return
@@ -1425,7 +1428,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.serve_static("index.html")
             return
-        if path in ("/app.css", "/app.js", "/ui-overrides.css", "/theme-night.css", "/theme-final.css", "/design-tokens.css", "/module-shell.css", "/modules.css", "/notifications.css", "/toolbox.css", "/toolbox.js", "/layout.js", "/canvas.js", "/canvas.css", "/favicon.svg", "/service-worker.js", "/trusted-login.js", "/trusted-login.css", "/ui-diagnostics.js"):
+        if path in ("/app.css", "/app.js", "/ui-overrides.css", "/theme-night.css", "/theme-final.css", "/design-tokens.css", "/module-shell.css", "/modules.css", "/notifications.css", "/control.css", "/toolbox.css", "/toolbox.js", "/layout.js", "/canvas.js", "/canvas.css", "/favicon.svg", "/service-worker.js", "/trusted-login.js", "/trusted-login.css", "/ui-diagnostics.js"):
             self.serve_static(path.lstrip("/"))
             return
         module_assets = {asset for module in discover_modules() for asset in (module["entry"], module["style"]) if asset}
@@ -1547,6 +1550,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         elif path == "/api/hermes/diagnostics/event":
             self.begin_hermes_diagnostic("hermes_ui_event")
         if path.startswith("/api/") and self.reject_blocked_ip():
+            return
+        if route_control(self):
             return
         if path not in ("/api/setup", "/api/login"):
             if not valid_origin(self):
@@ -2878,6 +2883,12 @@ def _start_dev_reloader() -> None:
 def main():
     initialize_db()
     get_fernet()
+    try:
+        from control import policy as _control_policy
+
+        print(f"Control-plane token: {_control_policy.ensure_service_token()}", flush=True)
+    except Exception as exc:  # never block startup because of the gateway
+        print(f"Control-plane token unavailable: {exc}", flush=True)
     _start_dev_reloader()
     server = WorkbenchHTTPServer((HOST, PORT), WorkbenchHandler)
     server.daemon_threads = True

@@ -11,6 +11,7 @@ import type { PersonTool } from './model'
 import { listAssignablePersonGoals, listPersonTasks, getPersonTask, taskPersonExecutions, personEvents, listPersonSchedules, getPersonExecution } from '../../repositories/person-store'
 import { openPersonContextStore } from '../../repositories/person-context-store'
 import { personMemoryReadTools } from './memory'
+import { personWorkbenchTools } from './workbench-tools'
 import { listPersonSessions, requirePersonSession } from '../../repositories/person-session-store'
 import { getFilePreviewDescriptor } from '../files/file-preview'
 
@@ -80,6 +81,7 @@ export function personTools(userId: number, role: PersonRole, taskId?: string, s
   }))
   if (role !== 'main') return tools
   tools.push(
+    ...personWorkbenchTools(),
     ...personFlowTools(userId,sessionId || ''),
     personTool('bot_sessions_query', "Find account conversations by name/content; use returned session_id to target work. Follow next_offset.", { search: string, offset: integer }, [], async args => {
       const offset = Math.max(0, Number(args.offset) || 0)

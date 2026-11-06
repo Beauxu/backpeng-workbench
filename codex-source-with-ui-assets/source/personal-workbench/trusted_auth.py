@@ -50,7 +50,14 @@ CREATE TABLE IF NOT EXISTS pair_requests (
         db = sqlite3.connect(self.path, timeout=8)
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
-        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('PRAGMA busy_timeout=8000')
+        # Switching journal mode needs a brief exclusive lock; when a sibling
+        # request already put the file in WAL, fail soft instead of 500-ing the
+        # whole request (this is what surfaced as "预览地址打不开").
+        try:
+            db.execute('PRAGMA journal_mode=WAL')
+        except sqlite3.OperationalError:
+            pass
         return db
 
     def migrate_legacy(self, legacy_db):
@@ -146,7 +153,10 @@ WHERE d.token_hash=? AND d.revoked=0 AND a.status='active' AND (d.expires_at IS 
             if not row:
                 return None
             if now - row['last_seen'] > 60:
-                db.execute('UPDATE devices SET last_seen=? WHERE id=?', (now, row['device_id']))
+                try:
+                    db.execute('UPDATE devices SET last_seen=? WHERE id=?', (now, row['device_id']))
+                except sqlite3.OperationalError:
+                    pass  # bookkeeping only; never fail an authenticated request for it
             return dict(row)
 
     def revoke_token(self, token):

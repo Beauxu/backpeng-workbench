@@ -35,7 +35,12 @@ port_up() {
 # 1) Ekko（预览实例，数据目录 = .preview/ekko-home）
 if ! port_up 18782; then
   echo "[preview] 启动 Ekko :18782"
+  # 能力中枢 MCP：Ekko 以 stdio 子进程方式跑工作台的 control.mcp_server
   ( cd "$EKKO_SRC" && setsid env PORT=18782 HERMES_WEB_UI_HOME="$EKKO_HOME" \
+      WORKBENCH_CONTROL_SRC="$WB_SRC" \
+      WORKBENCH_CONTROL_URL="http://127.0.0.1:8090" \
+      WORKBENCH_CONTROL_TOKEN_FILE="$PREVIEW/wb-data/control.token" \
+      WORKBENCH_CONTROL_PYTHON="/usr/bin/python3" \
       node dist/server/index.js >> "$PREVIEW/logs/ekko-18782.log" 2>&1 & )
 fi
 

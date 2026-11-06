@@ -15,7 +15,18 @@ const MANAGED_SERVERS: ReadonlyArray<{ name: string; toolset: string }> = [
   { name: 'ekko-studio-browser', toolset: 'browser' },
   { name: 'ekko-studio-use', toolset: 'use' },
 ]
-const MANAGED_SERVER_NAMES = new Set(MANAGED_SERVERS.map(server => server.name))
+/**
+ * The workbench capability gateway is a Python stdio MCP server shipped
+ * outside of Studio. It is only injected when WORKBENCH_CONTROL_SRC points at
+ * the workbench source directory (the one containing the `control` package),
+ * so deployments without a workbench are unaffected.
+ */
+const WORKBENCH_CONTROL_SERVER = 'workbench-control'
+const WORKBENCH_CONTROL_TOOLSET = 'workbench'
+const MANAGED_SERVER_NAMES = new Set([
+  ...MANAGED_SERVERS.map(server => server.name),
+  WORKBENCH_CONTROL_SERVER,
+])
 const LEGACY_MANAGED_SERVER_NAMES = new Set([
   'hermes-studio-api',
   'hermes-studio-browser',
@@ -117,11 +128,41 @@ function managedCommandConfig(toolset: string): Pick<EkkoMcpServerConfig, 'comma
   return { command: 'ekko-studio-mcp', args: [toolset] }
 }
 
+function workbenchControlSrc(): string | null {
+  const src = String(process.env.WORKBENCH_CONTROL_SRC || '').trim()
+  return src || null
+}
+
+function managedDefinitions(): ReadonlyArray<{ name: string; toolset: string }> {
+  return workbenchControlSrc()
+    ? [...MANAGED_SERVERS, { name: WORKBENCH_CONTROL_SERVER, toolset: WORKBENCH_CONTROL_TOOLSET }]
+    : MANAGED_SERVERS
+}
+
 function managedMcpServerConfig(
   profile: string,
   serverName: string,
   toolset: string,
 ): EkkoMcpServerConfig {
+  if (serverName === WORKBENCH_CONTROL_SERVER) {
+    return {
+      type: 'stdio',
+      command: String(process.env.WORKBENCH_CONTROL_PYTHON || 'python3').trim(),
+      args: ['-m', 'control.mcp_server'],
+      env: {
+        // PYTHONPATH (not a cwd change) so the child resolves `control`
+        // regardless of where Ekko Studio was started from.
+        PYTHONPATH: workbenchControlSrc() || '',
+        WORKBENCH_CONTROL_URL: String(
+          process.env.WORKBENCH_CONTROL_URL || `http://127.0.0.1:${config.port}`,
+        ).trim(),
+        WORKBENCH_CONTROL_TOKEN_FILE: String(process.env.WORKBENCH_CONTROL_TOKEN_FILE || '').trim(),
+        HERMES_WEB_UI_PROFILE: profile,
+        [MANAGED_ENV_KEY]: '1',
+      },
+      enabled: true,
+    }
+  }
   return {
     ...managedCommandConfig(toolset),
     env: {
@@ -142,7 +183,7 @@ function managedMcpServerConfig(
 export function buildManagedEkkoMcpServers(profile: string): Record<string, EkkoMcpServerConfig> {
   if (!shouldInjectManagedMcpServers()) return {}
   const normalizedProfile = normalizeProfile(profile)
-  return Object.fromEntries(MANAGED_SERVERS.map(server => [
+  return Object.fromEntries(managedDefinitions().map(server => [
     server.name,
     managedMcpServerConfig(normalizedProfile, server.name, server.toolset),
   ]))
@@ -188,7 +229,7 @@ export function injectManagedEkkoMcpServers(
     let profileChanged = false
     let injected = false
     let hadManagedExisting = false
-    for (const { name } of MANAGED_SERVERS) {
+    for (const { name } of managedDefinitions()) {
       const legacyName = name.replace(/^ekko-/, 'hermes-')
       const legacy = servers[legacyName]
       if (!servers[name] && isManagedServerConfig(legacy)) {
@@ -207,7 +248,7 @@ export function injectManagedEkkoMcpServers(
       hadManagedExisting = true
     }
 
-    for (const definition of MANAGED_SERVERS) {
+    for (const definition of managedDefinitions()) {
       const existing = servers[definition.name]
       const desired = managedMcpServerConfig(profile, definition.name, definition.toolset)
       if (existing?.enabled === false) desired.enabled = false
