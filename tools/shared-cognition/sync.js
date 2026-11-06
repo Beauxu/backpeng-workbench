@@ -23,7 +23,16 @@ const cfg = {
   hermesMemDir: process.env.COGNITION_HERMES_MEM_DIR || '/srv/workbench/ekko-data/hermes-home/memories',
   cognitionDb: process.env.COGNITION_DB || '/srv/workbench/ekko-data/studio/.ekko/shared-cognition.db',
   profile: process.env.COGNITION_PROFILE || 'default',
+  // 工作台（"身体"）的入口：只读，用来把身体画像写进 canonical
+  workbenchUrl: process.env.COGNITION_WORKBENCH_URL || 'http://127.0.0.1:8090',
+  workbenchTokenFile: process.env.COGNITION_WORKBENCH_TOKEN_FILE || '/srv/workbench/data/control.token',
+  workbenchToken: process.env.COGNITION_WORKBENCH_TOKEN || '',
+  workbenchTimeoutMs: Number(process.env.COGNITION_WORKBENCH_TIMEOUT_MS || 5000),
 };
+
+// 共享的东西不止两个 agent：工作台本身也是一份认知（"身体"）
+const EKKO_FACING_SOURCES = ['hermes', 'workbench'];   // 镜像进 Ekko 记忆
+const HERMES_FACING_SOURCES = ['ekko', 'workbench'];   // 写进 Hermes MEMORY.md
 
 // 镜像行标记：任何带此标记的节点都是从对侧镜像来的，不得再回流到 canonical
 const MIRROR_MARK = 'shared-cognition';
@@ -220,7 +229,7 @@ function oneLine(s, max) {
 const TYPE_RANK = { constraint: 0, preference: 1, fact: 2 };
 
 function renderSharedBlock(rows, budget) {
-  const header = BLOCK_BEGIN + '\n## 来自 Ekko 的记忆（自动同步，勿手改本区块）\n';
+  const header = BLOCK_BEGIN + '\n## 共享认知（Ekko 与工作台自动同步，勿手改本区块）\n';
   const footer = '\n' + BLOCK_END;
   const lines = [];
   let used = header.length + footer.length;
@@ -276,8 +285,9 @@ function mirrorCanonicalToHermes(cognitionDb) {
 
   const rows = cognitionDb.prepare(`
     SELECT * FROM cognition_nodes
-    WHERE source_agent = 'ekko' AND status = 'active'
-    ORDER BY updated_at DESC`).all();
+    WHERE source_agent IN (${HERMES_FACING_SOURCES.map(() => '?').join(',')})
+      AND status = 'active'
+    ORDER BY updated_at DESC`).all(...HERMES_FACING_SOURCES);
   // 约束优先，其次偏好，最后事实；同类里新的在前
   rows.sort((a, b) => (TYPE_RANK[a.type] ?? 9) - (TYPE_RANK[b.type] ?? 9));
 
@@ -410,8 +420,9 @@ function mirrorCanonicalToEkko(cognitionDb, { prune = false } = {}) {
   if (!fs.existsSync(cfg.ekkoDb)) return { inserted: 0, updated: 0, pruned: 0 };
   const rows = cognitionDb.prepare(`
     SELECT * FROM cognition_nodes
-    WHERE source_agent = 'hermes' AND status = 'active' AND type != 'chat'
-    ORDER BY updated_at`).all();
+    WHERE source_agent IN (${EKKO_FACING_SOURCES.map(() => '?').join(',')})
+      AND status = 'active' AND type != 'chat'
+    ORDER BY updated_at`).all(...EKKO_FACING_SOURCES);
   const ekko = openDb(cfg.ekkoDb, { mutable: true });
   let inserted = 0, updated = 0, pruned = 0;
   try {
@@ -471,14 +482,100 @@ function searchCognition(cognitionDb, q, limit = 10) {
   return [...out.values()].slice(0, limit);
 }
 
+
+// ---------- 工作台（身体）→ canonical ----------
+// 身体模型不该每轮靠工具现问：把 get_body 的结果落成一条 canonical 事实，
+// Ekko 重生后从记忆里就知道自己踩在什么东西上。
+function workbenchToken() {
+  if (cfg.workbenchToken) return cfg.workbenchToken.trim();
+  try { return fs.readFileSync(cfg.workbenchTokenFile, 'utf8').trim(); } catch { return ''; }
+}
+
+function renderBodyContent(body) {
+  const inner = body.body || {};
+  const scale = inner.scale || {};
+  const mods = (inner.modules || []).map((m) => (m.version ? `${m.name} ${m.version}` : m.name));
+  const ids = (inner.identities || []).map((i) => i.name);
+  const rhythm = body.rhythm || {};
+  const lines = [];
+  if (body.summary) lines.push(body.summary);
+  lines.push(`模块 ${inner.modules_total ?? mods.length} 个：${mods.join('、') || '无'}`);
+  lines.push(`身份 ${inner.identities_total ?? ids.length} 个：${ids.join('、') || '无'}`);
+  lines.push(`待办 ${scale.open_tasks ?? 0} / 完成 ${scale.done_tasks ?? 0} / 逾期 ${scale.overdue_tasks ?? 0}`);
+  if (Array.isArray(rhythm.active_hours_local) && rhythm.active_hours_local.length) {
+    const off = Number(rhythm.utc_offset_hours ?? 0);
+    lines.push(`活跃时段（UTC${off >= 0 ? '+' : ''}${off}）：${rhythm.active_hours_local.join('/')} 点`);
+  }
+  if (Array.isArray(body.taboos) && body.taboos.length) lines.push(`禁忌目录：${body.taboos.join('、')}`);
+  lines.push(`digest: ${body.digest || ''}`);
+  return lines.filter(Boolean).join('\n');
+}
+
+async function syncWorkbenchBody(cognitionDb) {
+  const token = workbenchToken();
+  if (!token) return { skipped: 'no_token' };
+  let body;
+  try {
+    const res = await fetch(`${cfg.workbenchUrl}/api/control/invoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ capability: 'workbench.get_body', args: {} }),
+      signal: AbortSignal.timeout(cfg.workbenchTimeoutMs),
+    });
+    if (!res.ok) return { skipped: `http_${res.status}` };
+    const data = await res.json();
+    body = data && data.result;
+  } catch (e) {
+    // 工作台没起来不该拖垮其他三条通路
+    return { skipped: 'unreachable', error: e.message };
+  }
+  if (!body || !body.digest) return { skipped: 'no_body' };
+  if (looksSensitive(JSON.stringify(body))) return { skipped: 'sensitive' };
+
+  const prev = cognitionDb.prepare(
+    "SELECT content FROM cognition_nodes WHERE source_agent = 'workbench' AND source_ref = 'body'").get();
+  if (prev && String(prev.content).includes(`digest: ${body.digest}`)) {
+    return { unchanged: true, digest: body.digest };
+  }
+
+  const inner = body.body || {};
+  const scale = inner.scale || {};
+  const ts = nowIso();
+  cognitionDb.exec('BEGIN');
+  let result;
+  try {
+    result = upsertCanonical(cognitionDb, {
+      id: 'workbench-body',
+      key: 'workbench.body',
+      type: 'fact',
+      title: `工作台身体：${inner.modules_total ?? 0} 个模块，${scale.open_tasks ?? 0} 个待办`,
+      content: renderBodyContent(body),
+      tags: 'workbench,body',
+      entities: '',
+      origin: 'workbench:get_body',
+      scope: 'profile',
+      source_agent: 'workbench',
+      status: 'active',
+      revision: 1,
+      source_ref: 'body',
+      source_updated_at: ts,
+      created_at: ts,
+      updated_at: ts,
+    });
+    cognitionDb.exec('COMMIT');
+  } catch (e) { cognitionDb.exec('ROLLBACK'); throw new Error('workbench->canonical failed: ' + e.message); }
+  return { [result]: 1, digest: body.digest };
+}
+
 // ---------- 主循环 ----------
-function tick(cognitionDb, opts = {}) {
+async function tick(cognitionDb, opts = {}) {
+  const body = await syncWorkbenchBody(cognitionDb);
   const ekko = syncEkkoNodes(cognitionDb);
   const mdMirror = mirrorCanonicalToHermes(cognitionDb);
   const msgs = syncHermesMessages(cognitionDb);
   const files = syncHermesMemoryFiles(cognitionDb);
   const back = mirrorCanonicalToEkko(cognitionDb, opts);
-  return { ekko_in: ekko, hermes_md: mdMirror, hermes_msgs: msgs, hermes_files: files, ekko_mirror: back };
+  return { workbench_body: body, ekko_in: ekko, hermes_md: mdMirror, hermes_msgs: msgs, hermes_files: files, ekko_mirror: back };
 }
 
 function repairLoopback(cognitionDb) {
@@ -526,7 +623,7 @@ const once = argv.includes('--once');
 const searchArg = argv.find((a) => a.startsWith('--search='));
 const intervalSec = Number(process.env.COGNITION_INTERVAL_SEC || 30);
 
-function main() {
+async function main() {
   const cognitionDb = openDb(cfg.cognitionDb, { mutable: true });
   initCanonical(cognitionDb);
   const log = (m, o) => console.log(`[${new Date().toISOString()}] ${m}`, o === undefined ? '' : JSON.stringify(o));
@@ -550,8 +647,9 @@ function main() {
     // 只渲染不落盘：把将要写进 MEMORY.md 的结果打出来给用户过目
     const rows = cognitionDb.prepare(`
       SELECT * FROM cognition_nodes
-      WHERE source_agent = 'ekko' AND status = 'active'
-      ORDER BY updated_at DESC`).all();
+      WHERE source_agent IN (${HERMES_FACING_SOURCES.map(() => '?').join(',')})
+        AND status = 'active'
+      ORDER BY updated_at DESC`).all(...HERMES_FACING_SOURCES);
     rows.sort((a, b) => (TYPE_RANK[a.type] ?? 9) - (TYPE_RANK[b.type] ?? 9));
     const limit = readMemoryCharLimit();
     const memoryFile = path.join(cfg.hermesMemDir, 'MEMORY.md');
@@ -577,18 +675,19 @@ function main() {
     return;
   }
   const prune = argv.includes('--prune-ekko');
-  const step = () => {
-    try { log('sync', tick(cognitionDb, { prune })); }
+  const step = async () => {
+    try { log('sync', await tick(cognitionDb, { prune })); }
     catch (e) { log('sync error', { error: e.message }); }
   };
-  step();
-  if (!once) setInterval(step, Math.max(5, intervalSec) * 1000);
+  await step();
+  if (!once) setInterval(() => { void step(); }, Math.max(5, intervalSec) * 1000);
   else cognitionDb.close();
 }
-if (require.main === module) main();
+if (require.main === module) main().catch((e) => { console.error('fatal', e); process.exitCode = 1; });
 // 全部纯函数都导出：入库后测试需要黑盒之外的入口，行为不变
 module.exports = {
   cfg, CanonicalSchema, initCanonical, tick, searchCognition,
+  syncWorkbenchBody, renderBodyContent, workbenchToken,
   syncEkkoNodes, mirrorCanonicalToHermes, syncHermesMessages, syncHermesMemoryFiles, mirrorCanonicalToEkko,
   repairLoopback, purgeSensitive, purgeLegacyHermes,
   renderSharedBlock, stripBlock, readMemoryCharLimit, upsertCanonical,

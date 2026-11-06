@@ -5,8 +5,8 @@
 
 ```
 Ekko memory_nodes ──┐                    ┌──> Hermes MEMORY.md（托管区块）
-                    ├─> canonical 库 ───┤
-Hermes 消息/记忆文件 ┘  shared-cognition.db └──> Ekko memory_nodes（镜像行）
+Hermes 消息/记忆文件 ─┼─> canonical 库 ───┤
+工作台 get_body     ─┘  shared-cognition.db └──> Ekko memory_nodes（镜像行）
 ```
 
 ## 为什么它不是"两库合并"
@@ -60,6 +60,10 @@ node --experimental-sqlite sync.js --purge-legacy     # 清掉早期按自增 id
 | `COGNITION_DB` | `/srv/workbench/ekko-data/studio/.ekko/shared-cognition.db` | canonical 库 |
 | `COGNITION_PROFILE` | `default` | 写回 Ekko 时用的 profile |
 | `COGNITION_INTERVAL_SEC` | `30` | 常驻模式轮询间隔 |
+| `COGNITION_WORKBENCH_URL` | `http://127.0.0.1:8090` | 工作台 HTTP 入口（只读，拉身体画像） |
+| `COGNITION_WORKBENCH_TOKEN_FILE` | `/srv/workbench/data/control.token` | 工作台 control token 文件（0600） |
+| `COGNITION_WORKBENCH_TOKEN` | 空 | 直接给 token（优先于文件），适合临时调试 |
+| `COGNITION_WORKBENCH_TIMEOUT_MS` | `5000` | 拉身体画像的超时 |
 
 `node --experimental-sqlite` 是必须的：脚本直接用 `node:sqlite`，不装任何第三方依赖。
 本地在 Node 22 上可跑，生产用 Node 26（该版本已不需要 flag 也不会告警）。
@@ -79,6 +83,13 @@ node --experimental-sqlite sync.js --purge-legacy     # 清掉早期按自增 id
   超出按 **约束 > 偏好 > 事实** 截断，写"另有 N 条未展开"；预算不足 120 字符则整块撤掉。
 - `MEMORY.md.lock` 若是 30 秒内更新的，说明 Hermes 正在写记忆，本轮跳过，不抢写。
 - 内容与上次一致就不落盘（避免每 2 小时重写一遍文件）。
+
+**工作台 → canonical（身体）**
+- 调 `workbench.get_body`（T0 只读），把模块 / 身份 / 规模 / 作息 / 禁忌渲染成一条事实，
+  `source_agent = 'workbench'`、`source_ref = 'body'`，固定一行。
+- 幂等靠 `digest`：内容里的 digest 没变就整条跳过（`unchanged: true`），变了就地更新，不新增行。
+- 工作台没起、没 token、返回含凭证的画像 → 只记一条 `skipped`，**绝不**影响其他三条通路。
+- token 只从文件或环境读，不进日志、不进 canonical。
 
 **Hermes → canonical**
 - 只读 `role = 'user'` 的消息；`content` 可能是纯文本，也可能是 `[{type:'text',text:…}]` 的 JSON，会先归一化。
@@ -114,15 +125,18 @@ scp tools/shared-cognition/sync.js root@<prod>:/srv/workbench/ekko-data/studio/.
 node --experimental-sqlite --test tools/shared-cognition/test/sync.test.js
 ```
 
-12 个用例，全部在临时目录里自建最小 schema 的假库（Ekko `memory_nodes`、Hermes `messages`、
-`memories/` + `config.yaml`），不碰任何真库、不起服务。覆盖：建表与 FTS、单向入库去重、
-镜像跳过与回环清理、MEMORY.md 托管区块与预算截断、锁文件礼让、消息去重与 chat 分类、
-敏感过滤、中文检索兜底、旧文件备份。
+17 个用例，全部在临时目录里自建最小 schema 的假库（Ekko `memory_nodes`、Hermes `messages`、
+`memories/` + `config.yaml`），再加上一个只在本机回环监听的假工作台 HTTP 服务，
+不碰任何真库、不碰真工作台。覆盖：建表与 FTS、单向入库去重、镜像跳过与回环清理、
+MEMORY.md 托管区块与预算截断、锁文件礼让、消息去重与 chat 分类、敏感过滤、中文检索兜底、
+旧文件备份，以及身体画像的入库 / digest 幂等 / 缺 token 静默 / 不可达降级 / 凭证拒收。
 
 > 入库时为可测性补全了 `module.exports`（原来只导出十几个函数），**运行时行为没有改动**，
 > 只是把内部函数暴露给测试。
 
 ## 已知限制
+
+- 身体只存**当前快照**（一行，digest 变了才覆盖），不留历史轨迹；想看"身体怎么长出来的"要读工作台的事件流。
 
 - 同步是**轮询**（默认 30 秒 / 生产 2 小时），不是事件驱动；两侧写入后最长要等一个周期才对得上。
 - `MEMORY.md` 预算按字符数算，中文按 1 字符计 —— 与 Hermes 自己的 `memory_char_limit` 口径一致，但两者单位若将来改动需同步调整。
