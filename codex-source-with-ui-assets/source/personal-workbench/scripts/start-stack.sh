@@ -33,6 +33,13 @@ fi
 
 export WORKBENCH_DATA_DIR
 export WORKBENCH_EKKO_DIR WORKBENCH_EKKO_DATA_DIR
+
+# Capability gateway: the local HTTP control plane and the token file the MCP
+# bridge reads. Ekko inherits these below, which is what makes Studio inject
+# the `workbench-control` server instead of leaving the agent without tools.
+WORKBENCH_CONTROL_URL="${WORKBENCH_CONTROL_URL:-http://127.0.0.1:${PORT:-8080}}"
+WORKBENCH_CONTROL_TOKEN_FILE="${WORKBENCH_CONTROL_TOKEN_FILE:-$WORKBENCH_DATA_DIR/control.token}"
+export WORKBENCH_CONTROL_URL WORKBENCH_CONTROL_TOKEN_FILE
 mkdir -p "$WORKBENCH_DATA_DIR" "$OPENLIST_DATA_DIR"
 chmod 700 "$WORKBENCH_DATA_DIR" "$OPENLIST_DATA_DIR" 2>/dev/null || true
 if [[ "$WORKBENCH_EKKO_AUTOSTART" == "1" ]]; then
@@ -126,9 +133,13 @@ if [[ "$WORKBENCH_EKKO_AUTOSTART" == "1" ]]; then
       UPLOAD_DIR="$WORKBENCH_EKKO_DATA_DIR/studio/upload" \
       HERMES_AGENT_ROOT="$WORKBENCH_EKKO_AGENT_ROOT" \
       HERMES_WEB_UI_DISABLE_GATEWAY_AUTOSTART=1 \
-      HERMES_WEB_UI_MCP_TOOLSETS=api \
+      HERMES_WEB_UI_MCP_TOOLSETS=api,workbench \
       HERMES_WEB_UI_ALLOW_TRANSIENT_MCP_AUTOINJECT=0 \
       HERMES_LAN_DISCOVERY_ENABLED=0 \
+      WORKBENCH_CONTROL_SRC="$ROOT" \
+      WORKBENCH_CONTROL_URL="$WORKBENCH_CONTROL_URL" \
+      WORKBENCH_CONTROL_TOKEN_FILE="$WORKBENCH_CONTROL_TOKEN_FILE" \
+      WORKBENCH_CONTROL_PYTHON="$WORKBENCH_PYTHON" \
       "$WORKBENCH_EKKO_NODE" dist/server/index.js
   ) &
   EKKO_PID=$!
