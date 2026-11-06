@@ -588,6 +588,14 @@ def initialize_db() -> None:
         else:
             conn.execute("INSERT OR IGNORE INTO app_settings(key,value) VALUES('language','zh-CN')")
         conn.execute("INSERT OR IGNORE INTO app_settings(key,value) VALUES('app_name','个人工作台')")
+        # Control-plane tables share this database file. Create them here so a
+        # fresh install (or a host that only now gets the gateway) can answer
+        # the manifest and the body model instead of erroring with "no such
+        # table" on the very first call.
+        from control import audit as _control_audit, events as _control_events
+
+        _control_events.ensure_table(conn)
+        _control_audit.ensure_table(conn)
 
 
 def vapid_key_path() -> Path:
