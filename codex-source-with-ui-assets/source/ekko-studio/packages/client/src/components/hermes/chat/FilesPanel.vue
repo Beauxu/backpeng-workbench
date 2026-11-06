@@ -245,9 +245,10 @@ onBeforeUnmount(() => {
       <div v-show="!treeCollapsed" class="explorer-header">
         <span class="explorer-title">{{ t('files.fileTree') }}</span>
         <FileToolbar
-          :allow-upload="false"
+          :allow-upload="true"
           @show-new-file="handleShowNewFile"
           @show-new-folder="handleShowNewFolder"
+          @show-upload="showUpload = true"
         />
       </div>
       <FileTree

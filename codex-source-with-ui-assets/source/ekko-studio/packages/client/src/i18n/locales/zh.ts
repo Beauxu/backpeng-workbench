@@ -21,6 +21,8 @@ export default {
       "changeStatus": "修改任务状态：{title}",
       "updateFailed": "任务状态更新失败，请刷新后重试",
       "openChat": "打开会话",
+      "deleteTask": "删除任务：{title}",
+      "deleteTaskConfirm": "确定删除任务「{title}」吗？删除后不会出现在任务列表中，也不能恢复。",
       "openTask": "在会话中查看：{title}",
       "loading": "加载任务中",
       "loadFailed": "任务加载失败",
@@ -1000,6 +1002,14 @@ export default {
 
   // 对话
   chat: {
+    approvalMode: {
+      tooltip: '按会话工具审批模式',
+      manual: '手动审批',
+      auto: '自动批准',
+      manualOn: '已改为手动审批',
+      autoOn: '已改为自动批准',
+      failed: '审批模式切换失败',
+    },
     selectMessages: "多选消息",
     messagesSelected: "已选 {count} 条",
     deleteSelectedMessages: "删除所选",
@@ -1015,6 +1025,17 @@ export default {
     messageSelectionFailed: "加载可选消息失败",
     messageDeleteFailed: "删除消息失败",
     messagesDeleted: "已删除 {count} 条",
+    editMessage: "编辑并重发",
+    editMessagePlaceholder: "修改后回车发送，Esc 取消",
+    sendEditedMessage: "保存并重发",
+    editMessageFailed: "编辑重发失败，请稍后重试。",
+    regenerate: "重新生成",
+    regenerateFailed: "重新生成失败，请稍后重试。",
+    previousVersion: "上一版",
+    nextVersion: "下一版",
+    switchVariantFailed: "切换版本失败，请稍后重试。",
+    versionActionBusy: "当前会话正在运行，请等这一轮结束后再试。",
+    versionSwitched: "已切换到第 {index}/{count} 版",
     screenshot: {
       shortcut: {
         settings: "设置截图快捷键",
@@ -3836,6 +3857,11 @@ export default {
     createFailed: '创建失败',
     renamed: '已重命名',
     renameFailed: '重命名失败',
+    moved: '已移动到「{folder}」',
+    moveFailed: '移动失败',
+    moveConflict: '同名文件已存在，未移动',
+    moveInvalid: '不能把文件夹移动到自己的子目录里',
+    selectedCount: '已选 {count} 个文件',
     uploadSuccess: '已上传 {count} 个文件',
     uploadFailed: '上传失败',
     saveFailed: '保存失败',

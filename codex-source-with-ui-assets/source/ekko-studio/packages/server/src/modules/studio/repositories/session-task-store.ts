@@ -133,7 +133,30 @@ export function commitSessionTasks(
   return getSessionTasks(expected.session_id)
 }
 
-/** A user changes one existing task; stale list rows cannot overwrite newer work. */
+/** A user deletes one task from the ledger; stale rows are rejected the same way as status updates. */
+export function deleteSessionTask(
+  expected: SessionTasksState, taskId: string, expectedUpdatedAt: number,
+): SessionTasksSnapshot | null {
+  const db = getDb()
+  if (!db) return null
+  db.exec('BEGIN')
+  try {
+    const current = getSessionTasksState(expected.session_id)
+    const task = getSessionTasks(expected.session_id).tasks.find(item => item.id === taskId)
+    if (!current || current.profile !== expected.profile || current.history_revision !== expected.history_revision
+      || current.revision !== expected.revision || !task || task.updated_at !== expectedUpdatedAt) {
+      db.exec('ROLLBACK')
+      return null
+    }
+    const now = Math.max(Date.now(), current.updated_at + 1, task.updated_at + 1)
+    db.prepare(`DELETE FROM ${SESSION_TASKS_TABLE} WHERE session_id = ? AND id = ?`).run(expected.session_id, taskId)
+    db.prepare(`UPDATE ${SESSIONS_TABLE} SET task_summary_revision = task_summary_revision + 1,
+      task_summary_updated_at = ? WHERE id = ?`).run(now, expected.session_id)
+    db.exec('COMMIT')
+  } catch (error) { db.exec('ROLLBACK'); throw error }
+  return getSessionTasks(expected.session_id)
+}
+
 export function commitSessionTaskStatus(
   expected: SessionTasksState, taskId: string, status: SessionTaskStatus, expectedUpdatedAt: number,
 ): SessionTasksSnapshot | null {

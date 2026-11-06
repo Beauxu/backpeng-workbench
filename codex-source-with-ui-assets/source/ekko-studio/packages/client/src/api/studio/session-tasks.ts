@@ -16,6 +16,13 @@ export interface SessionTaskListItem {
   message_id: number | null
 }
 
+export async function deleteSessionTask(task: SessionTaskListItem) {
+  const query = new URLSearchParams({ profile: task.profile })
+  return request(`/api/studio/sessions/${encodeURIComponent(task.session_id)}/tasks/${encodeURIComponent(task.id)}?${query}`, {
+    method: 'DELETE', body: JSON.stringify({ expected_updated_at: task.updated_at }),
+  })
+}
+
 export async function updateSessionTaskStatus(task: SessionTaskListItem, status: SessionTaskStatus) {
   const query = new URLSearchParams({ profile: task.profile })
   return request(`/api/studio/sessions/${encodeURIComponent(task.session_id)}/tasks/${encodeURIComponent(task.id)}/status?${query}`, {

@@ -1077,22 +1077,48 @@
     $('#aiModel').placeholder=aiCopy('modelPlaceholder');
     $('#aiKey').placeholder=state.aiConfig?.configured&&provider===$('#aiProvider').dataset.savedProvider?t('apiKeyKeep'):t('apiKeyPlaceholder');
   }
-  function applyWorkbenchTheme(theme){
-    const value=theme==='night'?'night':'light';
+  // 'auto' follows the OS; raw stored values map to 'light'/'night' for the CSS.
+  function resolveWorkbenchTheme(theme){
+    if(theme==='auto')return(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'night':'light';
+    return theme==='night'?'night':'light';
+  }
+  function applyWorkbenchTheme(theme,opts){
+    const raw=theme==='auto'?'auto':(theme==='night'?'night':'light');
+    const value=resolveWorkbenchTheme(raw);
     document.documentElement.dataset.wbTheme=value;
+    document.documentElement.dataset.wbThemePreference=raw;
+    const isAuto=raw==='auto';
     const toggle=document.querySelector('#themeToggle');
-    if(toggle){toggle.setAttribute('aria-label',value==='night'?'切换浅色模式':'切换黑夜模式');toggle.title=value==='night'?'切换浅色模式':'切换黑夜模式';toggle.innerHTML=icon(value==='night'?'sun':'moon');}
-    try{localStorage.setItem('workbench-theme',value);}catch(_){ }
+    if(toggle){const label=isAuto?'自动（跟随系统）':(value==='night'?'切换浅色模式':'切换黑夜模式');toggle.setAttribute('aria-label',label);toggle.title=label;toggle.innerHTML=icon(isAuto?'monitor':(value==='night'?'sun':'moon'));}
+    // opts.fromSync means Ekko already wrote the value (or wants to avoid echo loops).
+    if(!opts||!opts.fromSync){try{localStorage.setItem('workbench-theme',raw);}catch(_){ }}
     const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=value==='night'?'#191b25':'#fff8ef';
   }
-  function loadWorkbenchTheme(){let value='light';try{value=localStorage.getItem('workbench-theme')||'light';}catch(_){ }applyWorkbenchTheme(value);}
+  function loadWorkbenchTheme(){
+    let value;try{value=localStorage.getItem('workbench-theme');}catch(_){value=null;}
+    if(value!=='auto'&&value!=='night'&&value!=='light')value='auto';
+    applyWorkbenchTheme(value);
+  }
   loadWorkbenchTheme();
+  // Auto mode follows the OS colour scheme.
+  if(window.matchMedia){const mediaQuery=window.matchMedia('(prefers-color-scheme: dark)');const onChange=()=>{if(document.documentElement.dataset.wbThemePreference==='auto')applyWorkbenchTheme('auto');};if(mediaQuery.addEventListener)mediaQuery.addEventListener('change',onChange);else if(mediaQuery.addListener)mediaQuery.addListener(onChange);}
+  // Bidirectional theme sync with the Ekko app (hermes_brightness). The workbench
+  // is a small key/value UI; Ekko persists per-account server-side, so this is a
+  // local-follow only bridge, not an account-level setting.
+  window.addEventListener('storage',event=>{
+    if(event.key!=='hermes_brightness')return;
+    const mode=event.newValue;
+    if(mode==='light'||mode==='dark'||mode==='auto')applyWorkbenchTheme(mode,{fromSync:true});
+  });
+  window.addEventListener('studio-theme-change',()=>{
+    const mode=document.documentElement.dataset.wbThemePreference;if(mode)applyWorkbenchTheme(mode,{fromSync:true});
+  });
   function renderSettingsModal() {
     const cfg=state.aiConfig||{configured:false,provider:'openai-compatible',base_url:'https://api.openai.com/v1',model:''};
     const provider=aiProtocolId(cfg.provider);
     openModal(`<div class="modal-header"><div><h2>${esc(t('settingsTitle'))}</h2></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div>
       <section class="settings-section"><h3 class="settings-section-title">${esc(t('workbenchName'))}</h3><form id="workspaceNameForm"><div class="form-field"><input id="workspaceNameInput" class="text-input" maxlength="48" required value="${esc(state.data.app_name||'')}" aria-label="${esc(t('workbenchName'))}"><div class="field-hint">${esc(t('workbenchNameHint'))}</div></div><div class="setting-actions"><button class="button primary small" type="submit">${esc(t('save'))}</button></div><p class="form-error" id="workspaceNameError"></p></form></section>
-      <section class="settings-section"><h3 class="settings-section-title">主题</h3><div class="theme-switcher"><button type="button" class="locale-choice ${document.documentElement.dataset.wbTheme!=='night'?'selected':''}" data-workbench-theme="light">浅色·橙金</button><button type="button" class="locale-choice ${document.documentElement.dataset.wbTheme==='night'?'selected':''}" data-workbench-theme="night">黑夜·橙金</button></div></section>
+      <section class="settings-section"><h3 class="settings-section-title">主题</h3><div class="theme-switcher"><button type="button" class="locale-choice ${document.documentElement.dataset.wbThemePreference==='auto'?'selected':''}" data-workbench-theme="auto">自动·橙金</button><button type="button" class="locale-choice ${document.documentElement.dataset.wbThemePreference==='light'?'selected':''}" data-workbench-theme="light">浅色·橙金</button><button type="button" class="locale-choice ${document.documentElement.dataset.wbThemePreference==='night'?'selected':''}" data-workbench-theme="night">黑夜·橙金</button></div></section>
       <section class="settings-section"><h3 class="settings-section-title">${esc(t('language'))}</h3><div class="locale-grid">${LOCALES.map(x=>`<button class="locale-choice ${x.id===state.data.language?'selected':''}" data-language="${x.id}">${esc(x.label)}${x.id===state.data.language?icon('check'):''}</button>`).join('')}</div></section>
       <section class="settings-section openlist-settings-section"><h3 class="settings-section-title">${esc(openlistCopy('title'))}</h3><p class="openlist-settings-copy">${esc(openlistCopy('description'))}</p><button type="button" class="button subtle small" data-open-openlist>${esc(openlistCopy('action'))} ${icon('arrow')}</button></section>
       <section class="settings-section"><h3 class="settings-section-title">${esc(t('aiSettings'))}${cfg.configured?` <span class="ai-status connected">${esc(t('aiConfigured'))}</span>`:''}</h3><form id="aiSettingsForm"><div class="form-field"><label class="field-label" for="aiProvider">${esc(aiCopy('protocol'))}</label><select id="aiProvider" class="select-input" data-previous-provider="${provider}"><option value="openai-compatible" ${provider==='openai-compatible'?'selected':''}>${esc(aiCopy('openai'))}</option><option value="google-gemini" ${provider==='google-gemini'?'selected':''}>${esc(aiCopy('gemini'))}</option><option value="anthropic" ${provider==='anthropic'?'selected':''}>${esc(aiCopy('anthropic'))}</option></select><div class="field-hint" id="aiProtocolHint"></div></div><div class="form-field"><label class="field-label" for="aiBaseUrl">${esc(t('baseUrl'))}</label><input id="aiBaseUrl" class="text-input" type="url" maxlength="600" value="${esc(cfg.base_url||AI_PROTOCOLS[provider].defaultBase)}"><div class="field-hint" id="aiBaseUrlHint"></div></div><div class="form-field"><label class="field-label" for="aiModelSelect">${esc(t('model'))}</label><select id="aiModelSelect" class="select-input model-select" disabled><option value="">${esc(aiCopy('modelSelectPrompt'))}</option></select><div class="model-picker"><input id="aiModel" class="text-input" maxlength="160" value="${esc(cfg.model||'')}" aria-label="${esc(aiCopy('modelPlaceholder'))}"><button class="button small" type="button" id="fetchModelsBtn">${icon('refresh')}${esc(aiCopy('fetchModels'))}</button></div><div class="field-hint">${esc(aiCopy('modelManualHint'))}</div><div class="field-hint model-status" id="aiModelStatus" aria-live="polite"></div></div><div class="form-field"><label class="field-label" for="aiKey">${esc(t('apiKey'))}</label><input id="aiKey" class="text-input" type="password" autocomplete="new-password" maxlength="4096" placeholder="${esc(cfg.configured?t('apiKeyKeep'):t('apiKeyPlaceholder'))}"></div><p class="form-error" id="aiError"></p><div class="setting-actions"><button class="button primary small" type="submit">${esc(t('saveAI'))}</button>${cfg.configured?`<button class="button danger small" type="button" id="clearAI">${esc(t('clearAI'))}</button>`:''}</div></form></section>
@@ -1370,7 +1396,7 @@
   $('#addIdentityBtn').addEventListener('click',()=>openIdentityModal());
   $('#quickAddBtn').addEventListener('click',()=>openTaskModal());
   $('#mobileAddBtn').addEventListener('click',()=>openTaskModal());
-  $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>applyWorkbenchTheme(document.documentElement.dataset.wbTheme==='night'?'light':'night'));
+  $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>applyWorkbenchTheme(document.documentElement.dataset.wbTheme==='night'?'light':(document.documentElement.dataset.wbThemePreference==='light'?'night':'auto')));
   $('#notificationsNav').addEventListener('click',openNotifications); $('#topNotifications').addEventListener('click',openNotifications);
   $('#searchNav').addEventListener('click',showSearch); $('#mobileSearch').addEventListener('click',showSearch);
   $('#mobileIdentityNav').addEventListener('click',openMobileIdentityPicker);

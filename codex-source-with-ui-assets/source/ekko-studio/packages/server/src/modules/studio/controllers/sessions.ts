@@ -11,7 +11,7 @@ import { ensureBusinessConsumers } from '../services/webhooks/business-consumers
 import { authorizeSessionShare, authorizeShareFile } from '../services/session-shares/access'
 import { sessionShareService } from '../services/session-shares/service'
 import { getSessionTaskPlans } from '../services/task-plans'
-import { getSessionTasks, listSessionTaskItems, setSessionTaskStatus, SessionTasksError } from '../services/session-tasks'
+import { getSessionTasks, listSessionTaskItems, removeSessionTask, setSessionTaskStatus, SessionTasksError } from '../services/session-tasks'
 import { historySessionSource, isBuiltinEkkoAgent } from '../contracts/history-source'
 import {
   deleteHermesSessionForProfile,
@@ -39,6 +39,7 @@ import {
   setSessionArchived as localSetSessionArchived,
   setSessionPushEnabled as localSetSessionPushEnabled,
   setSessionPinned as localSetSessionPinned,
+  listSessionMessageVariants as localListSessionMessageVariants,
   createSession as localCreateSession,
   addMessages as localAddMessages,
   updateSession as localUpdateSession,
@@ -1217,6 +1218,29 @@ export function updateTaskStatus(ctx: any) {
   }
 }
 
+export function removeTask(ctx: any) {
+  if (ctx.get?.('x-studio-run-context')) {
+    ctx.status = 403
+    ctx.body = { error: 'Manual task deletes require user access' }
+    return
+  }
+  const session = localGetSession(ctx.params.id)
+  const profile = explicitProfileFilter(ctx)
+  if (!session || getPendingDeletedSessionIds().has(session.id) || (profile && (session.profile || 'default') !== profile)) {
+    ctx.status = 404
+    ctx.body = { error: 'Session not found' }
+    return
+  }
+  if (denySessionAccess(ctx, session)) return
+  try {
+    ctx.body = removeSessionTask(session.id, session.profile || 'default', ctx.params.taskId, ctx.request.body || {})
+  } catch (error) {
+    if (!(error instanceof SessionTasksError)) throw error
+    ctx.status = error.status
+    ctx.body = { error: error.message }
+  }
+}
+
 export async function getContext(ctx: any) {
   const session = localGetSessionDetail(ctx.params.id)
   if (!session) {
@@ -1447,6 +1471,78 @@ export async function deleteMessages(ctx: any) {
     return
   }
   ctx.body = await server.deleteSessionMessages(session.id, [...new Set(messageIds)], historyRevision)
+}
+
+export async function getMessageVariants(ctx: any) {
+  const session = messageDeletionSession(ctx)
+  if (!session) return
+  const variants = localListSessionMessageVariants(session.id)
+  ctx.body = { variants, historyRevision: session.history_revision }
+}
+
+function messageVariantError(ctx: any, error: any) {
+  const status = Number(error?.status) || 500
+  if (status >= 500) logger.warn(error, '[sessions] message variant operation failed')
+  ctx.status = status
+  ctx.body = { error: error instanceof Error ? error.message : 'Message version operation failed' }
+}
+
+export async function rewindMessages(ctx: any) {
+  const session = messageDeletionSession(ctx)
+  if (!session) return
+  const messageId = Number(ctx.params.messageId)
+  const body = (ctx.request.body || {}) as { mode?: unknown; content?: unknown; historyRevision?: unknown }
+  const mode = body.mode === 'edit' ? 'edit' : body.mode === 'regenerate' ? 'regenerate' : null
+  const historyRevision = Number(body.historyRevision)
+  if (!Number.isSafeInteger(messageId) || messageId <= 0 || !mode
+    || !Number.isSafeInteger(historyRevision) || historyRevision < 0
+    || (body.content !== undefined && typeof body.content !== 'string')) {
+    ctx.status = 400
+    ctx.body = { error: 'messageId, mode, and a nonnegative historyRevision are required' }
+    return
+  }
+  const server = getChatRunServer()
+  if (!server) {
+    ctx.status = 503
+    ctx.body = { error: 'Chat runtime is unavailable' }
+    return
+  }
+  try {
+    ctx.body = await server.rewindSessionMessages(session.id, messageId, {
+      mode,
+      content: typeof body.content === 'string' ? body.content : undefined,
+      historyRevision,
+    })
+  } catch (error) {
+    messageVariantError(ctx, error)
+  }
+}
+
+export async function activateMessageVariant(ctx: any) {
+  const session = messageDeletionSession(ctx)
+  if (!session) return
+  const anchorMessageId = Number(ctx.params.messageId)
+  const body = (ctx.request.body || {}) as { variantIndex?: unknown; historyRevision?: unknown }
+  const variantIndex = Number(body.variantIndex)
+  const historyRevision = Number(body.historyRevision)
+  if (!Number.isSafeInteger(anchorMessageId) || anchorMessageId <= 0
+    || !Number.isSafeInteger(variantIndex) || variantIndex < 0
+    || !Number.isSafeInteger(historyRevision) || historyRevision < 0) {
+    ctx.status = 400
+    ctx.body = { error: 'messageId, variantIndex, and a nonnegative historyRevision are required' }
+    return
+  }
+  const server = getChatRunServer()
+  if (!server) {
+    ctx.status = 503
+    ctx.body = { error: 'Chat runtime is unavailable' }
+    return
+  }
+  try {
+    ctx.body = await server.activateSessionMessageVariant(session.id, anchorMessageId, variantIndex, historyRevision)
+  } catch (error) {
+    messageVariantError(ctx, error)
+  }
 }
 
 export async function remove(ctx: any) {
@@ -1712,6 +1808,35 @@ export async function setPushEnabled(ctx: any) {
     push_enabled: rawEnabled,
   })
   ctx.body = { ok: true, push_enabled: rawEnabled }
+}
+
+export async function setApprovalMode(ctx: any) {
+  const existing = localGetSession(ctx.params.id)
+  if (!existing) {
+    ctx.status = 404
+    ctx.body = { error: 'Session not found' }
+    return
+  }
+  if (denySessionAccess(ctx, existing)) return
+
+  const body = (ctx.request.body || {}) as { approvalMode?: unknown; approval_mode?: unknown; mode?: unknown }
+  const raw = body.approvalMode ?? body.approval_mode ?? body.mode
+  const mode = typeof raw === 'string' ? raw.trim() : ''
+  if (mode !== 'manual' && mode !== 'auto') {
+    ctx.status = 400
+    ctx.body = { error: "approvalMode must be 'manual' or 'auto'" }
+    return
+  }
+  const { setSessionApprovalMode } = await import('../public/sessions')
+  if (!setSessionApprovalMode(ctx.params.id, mode)) {
+    ctx.status = 500
+    ctx.body = { error: 'Failed to update session approval mode' }
+    return
+  }
+  getChatRunServer()?.emitSessionSettingsUpdated(ctx.params.id, {
+    approval_mode: mode,
+  })
+  ctx.body = { ok: true, approval_mode: mode }
 }
 
 export async function setWorkspace(ctx: any) {

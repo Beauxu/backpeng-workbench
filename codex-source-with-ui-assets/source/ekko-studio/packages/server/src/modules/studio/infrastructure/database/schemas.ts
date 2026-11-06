@@ -233,6 +233,7 @@ export const SESSIONS_SCHEMA: Record<string, string> = {
   is_archived: 'INTEGER NOT NULL DEFAULT 0',
   is_pinned: 'INTEGER NOT NULL DEFAULT 0',
   push_enabled: 'INTEGER NOT NULL DEFAULT 1',
+  approval_mode: "TEXT NOT NULL DEFAULT 'manual'",
   workspace: 'TEXT',
   category_id: 'INTEGER',
   history_revision: 'INTEGER NOT NULL DEFAULT 0',
@@ -270,6 +271,28 @@ export const MESSAGES_SCHEMA: Record<string, string> = {
 }
 
 export const MESSAGES_INDEX = 'CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id)'
+
+// ============================================================================
+// Session Message Variants (edit / regenerate history)
+// ============================================================================
+
+export const SESSION_MESSAGE_VARIANTS_TABLE = 'session_message_variants'
+
+export const SESSION_MESSAGE_VARIANTS_SCHEMA: Record<string, string> = {
+  session_id: 'TEXT NOT NULL',
+  anchor_message_id: 'INTEGER NOT NULL',
+  /** 0 or 1 — the stored snapshot slot for this anchor. */
+  variant_index: 'INTEGER NOT NULL',
+  messages_json: "TEXT NOT NULL DEFAULT '[]'",
+  /** 1 when the live transcript still equals this snapshot. */
+  active: 'INTEGER NOT NULL DEFAULT 0',
+  created_at: 'INTEGER NOT NULL',
+}
+
+export const SESSION_MESSAGE_VARIANTS_INDEXES = {
+  uniq_session_message_variants: 'CREATE UNIQUE INDEX IF NOT EXISTS uniq_session_message_variants ON session_message_variants(session_id, anchor_message_id, variant_index)',
+  idx_session_message_variants_anchor: 'CREATE INDEX IF NOT EXISTS idx_session_message_variants_anchor ON session_message_variants(session_id, anchor_message_id)',
+}
 
 export const SKILL_USAGE_EVENTS_TABLE = 'skill_usage_events'
 
@@ -720,6 +743,7 @@ export const APP_CONNECTIONS_SCHEMA: Record<string, string> = {
   connection_type: "TEXT NOT NULL DEFAULT 'lan'",
   user_id: 'INTEGER NOT NULL',
   push_enabled: 'INTEGER NOT NULL DEFAULT 1',
+  approval_mode: "TEXT NOT NULL DEFAULT 'manual'",
   cloud_user_id: 'INTEGER NOT NULL DEFAULT 0',
   token_hash: "TEXT NOT NULL DEFAULT ''",
   token_expires_at: 'INTEGER NOT NULL DEFAULT 0',
@@ -1768,6 +1792,9 @@ export function initAllHermesTables(): void {
     createIndexes(db, SESSION_CATEGORIES_INDEXES)
     createIndexes(db, SESSIONS_INDEXES)
     syncTable(MESSAGES_TABLE, MESSAGES_SCHEMA)
+    syncTable(SESSION_MESSAGE_VARIANTS_TABLE, SESSION_MESSAGE_VARIANTS_SCHEMA, {
+      indexes: SESSION_MESSAGE_VARIANTS_INDEXES,
+    })
     initSessionStateTables(db)
     db.exec(MESSAGES_INDEX)
     syncTable(SKILL_USAGE_EVENTS_TABLE, SKILL_USAGE_EVENTS_SCHEMA, {

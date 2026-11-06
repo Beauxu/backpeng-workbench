@@ -21,6 +21,8 @@ export default {
       "changeStatus": "Change task status: {title}",
       "updateFailed": "Could not update task status. Refresh and try again.",
       "openChat": "Open conversation",
+      "deleteTask": "Delete task: {title}",
+      "deleteTaskConfirm": "Delete task \"{title}\"? This cannot be undone.",
       "openTask": "View in conversation: {title}",
       "loading": "Loading tasks",
       "loadFailed": "Could not load tasks",
@@ -1000,6 +1002,14 @@ export default {
 
   // Chat
   chat: {
+    approvalMode: {
+      tooltip: 'Tool approval for this session',
+      manual: 'Manual approval',
+      auto: 'Auto approve',
+      manualOn: 'Manual approval on',
+      autoOn: 'Auto approve on',
+      failed: 'Failed to update the approval mode',
+    },
     selectMessages: "Select messages",
     messagesSelected: "{count} selected",
     deleteSelectedMessages: "Delete selected",
@@ -1015,6 +1025,17 @@ export default {
     messageSelectionFailed: "Unable to load message selection",
     messageDeleteFailed: "Unable to delete messages",
     messagesDeleted: "Deleted {count} items",
+    editMessage: "Edit and resend",
+    editMessagePlaceholder: "Enter to resend, Esc to cancel",
+    sendEditedMessage: "Save and resend",
+    editMessageFailed: "Edit and resend failed. Please try again.",
+    regenerate: "Regenerate",
+    regenerateFailed: "Regenerate failed. Please try again.",
+    previousVersion: "Previous version",
+    nextVersion: "Next version",
+    switchVariantFailed: "Unable to switch version. Please try again.",
+    versionActionBusy: "This conversation is running. Try again when the current run finishes.",
+    versionSwitched: "Switched to version {index}/{count}",
     screenshot: {
       shortcut: {
         settings: "Set screenshot shortcut",
@@ -3788,6 +3809,11 @@ export default {
     createFailed: 'Create failed',
     renamed: 'Renamed',
     renameFailed: 'Rename failed',
+    moved: 'Moved to "{folder}"',
+    moveFailed: 'Move failed',
+    moveConflict: 'A file with the same name already exists here; nothing was moved',
+    moveInvalid: 'A folder cannot be moved into its own subfolder',
+    selectedCount: '{count} file(s) selected',
     uploadSuccess: 'Uploaded {count} file(s)',
     uploadFailed: 'Upload failed',
     saveFailed: 'Save failed',

@@ -453,6 +453,41 @@ export const useFilesStore = defineStore('files', () => {
     await fetchEntries(undefined)
   }
 
+  /**
+   * Drag-and-drop move — the same backend "rename" call, just to a new
+   * parent. Guards: same-parent, moving into its own subtree, and names
+   * that already exist in the target folder.
+   */
+  async function moveEntry(entry: FileEntry, targetFolderPath: string): Promise<boolean> {
+    const src = String(entry.path).replace(/\/+$/, '')
+    const destFolder = String(targetFolderPath || '').replace(/\/+$/, '')
+    const name = src.split('/').pop() || ''
+    if (!name) return false
+    if (entry.isDir && destFolder && (destFolder === src || destFolder.startsWith(`${src}/`))) return false
+    const destPath = destFolder ? `${destFolder}/${name}` : name
+    if (destPath === src) return false
+    try {
+      const listing = destFolder
+        ? await filesApi.listFiles(destFolder, currentWorkspaceSessionId.value || currentWorkspaceRoomId.value ? null : currentProfile.value)
+        : null
+      const exists = listing?.entries?.some((child: FileEntry) => child.name === name)
+      if (exists) return false
+    } catch {
+      // best-effort conflict check only; the rename itself is authoritative
+    }
+    if (currentWorkspaceRoomId.value) await renameGroupWorkspaceFile(currentWorkspaceRoomId.value, src, destPath)
+    else if (currentWorkspaceSessionId.value) await renameSessionWorkspaceFile(currentWorkspaceSessionId.value, src, destPath)
+    else await filesApi.renameFile(src, destPath, currentProfile.value)
+    if (previewFile.value && isAffected(previewFile.value.path, src, entry.isDir)) {
+      previewFile.value = null
+    }
+    if (editingFile.value && isAffected(editingFile.value.path, src, entry.isDir)) {
+      editingFile.value = null
+    }
+    await fetchEntries(undefined)
+    return true
+  }
+
   async function copyEntry(entry: FileEntry, destPath: string) {
     if (currentWorkspaceRoomId.value) await copyGroupWorkspaceFile(currentWorkspaceRoomId.value, entry.path, destPath)
     else if (currentWorkspaceSessionId.value) await copySessionWorkspaceFile(currentWorkspaceSessionId.value, entry.path, destPath)
@@ -460,17 +495,38 @@ export const useFilesStore = defineStore('files', () => {
     await fetchEntries(undefined)
   }
 
-  async function uploadFiles(files: File[]) {
+  /**
+   * Upload with byte-level progress. The standard file tree uploads over
+   * multipart XHR (real `upload.onprogress`); session/group workspaces use
+   * JSON text writes and report whole-file progress after each file.
+   */
+  async function uploadFiles(
+    files: File[],
+    onProgress?: (state: filesApi.UploadProgressState) => void,
+  ): Promise<void> {
+    const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
+    const report = (sentBytes: number, currentFileIndex: number) => {
+      onProgress?.({ sentBytes, totalBytes, currentFileIndex, fileCount: files.length })
+    }
     if (!currentWorkspaceSessionId.value && !currentWorkspaceRoomId.value) {
-      await filesApi.uploadFiles(currentPath.value, files, currentProfile.value)
+      await filesApi.uploadFilesWithProgress(
+        currentPath.value,
+        files,
+        currentProfile.value,
+        (sentBytes, _total, index) => report(sentBytes, index),
+      )
       await fetchEntries(undefined)
       return
     }
-    for (const file of files) {
+    let sentBase = 0
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index]
       const path = currentPath.value ? `${currentPath.value}/${file.name}` : file.name
       const content = await file.text()
       if (currentWorkspaceRoomId.value) await writeGroupWorkspaceFile(currentWorkspaceRoomId.value, path, content)
       else await writeSessionWorkspaceFile(currentWorkspaceSessionId.value!, path, content)
+      sentBase += file.size
+      report(sentBase, index)
     }
     await fetchEntries(undefined)
   }
@@ -496,7 +552,7 @@ export const useFilesStore = defineStore('files', () => {
     fetchEntries, listEntries, fetchDirectory, navigateTo, navigateUp, selectDirectory,
     openEditor, openSessionWorkspaceEditor, openGroupWorkspaceEditor, saveEditor, closeEditor,
     openPreview, openSessionWorkspacePreview, openGroupWorkspacePreview, openRemotePreview, closePreview,
-    createDir, createFile, deleteEntry, renameEntry, copyEntry,
+    createDir, createFile, deleteEntry, renameEntry, moveEntry, copyEntry,
     uploadFiles, setSort,
   }
 })

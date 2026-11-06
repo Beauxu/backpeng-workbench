@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { NButton, NDrawer, NDrawerContent, NDropdown, NEmpty, NInput, NPagination, NSpin, useMessage } from 'naive-ui'
 import SessionTaskIcon from '@/components/common/SessionTaskIcon.vue'
-import { fetchSessionTasks, updateSessionTaskStatus, type SessionTaskListItem, type SessionTaskStatus } from '@/api/studio/session-tasks'
+import { deleteSessionTask, fetchSessionTasks, updateSessionTaskStatus, type SessionTaskListItem, type SessionTaskStatus } from '@/api/studio/session-tasks'
 import { personRequest, personTaskCanStop, stopPersonTask, type PersonTask } from '@/api/person'
 import { onPersonUpdated } from '@/api/studio/chat'
 import { useTaskDrawerLayout } from './useTaskDrawerLayout'
@@ -73,6 +73,24 @@ async function load(silent = false) {
 function refresh() {
   if (props.show && !savingIds.value.size && document.visibilityState === 'visible') void load(true)
 }
+async function removeTask(task: TaskRow) {
+  if (!task || task.personTask || savingIds.value.has(task.id)) return
+  if (!window.confirm(t('sessionTasks.deleteTaskConfirm', { title: task.title }))) return
+  savingIds.value = new Set([...savingIds.value, task.id])
+  requestSequence++
+  try {
+    await deleteSessionTask(task)
+    requestSequence++
+    if (!disposed && props.show) await load(true)
+  } catch {
+    if (!disposed) message.error(t('sessionTasks.updateFailed'))
+  } finally {
+    const next = new Set(savingIds.value)
+    next.delete(task.id)
+    savingIds.value = next
+  }
+}
+
 async function changeStatus(task: TaskRow, value: string | number) {
   if (task.personTask?.running || savingIds.value.has(task.id) || value === task.status || !['open', 'completed', 'closed'].includes(String(value))) return
   savingIds.value = new Set([...savingIds.value, task.id])
@@ -236,7 +254,7 @@ onUnmounted(() => {
                 </NDropdown>
               </td>
               <td class="time-column"><time :datetime="new Date(task.updated_at).toISOString()">{{ formatTime(task.updated_at) }}</time></td>
-              <td class="action-cell"><a class="task-open" :role="task.personTask ? 'button' : undefined" :tabindex="task.personTask ? 0 : undefined" @click="openTask(task)" @keydown.enter="openTask(task)" @keydown.space.prevent="openTask(task)" :href="taskHref(task)" :aria-label="t('sessionTasks.openChat')"><SessionTaskIcon name="open" :size="17" /></a></td>
+              <td class="action-cell"><a class="task-open" :role="task.personTask ? 'button' : undefined" :tabindex="task.personTask ? 0 : undefined" @click="openTask(task)" @keydown.enter="openTask(task)" @keydown.space.prevent="openTask(task)" :href="taskHref(task)" :aria-label="t('sessionTasks.openChat')"><SessionTaskIcon name="open" :size="17" /></a><button v-if="!task.personTask" type="button" class="task-delete" :disabled="savingIds.has(task.id)" :aria-label="t('sessionTasks.deleteTask', { title: task.title })" @click="removeTask(task)"><SessionTaskIcon name="delete" :size="16" /></button></td>
             </tr></tbody>
           </table>
         </div>
@@ -301,6 +319,9 @@ details[open] summary svg { display: block; margin: 2px 0 0 auto; transform: rot
 time { display: block; padding-top: 7px; color: $text-muted; font-size: calc(var(--font-size-base, 14px) * 11 / 14); white-space: nowrap; }
 .task-open { display: grid; place-items: center; width: 30px; height: 30px; color: $text-muted; border-radius: var(--radius-component, 5px); }
 .task-open:hover { background: rgba(var(--accent-primary-rgb), 0.05); color: $text-primary; }
+.task-delete { display: inline-grid; place-items: center; width: 30px; height: 30px; margin-left: 6px; border: 0; border-radius: var(--radius-component, 5px); color: $text-muted; background: transparent; cursor: pointer; }
+.task-delete:hover { background: rgba(var(--danger-rgb, 239, 68, 68), 0.08); color: var(--danger, #ef4444); }
+.task-delete:disabled { opacity: 0.5; cursor: default; }
 .mobile-source, .mobile-time { display: none; }
 .list-state { height: 100%; padding: 24px; text-align: center; vertical-align: middle; }
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 12px; color: $text-muted; }

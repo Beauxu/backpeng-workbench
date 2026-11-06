@@ -54,6 +54,7 @@ const props = withDefaults(defineProps<{
   highlight?: boolean
   headingIdPrefix?: string
   showForkAction?: boolean
+  showRegenerateAction?: boolean
   assistantAgent?: ChatAgentAvatar
   userProfileName?: string
   userProfileAvatar?: ProfileAvatarData | null
@@ -286,6 +287,102 @@ const canDeleteMessage = computed(() => {
   const hasAttachments = (props.message.attachments?.length || 0) > 0
   return hasContent || hasAttachments
 })
+
+// ── Edit / regenerate / version switch ──────────────────────────────
+const isUserBubble = computed(() => props.message.role === 'user' && !isSystem.value)
+const editing = ref(false)
+const editDraft = ref('')
+const submittingEdit = ref(false)
+const switchingVariant = ref(false)
+
+const canEditMessage = computed(() => isUserBubble.value
+  && !isContentBlockArray.value
+  && !(props.message.attachments?.length)
+  && !chatStore.isStreaming
+  && String(props.message.content || '').trim().length > 0)
+
+const variantAnchorId = computed<number | null>(() => {
+  const messages = chatStore.activeSession?.messages || []
+  const index = messages.findIndex(item => item.id === props.message.id)
+  let anchorId: number | null = null
+  if (isUserBubble.value) {
+    anchorId = props.message.storedMessageId ?? null
+  } else if (props.message.role === 'assistant') {
+    for (let i = (index >= 0 ? index - 1 : messages.length - 1); i >= 0; i -= 1) {
+      if (messages[i].role === 'user') {
+        anchorId = messages[i].storedMessageId ?? null
+        break
+      }
+    }
+  }
+  if (!anchorId) return null
+  // Only the tail of a turn owns the switcher; tool rows may still follow.
+  for (let i = index + 1; i < messages.length; i += 1) {
+    const role = messages[i].role
+    if (role === 'user' || role === 'assistant') return null
+  }
+  return anchorId
+})
+
+const variantSummary = computed(() => {
+  const sessionId = chatStore.activeSessionId
+  if (!sessionId || !variantAnchorId.value) return null
+  const summary = chatStore.messageVariantFor(sessionId, variantAnchorId.value)
+  return summary && summary.count > 1 ? summary : null
+})
+
+function startEdit() {
+  if (!canEditMessage.value) return
+  editDraft.value = String(props.message.content || '')
+  editing.value = true
+}
+
+function cancelEdit() {
+  editing.value = false
+  editDraft.value = ''
+}
+
+async function submitEdit() {
+  const sessionId = chatStore.activeSessionId
+  const content = editDraft.value.trim()
+  if (!sessionId || submittingEdit.value || !content) return
+  submittingEdit.value = true
+  try {
+    await chatStore.editAndResendMessage(sessionId, props.message, content)
+    editing.value = false
+  } catch (err: any) {
+    toast.error(err?.message === 'session-busy' ? t('chat.versionActionBusy') : t('chat.editMessageFailed'))
+  } finally {
+    submittingEdit.value = false
+  }
+}
+
+async function regenerateAnswer() {
+  const sessionId = chatStore.activeSessionId
+  if (!sessionId || chatStore.isStreaming) return
+  try {
+    await chatStore.regenerateMessage(sessionId, props.message)
+  } catch (err: any) {
+    toast.error(err?.message === 'session-busy' ? t('chat.versionActionBusy') : t('chat.regenerateFailed'))
+  }
+}
+
+async function switchVariant(direction: -1 | 1) {
+  const sessionId = chatStore.activeSessionId
+  const summary = variantSummary.value
+  const anchorId = variantAnchorId.value
+  if (!sessionId || !summary || !anchorId || switchingVariant.value) return
+  const next = summary.active + direction
+  if (next < 1 || next > summary.count) return
+  switchingVariant.value = true
+  try {
+    await chatStore.switchMessageVariant(sessionId, anchorId, next)
+  } catch (err: any) {
+    toast.error(err?.message === 'session-busy' ? t('chat.versionActionBusy') : t('chat.switchVariantFailed'))
+  } finally {
+    switchingVariant.value = false
+  }
+}
 
 async function deleteBubbleMessage() {
   const sessionId = chatStore.activeSessionId
@@ -1201,8 +1298,33 @@ onBeforeUnmount(() => {
               :heading-id-prefix="effectiveHeadingIdPrefix"
             />
 
+            <!-- Edit bubble: rewrites the user turn and reruns from it -->
+            <div v-if="message.role === 'user' && editing" class="message-edit-editor">
+              <textarea
+                v-model="editDraft"
+                class="message-edit-textarea"
+                rows="3"
+                :placeholder="t('chat.editMessagePlaceholder')"
+                @keydown.esc="cancelEdit"
+                @keydown.enter.exact.prevent="submitEdit"
+              />
+              <div class="message-edit-actions">
+                <button type="button" class="message-edit-cancel" :disabled="submittingEdit" @click="cancelEdit">
+                  {{ t('common.cancel') }}
+                </button>
+                <button
+                  type="button"
+                  class="message-edit-submit"
+                  :disabled="submittingEdit || !editDraft.trim()"
+                  @click="submitEdit"
+                >
+                  {{ t('chat.sendEditedMessage') }}
+                </button>
+              </div>
+            </div>
+
             <!-- Render user message content -->
-            <template v-if="message.role === 'user'">
+            <template v-if="message.role === 'user' && !editing">
               <!-- ContentBlock[] format -->
               <template v-if="isContentBlockArray">
                 <div v-if="contentFiles && contentFiles.length > 0" class="msg-attachments">
@@ -1364,6 +1486,54 @@ onBeforeUnmount(() => {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M9 17l-5-5 5-5" />
                 <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+              </svg>
+            </button>
+            <div v-if="variantSummary && !chatStore.isStreaming" class="variant-switcher">
+              <button
+                type="button"
+                class="variant-switch-btn"
+                :disabled="switchingVariant || variantSummary.active <= 1"
+                :title="t('chat.previousVersion')"
+                @click="switchVariant(-1)"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M15 5l-7 7 7 7" />
+                </svg>
+              </button>
+              <span class="variant-switch-label">{{ variantSummary.active }}/{{ variantSummary.count }}</span>
+              <button
+                type="button"
+                class="variant-switch-btn"
+                :disabled="switchingVariant || variantSummary.active >= variantSummary.count"
+                :title="t('chat.nextVersion')"
+                @click="switchVariant(1)"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+            <button
+              v-if="message.role === 'assistant' && showRegenerateAction"
+              class="regenerate-bubble-btn"
+              :disabled="chatStore.isStreaming"
+              :title="t('chat.regenerate')"
+              @click="regenerateAnswer"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <path d="M21 3v6h-6" />
+              </svg>
+            </button>
+            <button
+              v-if="canEditMessage"
+              class="edit-bubble-btn"
+              :title="t('chat.editMessage')"
+              @click="startEdit"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
               </svg>
             </button>
             <button
@@ -1904,6 +2074,8 @@ onBeforeUnmount(() => {
 .reference-bubble-btn,
 .speech-bubble-btn,
 .fork-bubble-btn,
+.edit-bubble-btn,
+.regenerate-bubble-btn,
 .delete-bubble-btn {
   display: flex;
   align-items: center;
@@ -1927,6 +2099,106 @@ onBeforeUnmount(() => {
 
 .delete-bubble-btn:hover {
   color: var(--error-color, #d03050);
+}
+
+.regenerate-bubble-btn:disabled,
+.variant-switch-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Version switcher: ‹ 1/2 › */
+.variant-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 2px;
+  border-radius: $radius-sm;
+  background: rgba(0, 0, 0, 0.04);
+  font-size: 11px;
+  line-height: 1;
+  color: inherit;
+}
+
+.variant-switch-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: $radius-sm;
+
+  &:hover:not(:disabled) {
+    background: rgba(0, 0, 0, 0.08);
+  }
+}
+
+.variant-switch-label {
+  min-width: 26px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+/* Edit bubble */
+.message-edit-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.message-edit-textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: $radius-md;
+  background: var(--bg-elevated, #fff);
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+
+  &:focus {
+    border-color: var(--accent-primary, #18a058);
+  }
+}
+
+.message-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.message-edit-cancel,
+.message-edit-submit {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: $radius-sm;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.message-edit-submit {
+  border-color: transparent;
+  background: var(--accent-primary, #18a058);
+  color: #fff;
 }
 
 .speech-bubble-btn {

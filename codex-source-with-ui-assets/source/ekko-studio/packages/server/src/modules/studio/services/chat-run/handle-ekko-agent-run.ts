@@ -70,6 +70,8 @@ export interface EkkoAgentRunSocketData {
   display_input?: string | ContentBlock[] | null
   display_role?: 'user' | 'command'
   storage_message?: string
+  /** Edit/regenerate: reuse the stored user message instead of persisting a new one. */
+  reuse_last_user_message?: boolean
   session_id?: string
   profile?: string
   provider?: string
@@ -525,7 +527,10 @@ export async function handleEkkoAgentRun(
   const inputText = contentBlocksToString(data.input)
   const displayText = displayInput == null ? '' : contentBlocksToString(displayInput)
   const storageText = data.storage_message !== undefined ? data.storage_message : displayText
-  const shouldPersistUserMessage = !skipUserMessage && displayInput !== null
+  // Edit-and-resend / regenerate reuse the user message already in history
+  // instead of appending a duplicate row.
+  const reuseLastUserMessage = data.reuse_last_user_message === true
+  const shouldPersistUserMessage = !skipUserMessage && !reuseLastUserMessage && displayInput !== null
   const now = Math.floor(Date.now() / 1000)
   const mcpServers = data.resolved_mcp_servers ?? resolveEkkoMcpServers(profile, data.mcpServers || data.mcp_servers)
   const instructions = [
@@ -1343,6 +1348,12 @@ export async function handleEkkoAgentRun(
       timeoutMs: 120_000,
       signal: abortController.signal,
       requestToolApproval: (request: AgentToolApprovalRequest) => {
+        // Per-session approval mode (approval_mode column): 'auto' skips the
+        // ask entirely so the tool executes without the user having to click.
+        const sessionIdScoped = String(sessionId || '').trim()
+        if (sessionIdScoped && storedSession?.approval_mode === 'auto') {
+          return Promise.resolve(abortController.signal.aborted ? 'deny' : 'session')
+        }
         // Internal runAndWait policy lives on the server-owned socket, never in
         // client run data. Resolve here so parallel tools need no interactive broker slot.
         const automaticChoice = socket.data?.internalToolApprovalChoice
@@ -1510,7 +1521,7 @@ export async function handleEkkoAgentRun(
         ...(callbackContext
           ? structuredClone(callbackContext.messages)
           : await toAgentMessages(compressedHistory)),
-        currentMessage,
+        ...(reuseLastUserMessage ? [] : [currentMessage]),
       ],
       ...(memoryInput ? { memoryInput } : {}),
       signal: abortController.signal,

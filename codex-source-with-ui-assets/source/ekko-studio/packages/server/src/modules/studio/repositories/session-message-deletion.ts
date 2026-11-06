@@ -2,7 +2,7 @@ import { getDb, isSqliteAvailable } from '../infrastructure/database'
 import { getCompressionSnapshot } from './compression-snapshot'
 import {
   COMPRESSION_SNAPSHOT_TABLE, MESSAGES_TABLE, SESSIONS_TABLE, TASK_PLANS_TABLE, SESSION_TASKS_TABLE,
-  WORKSPACE_RUN_CHANGES_TABLE, WORKSPACE_RUN_CHANGE_FILES_TABLE,
+  WORKSPACE_RUN_CHANGES_TABLE, WORKSPACE_RUN_CHANGE_FILES_TABLE, SESSION_MESSAGE_VARIANTS_TABLE,
 } from '../infrastructure/database/schemas'
 
 export interface MessageSelectionGroup {
@@ -105,6 +105,10 @@ export function deleteSessionMessageGroups(sessionId: string, messageIds: number
       removeChanges.run(sessionId, String(id))
       remove.run(sessionId, id)
     }
+    // Dropping an anchor also drops its saved answer versions.
+    db.prepare(`DELETE FROM ${SESSION_MESSAGE_VARIANTS_TABLE} WHERE session_id = ?
+      AND anchor_message_id IN (SELECT value FROM json_each(?))`)
+      .run(sessionId, JSON.stringify(deletedIds))
     const removePlans = db.prepare(`DELETE FROM ${TASK_PLANS_TABLE} WHERE session_id = ? AND run_id = ?`)
     for (const group of selected) {
       if (group.runMarker) removePlans.run(sessionId, group.runMarker)

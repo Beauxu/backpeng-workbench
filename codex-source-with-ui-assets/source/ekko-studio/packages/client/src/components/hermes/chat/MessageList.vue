@@ -51,6 +51,12 @@ const props = withDefaults(defineProps<{
 })
 
 const chatStore = useChatStore();
+
+// Version switchers need per-anchor counts; refresh them whenever the
+// conversation surface changes (cheap read, and it must survive reloads).
+watch(() => chatStore.activeSessionId, (sessionId) => {
+  if (sessionId) void chatStore.loadSessionMessageVariants(sessionId);
+}, { immediate: true });
 const profilesStore = useProfilesStore();
 const { t } = useI18n();
 const { toolTraceVisible } = useToolTraceVisibility();
@@ -389,6 +395,17 @@ const canForkActiveSession = computed(() => {
   const session = chatStore.activeSession;
   const hasConversation = displayMessages.value.some((message) => message.role === "user" || message.role === "assistant");
   return !!session && !session.id.startsWith("person-task-") && session.source !== "coding_agent" && session.source !== "builtin_agent" && !chatStore.isStreaming && !chatStore.isForkPending && hasConversation;
+});
+
+/** The answer that "regenerate" applies to: the last assistant turn, if it is still the tail. */
+const lastAssistantMessageId = computed(() => {
+  const messages = displayMessages.value;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role === "assistant") return message.id;
+    if (message.role === "user") return null;
+  }
+  return null;
 });
 
 const lastForkActionMessageId = computed(() => {
@@ -868,6 +885,7 @@ defineExpose({
                 :user-profile-avatar="userProfileAvatar"
                 :highlight="chatStore.focusMessageId === msg.id"
                 :show-fork-action="!selecting && canForkActiveSession && msg.id === lastForkActionMessageId"
+                :show-regenerate-action="!selecting && !chatStore.isStreaming && msg.id === lastAssistantMessageId"
               />
             </div>
             <div v-if="selecting && row.group?.deleteBlockedReason" class="message-selection-locked-hint">

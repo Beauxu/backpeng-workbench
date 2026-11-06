@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, h } from 'vue'
-import { NTree } from 'naive-ui'
+import { NTree, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useFilesStore } from '@/stores/hermes/files'
 import { gitStatusBadge, gitStatusClass } from '@/utils/hermes/workspace-git-status'
@@ -8,6 +8,7 @@ import type { FileEntry, GitFileStatus } from '@/api/studio/files'
 import type { TreeOption } from 'naive-ui'
 
 const { t } = useI18n()
+const message = useMessage()
 const filesStore = useFilesStore()
 const props = defineProps<{
   profile?: string | null
@@ -34,6 +35,8 @@ interface GitTreeOption extends TreeOption {
 const treeData = ref<GitTreeOption[]>([])
 const selectedKeys = ref<string[]>([])
 const treeInstanceKey = ref(0)
+const rootDragOver = ref(false)
+const draggedEntry = ref<FileEntry | null>(null)
 const rootGitStatus = ref<GitFileStatus>()
 const rootGitStatusCount = ref(0)
 let rootLoadSeq = 0
@@ -99,6 +102,31 @@ function handleRootClick() {
   else void filesStore.navigateTo('', { profile: effectiveProfile.value })
 }
 
+/* The root header is also a valid drop target (move back to the top level). */
+function handleRootDragEnter(event: DragEvent) {
+  event.preventDefault()
+  rootDragOver.value = true
+}
+function handleRootDragOver(event: DragEvent) {
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  rootDragOver.value = true
+}
+function handleRootDragLeave(event: DragEvent) {
+  event.preventDefault()
+  rootDragOver.value = false
+}
+
+async function handleRootDrop(event: DragEvent) {
+  event.preventDefault()
+  rootDragOver.value = false
+  const source = draggedEntry.value
+  draggedEntry.value = null
+  if (!source) return
+  if (!parentOf(source.path)) return
+  await moveInto(source, null)
+}
+
 function renderLabel({ option }: { option: TreeOption }) {
   const gitOption = option as GitTreeOption
   const label = String(option.label || '')
@@ -131,19 +159,139 @@ function renderPrefix({ option }: { option: TreeOption }) {
       ])
 }
 
+/**
+ * Drag-and-drop uses plain HTML5 events on each node instead of Naive's tree
+ * DnD: Naive only accepts "inside" drops on nodes it considers expandable and
+ * ignores collapsed lazy folders, which made every subfolder a dead target.
+ */
+const DRAG_MIME = 'application/x-ekko-tree-path'
+
+function canDropInto(source: FileEntry | null, target: FileEntry | null | undefined): boolean {
+  if (!source || !target || !target.isDir) return false
+  const src = String(source.path).replace(/\/+$/, '')
+  const dest = String(target.path).replace(/\/+$/, '')
+  if (!src || !dest || src === dest) return false
+  if (source.isDir && (dest === src || dest.startsWith(`${src}/`))) return false
+  const srcParent = src.includes('/') ? src.slice(0, src.lastIndexOf('/')) : ''
+  return srcParent !== dest
+}
+
+/**
+ * Capture-phase dragstart: the row element carries `data-path`, so the entry
+ * is resolved before Naive's own (now inert) handler can interfere.
+ */
+function handleDragStartCapture(event: DragEvent) {
+  const target = event.target as HTMLElement | null
+  const row = target?.closest?.('[data-path]') as HTMLElement | null
+  const path = row?.getAttribute('data-path') || ''
+  const option = path ? findOption(treeData.value, path) : undefined
+  if (!option) return
+  event.stopPropagation()
+  draggedEntry.value = option.entry
+  clearDropTargets()
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData(DRAG_MIME, option.entry.path)
+    event.dataTransfer.setData('text/plain', option.entry.path)
+  }
+}
+
+function handleDragEndCapture() {
+  draggedEntry.value = null
+  clearDropTargets()
+}
+
+function setDropTarget(event: DragEvent, on: boolean) {
+  const el = event.currentTarget as HTMLElement | null
+  if (el) el.classList.toggle('tree-drop-target', on)
+}
+
+function clearDropTargets() {
+  document.querySelectorAll('.tree-drop-target').forEach(el => el.classList.remove('tree-drop-target'))
+}
+
+/** Reload one already-loaded folder so moved entries disappear/appear at once. */
+async function refreshFolder(path: string) {
+  const normalized = String(path || '').replace(/\/+$/, '')
+  if (!normalized) {
+    treeData.value = await loadChildren('')
+    return
+  }
+  const option = findOption(treeData.value, normalized)
+  if (!option || !option.children) return
+  option.children = await loadChildren(normalized)
+}
+
+function parentOf(path: string): string {
+  const clean = String(path || '').replace(/\/+$/, '')
+  return clean.includes('/') ? clean.slice(0, clean.lastIndexOf('/')) : ''
+}
+
+async function moveInto(source: FileEntry, target: FileEntry | null) {
+  const destPath = target ? target.path : ''
+  const destLabel = target ? target.name : rootLabel.value
+  try {
+    const moved = await filesStore.moveEntry(source, destPath)
+    if (!moved) {
+      message.warning(t('files.moveConflict'))
+      return
+    }
+    message.success(t('files.moved', { folder: destLabel }))
+    await refreshFolder(parentOf(source.path))
+    if (destPath) await refreshFolder(destPath)
+  } catch (err: any) {
+    message.error(err?.message || t('files.moveFailed'))
+  }
+}
+
 function nodeProps({ option }: { option: TreeOption }) {
   const gitOption = option as GitTreeOption
+  const entry = gitOption.entry
   return {
     class: gitStatusClass(gitOption.gitStatus),
+    // Naive overwrites `draggable`/`onDragstart` on the row in block-line mode,
+    // so the drag origin is tracked from a capture listener on the tree root
+    // using this attribute instead.
+    'data-path': entry.path,
     onClick: () => {
-      if (gitOption.entry.isDir) return
+      if (entry.isDir) return
       selectedKeys.value = [String(gitOption.key)]
-      emit('open-entry', gitOption.entry)
+      emit('open-entry', entry)
     },
     onContextmenu: (event: MouseEvent) => {
       event.preventDefault()
       event.stopPropagation()
-      emit('contextmenu-entry', event, gitOption.entry)
+      emit('contextmenu-entry', event, entry)
+    },
+    onDragend: (event: DragEvent) => {
+      event.stopPropagation()
+      draggedEntry.value = null
+      clearDropTargets()
+    },
+    onDragenter: (event: DragEvent) => {
+      event.stopPropagation()
+      if (!canDropInto(draggedEntry.value, entry)) return
+      event.preventDefault()
+      setDropTarget(event, true)
+    },
+    onDragover: (event: DragEvent) => {
+      event.stopPropagation()
+      if (!canDropInto(draggedEntry.value, entry)) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+      setDropTarget(event, true)
+    },
+    onDragleave: (event: DragEvent) => {
+      setDropTarget(event, false)
+    },
+    onDrop: (event: DragEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      setDropTarget(event, false)
+      const source = draggedEntry.value
+      draggedEntry.value = null
+      if (!canDropInto(source, entry)) return
+      void moveInto(source as FileEntry, entry)
     },
   }
 }
@@ -176,8 +324,21 @@ watch(() => filesStore.entries, async () => {
 </script>
 
 <template>
-  <div class="file-tree">
-    <div class="tree-header" :class="gitStatusClass(rootGitStatus)" :title="workspaceKey || rootLabel" @click="handleRootClick">
+  <div
+    class="file-tree"
+    @dragstart.capture="handleDragStartCapture"
+    @dragend.capture="handleDragEndCapture"
+  >
+    <div
+      class="tree-header"
+      :class="[gitStatusClass(rootGitStatus), { 'root-drop-over': rootDragOver }]"
+      :title="workspaceKey || rootLabel"
+      @click="handleRootClick"
+      @dragenter="handleRootDragEnter"
+      @dragover="handleRootDragOver"
+      @dragleave="handleRootDragLeave"
+      @drop="handleRootDrop"
+    >
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
         <path d="M1.5 3.5h5l1.5 2h6.5v7.5h-13z" />
       </svg>
@@ -200,6 +361,7 @@ watch(() => filesStore.entries, async () => {
       :node-props="nodeProps"
       :theme-overrides="treeThemeOverrides"
       :indent="6"
+      :draggable="true"
       expand-on-click
       block-line
       @update:selected-keys="handleSelect"
@@ -229,6 +391,11 @@ watch(() => filesStore.entries, async () => {
   &:hover {
     background-color: rgba(var(--accent-primary-rgb), 0.06);
   }
+
+  &.root-drop-over {
+    background-color: rgba(var(--accent-primary-rgb), 0.14);
+    box-shadow: inset 0 0 0 1px rgba(var(--accent-primary-rgb), 0.5);
+  }
 }
 
 .tree-root-label {
@@ -236,6 +403,12 @@ watch(() => filesStore.entries, async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+:deep(.tree-drop-target) {
+  background-color: rgba(var(--accent-primary-rgb), 0.16);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-primary-rgb), 0.55);
+  border-radius: 4px;
 }
 
 :deep(.tree-node-label) {

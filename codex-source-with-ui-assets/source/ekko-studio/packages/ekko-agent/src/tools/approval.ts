@@ -149,6 +149,7 @@ export class EkkoToolApprovalService {
   private readonly timeoutMs: number
   private readonly permanentAllow = new Set<string>()
   private readonly sessionAllow = new Map<string, Set<string>>()
+  private readonly sessionMode = new Map<string, boolean>()
 
   constructor(options: EkkoToolApprovalServiceOptions) {
     this.configPath = options.configPath
@@ -156,6 +157,21 @@ export class EkkoToolApprovalService {
     this.timeoutMs = positiveInteger(options.timeoutMs, DEFAULT_TOOL_APPROVAL_TIMEOUT_MS)
     for (const key of readPermanentAllowlist(this.configPath)) this.permanentAllow.add(key)
     this.authorize = this.authorizeToolCall.bind(this)
+  }
+
+  /**
+   * Per-session approval override: true = ask before sensitive calls,
+   * false = auto-approve for that session only. Falls back to the global flag.
+   */
+  setSessionEnabled(sessionId: string, enabled: boolean): void {
+    const id = String(sessionId || '').trim()
+    if (!id) return
+    this.sessionMode.set(id, enabled)
+  }
+
+  isSessionEnabled(sessionId: string, fallback = true): boolean {
+    const id = String(sessionId || '').trim()
+    return id && this.sessionMode.has(id) ? this.sessionMode.get(id)! : fallback
   }
 
   permanentAllowlist(): string[] {
@@ -175,7 +191,9 @@ export class EkkoToolApprovalService {
     input: Record<string, unknown>,
     context: AgentToolContext = {},
   ): Promise<AgentToolAuthorizationDecision> {
-    if (!this.enabled) return { approved: true, scope: 'safe' }
+    if (!this.isSessionEnabled(String(context.sessionId || '').trim(), this.enabled)) {
+      return { approved: true, scope: 'safe' }
+    }
     const requirement = toolApprovalRequirement(toolName, input)
     if (!requirement) return { approved: true, scope: 'safe' }
 

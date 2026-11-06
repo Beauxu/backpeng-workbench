@@ -1,13 +1,20 @@
 import { deploymentUrl } from '@/utils/deployment-url'
 import { chatSessionAgentAvatar, PERSON_AVATAR } from '@/utils/chat-agent-avatar'
-import { deleteSessionMessages, type MessageDeletionResult } from '@/api/studio/sessions'
+import {
+  activateSessionMessageVariant,
+  deleteSessionMessages,
+  fetchSessionMessageVariants,
+  rewindSessionMessage,
+  type MessageDeletionResult,
+  type MessageVariantSummary,
+} from '@/api/studio/sessions'
 import { isNativeCodingAgent } from '@/utils/agent-catalog'
 import { historySessionSource, isBuiltinEkkoSession } from '@/utils/hermes/session-agent'
 import { isKnownEkkoSessionCommand } from '@/utils/hermes/bridge-session-commands'
 import { normalizeRunUsage, type RunUsageSummary } from '@/utils/run-usage'
 import { mergeTaskPlanMessages, type TaskPlanSnapshot } from '@/utils/task-plan'
 import { startRunViaSocket, onUnobservedRunStarted, resumeSession, registerSessionHandlers, unregisterSessionHandlers, getChatRunSocket, respondToolApproval, onPeerUserMessage, onSessionCommand, onSessionTitleUpdated, onSessionWorkspaceUpdated, onSessionSettingsUpdated, onRunUsageUpdated, respondClarify, type ChatRunTransport, type RunEvent, type ResumeSessionPayload, type StartRunRequest, type ContentBlock as ContentBlockImport } from '@/api/studio/chat'
-import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPushEnabled as persistSessionPushEnabled, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
+import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPushEnabled as persistSessionPushEnabled, setSessionApprovalMode as persistSessionApprovalMode, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
 import { getActiveProfileName } from '@/api/client'
 import { onAuthInvalidated } from '@/api/auth-invalidation'
 import { inferCodingAgentApiMode, normalizeCodingAgentApiMode, type ChatCodingAgentId } from '@/api/coding-agents'
@@ -508,6 +515,7 @@ export interface Session {
   isPinned?: boolean
   isArchived?: boolean
   pushEnabled?: boolean
+  approvalMode?: 'manual' | 'auto'
   workspace?: string | null
   categoryId?: number | null
   isLocalOnly?: boolean
@@ -1235,6 +1243,7 @@ export function mapHermesSession(s: SessionSummary): Session {
     isPinned: Boolean(s.is_pinned),
     isArchived: Boolean(s.is_archived),
     pushEnabled: Boolean(s.push_enabled),
+    approvalMode: s.approval_mode === 'auto' ? 'auto' : 'manual',
     workspace: s.workspace || null,
     categoryId: s.category_id ?? null,
   }
@@ -2027,6 +2036,121 @@ function createChatState(scopedSessionId?: string) {
     const session = sessions.value.find(item => item.id === sessionId)
     const result = await deleteSessionMessages(sessionId, messageIds, historyRevision, session?.profile)
     applyMessageDeletion(sessionId, result)
+    return result
+  }
+
+  /** sessionId → (anchor message id → version summary) for the edit/regenerate switcher. */
+  const messageVariants = ref<Record<string, Record<string, MessageVariantSummary>>>({})
+
+  function setSessionMessageVariants(sessionId: string, variants: Record<string, MessageVariantSummary>) {
+    messageVariants.value = { ...messageVariants.value, [sessionId]: variants || {} }
+  }
+
+  function messageVariantFor(sessionId: string, anchorMessageId?: number | null): MessageVariantSummary | null {
+    if (!anchorMessageId) return null
+    return messageVariants.value[sessionId]?.[String(anchorMessageId)] || null
+  }
+
+  async function loadSessionMessageVariants(sessionId: string) {
+    const target = sessions.value.find(s => s.id === sessionId)
+    try {
+      const state = await fetchSessionMessageVariants(sessionId, target?.profile)
+      setSessionMessageVariants(sessionId, state.variants || {})
+      if (Number.isSafeInteger(state.historyRevision)) {
+        messageHistoryRevisions.set(sessionId, Math.max(messageHistoryRevisions.get(sessionId) ?? 0, state.historyRevision))
+      }
+      return state
+    } catch {
+      // Version history is an enhancement; never block the transcript on it.
+      return null
+    }
+  }
+
+  function messageHistoryRevisionFor(sessionId: string): number {
+    return messageHistoryRevisions.get(sessionId) ?? sessions.value.find(s => s.id === sessionId)?.historyRevision ?? 0
+  }
+
+  function isHistoryRevisionConflict(error: unknown): boolean {
+    return /history changed/i.test(String((error as any)?.message || ''))
+  }
+
+  /** Run a mutation against the current revision; on 409 resync once and retry. */
+  async function withRevisionRetry<T>(sessionId: string, action: () => Promise<T>): Promise<T> {
+    try {
+      return await action()
+    } catch (error) {
+      if (!isHistoryRevisionConflict(error)) throw error
+      await loadSessionMessageVariants(sessionId)
+      await refreshActiveSession()
+      return await action()
+    }
+  }
+
+  async function rewindMessage(
+    sessionId: string,
+    message: { role?: string; content?: string; storedMessageId?: number },
+    options: { mode: 'edit' | 'regenerate'; content?: string },
+  ) {
+    const storedId = await resolveStoredMessageId(sessionId, message)
+    if (!storedId) throw new Error('message-not-found')
+    if (!messageHistoryRevisions.has(sessionId)) await loadSessionMessageVariants(sessionId)
+    const target = sessions.value.find(s => s.id === sessionId)
+    const result = await withRevisionRetry(sessionId, () => rewindSessionMessage(sessionId, storedId, {
+      mode: options.mode,
+      content: options.content,
+      historyRevision: messageHistoryRevisionFor(sessionId),
+    }, target?.profile))
+    messageHistoryRevisions.set(sessionId, result.historyRevision)
+    const targetSession = sessions.value.find(s => s.id === sessionId)
+    if (targetSession) targetSession.historyRevision = result.historyRevision
+    if (result.variants) setSessionMessageVariants(sessionId, result.variants)
+    await refreshActiveSession()
+    return result
+  }
+
+  /** Edit a user message, drop everything after it, and rerun from the edited text. */
+  async function editAndResendMessage(
+    sessionId: string,
+    message: { role?: string; content?: string; storedMessageId?: number },
+    content: string,
+  ) {
+    const text = content.trim()
+    if (!text) return null
+    if (isSessionWorking(sessionId)) throw new Error('session-busy')
+    await rewindMessage(sessionId, message, { mode: 'edit', content: text })
+    await sendMessage(text, undefined, { reuseLastUserMessage: true })
+    return true
+  }
+
+  /** Regenerate the answer that follows `message`'s user turn. */
+  async function regenerateMessage(
+    sessionId: string,
+    message: { role?: string; content?: string; storedMessageId?: number },
+  ) {
+    if (isSessionWorking(sessionId)) throw new Error('session-busy')
+    const result = await rewindMessage(sessionId, message, { mode: 'regenerate' })
+    await sendMessage(result.anchor_content, undefined, { reuseLastUserMessage: true })
+    return true
+  }
+
+  /** Switch an anchor to another stored version (1-based position from `messageVariantFor`). */
+  async function switchMessageVariant(sessionId: string, anchorMessageId: number, position: number) {
+    if (isSessionWorking(sessionId)) throw new Error('session-busy')
+    const summary = messageVariantFor(sessionId, anchorMessageId)
+    if (!summary) return null
+    const slot = summary.slots[position - 1]
+    if (slot == null) return null
+    if (!messageHistoryRevisions.has(sessionId)) await loadSessionMessageVariants(sessionId)
+    const target = sessions.value.find(s => s.id === sessionId)
+    const result = await withRevisionRetry(sessionId, () => activateSessionMessageVariant(sessionId, anchorMessageId, {
+      variantIndex: slot,
+      historyRevision: messageHistoryRevisionFor(sessionId),
+    }, target?.profile))
+    messageHistoryRevisions.set(sessionId, result.historyRevision)
+    const targetSession = sessions.value.find(s => s.id === sessionId)
+    if (targetSession) targetSession.historyRevision = result.historyRevision
+    if (result.variants) setSessionMessageVariants(sessionId, result.variants)
+    await refreshActiveSession()
     return result
   }
 
@@ -3115,6 +3239,13 @@ function createChatState(scopedSessionId?: string) {
       applyMessageDeletion(sid, evt as unknown as MessageDeletionResult)
       return
     }
+    if ((evt as any).action === 'messages_rewound' || (evt as any).action === 'message_variant_activated') {
+      const revision = Number((evt as any).historyRevision)
+      if (Number.isSafeInteger(revision)) messageHistoryRevisions.set(sid, revision)
+      if ((evt as any).variants) setSessionMessageVariants(sid, (evt as any).variants)
+      void refreshActiveSession({ canApply: () => !isSessionWorking(sid) })
+      return
+    }
     const target = sessions.value.find(s => s.id === sid)
     const action = (evt as any).action as string | undefined
     const command = String((evt as any).command || '').toLowerCase()
@@ -3849,9 +3980,14 @@ function createChatState(scopedSessionId?: string) {
     })
   }
 
-  async function sendMessage(content: string, attachments?: Attachment[]) {
+  async function sendMessage(
+    content: string,
+    attachments?: Attachment[],
+    options: { reuseLastUserMessage?: boolean } = {},
+  ) {
     const generation = runtimeGeneration
     if ((!content.trim() && !(attachments && attachments.length > 0))) return
+    const reuseLastUserMessage = options.reuseLastUserMessage === true
 
     primeNotificationSoundIfEnabled()
 
@@ -3888,7 +4024,7 @@ function createChatState(scopedSessionId?: string) {
       if (pendingForkCommands.value.has(sid)) return
       pendingForkCommands.value = new Set(pendingForkCommands.value).add(sid)
     }
-    const shouldQueue = wasLiveBeforeSend && (
+    const shouldQueue = !reuseLastUserMessage && wasLiveBeforeSend && (
       (!isBridgeSlashCommand && !isBuiltinSlashCommand) ||
       isBridgePlanCommand ||
       isBridgeSkillCommand ||
@@ -3910,19 +4046,26 @@ function createChatState(scopedSessionId?: string) {
       systemType: isSessionSlashCommand ? 'command' : undefined,
     }
 
-    const pendingIds = pendingUserMessageIds.get(sid) || new Set<string>()
-    pendingIds.add(userMsg.id)
-    pendingUserMessageIds.set(sid, pendingIds)
+    // Edit-resend / regenerate: the user message already lives in history, so
+    // there is no local echo and no queue slot to track.
+    if (!reuseLastUserMessage) {
+      const pendingIds = pendingUserMessageIds.get(sid) || new Set<string>()
+      pendingIds.add(userMsg.id)
+      pendingUserMessageIds.set(sid, pendingIds)
+    }
 
     if (shouldQueue) {
       enqueueUserMessage(sid, userMsg)
-    } else {
+    } else if (!reuseLastUserMessage) {
       addMessage(sid, userMsg)
       updateSessionTitle(sid)
       if (shouldOptimisticallyShowRunStatus) {
         setRunStartedAt(sid, Date.now())
         serverWorking.value.add(sid)
       }
+    } else if (shouldOptimisticallyShowRunStatus) {
+      setRunStartedAt(sid, Date.now())
+      serverWorking.value.add(sid)
     }
     clearMessageReference(sid)
 
@@ -4026,7 +4169,8 @@ function createChatState(scopedSessionId?: string) {
           provider: group.provider,
           models: group.models,
         })),
-        queue_id: userMsg.id,
+        queue_id: reuseLastUserMessage ? undefined : userMsg.id,
+        ...(reuseLastUserMessage ? { reuse_last_user_message: true } : {}),
         workspace: activeSession.value?.workspace || undefined,
         category_id: activeSession.value?.categoryId ?? null,
         source: sessionSource,
@@ -5791,6 +5935,23 @@ function createChatState(scopedSessionId?: string) {
     return write
   }
 
+  async function setSessionApprovalMode(sessionId: string, mode: 'manual' | 'auto'): Promise<boolean> {
+    const target = sessions.value.find(s => s.id === sessionId)
+    const activeTarget = activeSession.value?.id === sessionId ? activeSession.value : null
+    const session = target || activeTarget
+    if (!session) return false
+    const previous = session.approvalMode || 'manual'
+    if (target) target.approvalMode = mode
+    if (activeTarget) activeTarget.approvalMode = mode
+    if (session.isLocalOnly) return true
+    const ok = await persistSessionApprovalMode(sessionId, mode)
+    if (!ok) {
+      if (target) target.approvalMode = previous
+      if (activeTarget) activeTarget.approvalMode = previous
+    }
+    return ok
+  }
+
   async function setSessionPushEnabled(sessionId: string, enabled: boolean): Promise<boolean> {
     const target = sessions.value.find(s => s.id === sessionId)
     const activeTarget = activeSession.value?.id === sessionId ? activeSession.value : null
@@ -5905,6 +6066,12 @@ function createChatState(scopedSessionId?: string) {
     refreshSessionListOnly,
     refreshActiveSession,
     deleteMessages,
+    messageVariants,
+    messageVariantFor,
+    loadSessionMessageVariants,
+    editAndResendMessage,
+    regenerateMessage,
+    switchMessageVariant,
     backfillStoredMessageIds,
     resolveStoredMessageId,
     getThinkingObservation,
@@ -5917,6 +6084,7 @@ function createChatState(scopedSessionId?: string) {
     loadWorkspaceRunChangeFile,
     setSessionReasoningEffort,
     setSessionPushEnabled,
+    setSessionApprovalMode,
     setRuntimeMode,
   }
 }

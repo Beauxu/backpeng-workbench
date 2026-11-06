@@ -28,6 +28,8 @@ const BRIGHTNESS_KEY = 'hermes_brightness'
 const STYLE_KEY = 'hermes_style'
 const AUTH_TOKEN_KEY = 'hermes_api_key'
 const CUSTOM_THEME_CACHE_PREFIX = 'hermes_theme_customization_v1'
+/** Shared key with the workbench (same origin, so localStorage is shared). */
+const WORKBENCH_THEME_KEY = 'workbench-theme'
 
 const DEFAULT_SERVER_THEME: UserThemeSettings = {
   fontSize: DEFAULT_THEME_FONT_SIZE,
@@ -358,9 +360,38 @@ function applyPreferences() {
   if (serverTheme.value.brightness) brightness.value = serverTheme.value.brightness
   if (serverTheme.value.style) style.value = serverTheme.value.style
   localStorage.setItem(BRIGHTNESS_KEY, brightness.value)
+  // Mirror the choice for the workbench UI (same origin).
+  localStorage.setItem(WORKBENCH_THEME_KEY, brightness.value)
   localStorage.setItem(STYLE_KEY, style.value)
   applyClasses()
 }
+
+let bridgeStarted = false
+/**
+ * Bidirectional bridge to the workbench theme (light/night/auto).
+ * The workbench has no per-account server persistence, so this is a local
+ * follow only: the shared key is the single source of truth on this origin.
+ * On startup the shared key wins over a local-only Ekko server value, since
+ * the Ekko server default is 'system' which is indistinguishable from "never set".
+ */
+function startWorkbenchThemeBridge() {
+  if (bridgeStarted) return
+  bridgeStarted = true
+  const adoptFromWorkbench = (value: string | null) => {
+    if (value !== 'light' && value !== 'dark' && value !== 'auto') return
+    const mode = value as BrightnessMode
+    if (mode === brightness.value) return
+    brightness.value = mode
+    localStorage.setItem(BRIGHTNESS_KEY, mode)
+    applyClasses()
+  }
+  window.addEventListener('storage', (event: StorageEvent) => {
+    if (event.key === WORKBENCH_THEME_KEY) adoptFromWorkbench(event.newValue)
+  })
+  adoptFromWorkbench(localStorage.getItem(WORKBENCH_THEME_KEY))
+}
+
+startWorkbenchThemeBridge()
 
 function restoreCommittedTheme() {
   serverTheme.value = committedTheme

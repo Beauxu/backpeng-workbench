@@ -71,6 +71,26 @@ const props = withDefaults(defineProps<{
 
 const composerSession = computed(() => props.draft ? null : chatStore.activeSession)
 const submitting = ref(false)
+const approvalMode = computed<'manual' | 'auto'>(() => composerSession.value?.approvalMode === 'auto' ? 'auto' : 'manual')
+const approvalUpdating = ref(false)
+
+async function toggleApprovalMode() {
+  const session = composerSession.value
+  if (!session || approvalUpdating.value) return
+  const next = approvalMode.value === 'auto' ? 'manual' : 'auto'
+  approvalUpdating.value = true
+  try {
+    const ok = await chatStore.setSessionApprovalMode(session.id, next)
+    if (!ok) dialog.error({
+      title: t('common.error'),
+      content: t('chat.approvalMode.failed'),
+      positiveText: t('common.confirm'),
+    })
+    else message.success(next === 'auto' ? t('chat.approvalMode.autoOn') : t('chat.approvalMode.manualOn'))
+  } finally {
+    approvalUpdating.value = false
+  }
+}
 
 const emit = defineEmits<{
   modelClick: [event: MouseEvent]
@@ -1466,6 +1486,28 @@ function openAttachmentPreview(attachment: Attachment) {
               </div>
             </div>
           </NPopover>
+
+          <NTooltip trigger="hover" :disabled="isMobileViewport">
+            <template #trigger>
+              <NButton
+                quaternary
+                size="tiny"
+                class="approval-mode-button"
+                :class="{ active: approvalMode === 'manual' }"
+                :disabled="props.draft || !composerSession || approvalUpdating"
+                @click="toggleApprovalMode"
+              >
+                <template #icon>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z" />
+                    <path d="M9 12l2 2 4-4" />
+                  </svg>
+                </template>
+                <span class="approval-mode-label">{{ t(approvalMode === 'manual' ? 'chat.approvalMode.manual' : 'chat.approvalMode.auto') }}</span>
+              </NButton>
+            </template>
+            {{ t('chat.approvalMode.tooltip') }}
+          </NTooltip>
 
         </div>
         <div class="input-actions">

@@ -37,8 +37,8 @@ export class GlobalEkkoAgent {
   readonly createdAt = Date.now()
   lastUsedAt = this.createdAt
   runCount = 0
+  readonly setup: EkkoAgentSetup
   private readonly options: GlobalEkkoAgentOptions
-  private readonly setup: EkkoAgentSetup
   private readonly skillDirectory: string
   private readonly logDirectory: string
   private readonly workspaceDirectory: string

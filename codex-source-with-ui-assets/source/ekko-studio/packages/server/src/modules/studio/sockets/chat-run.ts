@@ -56,6 +56,11 @@ import { logger } from '../public/logging'
 import { getSystemPrompt } from '../public/runs/prompt'
 import { clearSessionMessages, deleteSession, getSession, getSessionMetadata, listSessions, updateMessageDisplayContent } from '../repositories/session-store'
 import { deleteSessionMessageGroups } from '../repositories/session-message-deletion'
+import {
+  activateSessionMessageVariant,
+  listSessionMessageVariants,
+  rewindSessionMessages,
+} from '../repositories/session-message-variants'
 import { listWorkspaceRunChangesForAssistantMessages } from '../repositories/workspace-run-changes-store'
 import { getSessionCategory } from '../repositories/session-category-store'
 import { getActiveProfileName, getProfileDir, listProfileNamesFromDisk } from '../public/profile-config'
@@ -1020,6 +1025,8 @@ export class ChatRunSocket {
       display_input?: string | ContentBlock[] | null
       display_role?: 'user' | 'command'
       storage_message?: string
+      /** Edit/regenerate: reuse the user message already stored in history. */
+      reuse_last_user_message?: boolean
       session_id?: string
       model?: string
       instructions?: string
@@ -1162,6 +1169,16 @@ export class ChatRunSocket {
             socket.emit('run.failed', { session_id: data.session_id, queue_id: data.queue_id, error: 'Run device binding failed' })
             return
           }
+          if (state.isWorking && data.reuse_last_user_message) {
+            // Regenerate/edit-resend rewinds history, so it can never queue.
+            socket.emit('run.failed', {
+              event: 'run.failed',
+              session_id: data.session_id,
+              queue_id: data.queue_id,
+              error: 'Wait for the current run to finish before regenerating',
+            })
+            return
+          }
           if (state.isWorking) {
             const queueId = data.queue_id || `queue_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
             state.queue.push({
@@ -1233,7 +1250,7 @@ export class ChatRunSocket {
         // Release admission after queueing/reserving, before the model run finishes.
         releaseAdmission()
         try {
-          await this.executeRun(socket, data, runProfile, false, undefined, pushTargetId)
+          await this.executeRun(socket, data, runProfile, data.reuse_last_user_message === true, undefined, pushTargetId)
         } catch (err) {
           const payload = {
             event: 'run.failed',
@@ -1783,6 +1800,7 @@ export class ChatRunSocket {
       display_input?: string | ContentBlock[] | null
       display_role?: 'user' | 'command'
       storage_message?: string
+      reuse_last_user_message?: boolean
       session_id?: string
       model?: string
       provider?: string
@@ -3339,6 +3357,77 @@ export class ChatRunSocket {
       event: 'session.command', session_id: sessionId, action: 'messages_deleted', ok: true, ...result,
     })
     return result
+  }
+
+  getSessionMessageVariants(sessionId: string) {
+    return listSessionMessageVariants(sessionId)
+  }
+
+  /**
+   * Edit-and-resend / regenerate: snapshot the run segment after the anchor,
+   * truncate it, and let the client start a run that reuses the stored user
+   * message (`reuse_last_user_message`). The snapshot stays switchable.
+   */
+  async rewindSessionMessages(
+    sessionId: string,
+    messageId: number,
+    options: { mode: 'edit' | 'regenerate'; content?: string; historyRevision: number },
+  ) {
+    await this.assertSessionMessagesEditable(sessionId)
+    this.assertSessionMessageEditIdle(sessionId)
+    const fixedTokens = getSessionContextOverhead(sessionId, this.sessionMap.get(sessionId))
+    const result = rewindSessionMessages({
+      sessionId,
+      messageId,
+      mode: options.mode,
+      content: options.content,
+      expectedRevision: options.historyRevision,
+    })
+    const contextTokens = refreshContextUsageAfterDeletion(sessionId, fixedTokens)
+    // The cached runtime transcript no longer matches the database.
+    this.sessionMap.delete(sessionId)
+    logger.info({
+      sessionId,
+      messageId,
+      mode: options.mode,
+      anchorMessageId: result.anchor_message_id,
+      deleted: result.deleted,
+      historyRevision: result.historyRevision,
+    }, '[chat-run-socket] session messages rewound')
+    this.nsp.to(`session:${sessionId}`).emit('session.command', {
+      event: 'session.command', session_id: sessionId, action: 'messages_rewound', ok: true,
+      ...result, variants: listSessionMessageVariants(sessionId),
+    })
+    return { ...result, contextTokens: contextTokens ?? null, variants: listSessionMessageVariants(sessionId) }
+  }
+
+  /** Switch the live answer segment to one of the stored snapshots. */
+  async activateSessionMessageVariant(
+    sessionId: string,
+    anchorMessageId: number,
+    variantIndex: number,
+    historyRevision: number,
+  ) {
+    await this.assertSessionMessagesEditable(sessionId)
+    this.assertSessionMessageEditIdle(sessionId)
+    const fixedTokens = getSessionContextOverhead(sessionId, this.sessionMap.get(sessionId))
+    const result = activateSessionMessageVariant({
+      sessionId, anchorMessageId, variantIndex, expectedRevision: historyRevision,
+    })
+    const contextTokens = refreshContextUsageAfterDeletion(sessionId, fixedTokens)
+    this.sessionMap.delete(sessionId)
+    logger.info({
+      sessionId,
+      anchorMessageId,
+      variantIndex,
+      restored: result.restored,
+      historyRevision: result.historyRevision,
+    }, '[chat-run-socket] session message variant activated')
+    this.nsp.to(`session:${sessionId}`).emit('session.command', {
+      event: 'session.command', session_id: sessionId, action: 'message_variant_activated', ok: true,
+      ...result, variants: listSessionMessageVariants(sessionId),
+    })
+    return { ...result, contextTokens: contextTokens ?? null, variants: listSessionMessageVariants(sessionId) }
   }
 
   clearSessionHistory(sessionId: string, options: { historyAlreadyCleared?: boolean } = {}): { deleted: number; hadMemoryState: boolean } {

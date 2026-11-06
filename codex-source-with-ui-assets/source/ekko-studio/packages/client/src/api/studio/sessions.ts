@@ -29,6 +29,7 @@ export interface SessionSummary {
   is_pinned?: number | boolean
   is_archived?: number | boolean
   push_enabled?: number | boolean
+  approval_mode?: 'manual' | 'auto' | string
   message_count: number
   tool_call_count: number
   input_tokens: number
@@ -84,6 +85,65 @@ export function deleteSessionMessages(sessionId: string, messageIds: number[], h
   return request<MessageDeletionResult>(`/api/studio/sessions/${encodeURIComponent(sessionId)}/messages/batch-delete${query}`, {
     method: 'POST', body: JSON.stringify({ messageIds, historyRevision }),
   })
+}
+
+export interface MessageVariantSummary {
+  count: number
+  active: number
+  slots: number[]
+}
+
+export interface MessageVariantState {
+  variants: Record<string, MessageVariantSummary>
+  historyRevision: number
+}
+
+export interface MessageRewindResult {
+  anchor_message_id: number
+  anchor_content: string
+  deleted: number
+  historyRevision: number
+  contextTokens?: number | null
+  variants?: Record<string, MessageVariantSummary>
+}
+
+export interface MessageVariantActivationResult {
+  anchor_message_id: number
+  restored: number
+  historyRevision: number
+  contextTokens?: number | null
+  variants?: Record<string, MessageVariantSummary>
+}
+
+export function fetchSessionMessageVariants(sessionId: string, profile?: string) {
+  const query = profile ? `?profile=${encodeURIComponent(profile)}` : ''
+  return request<MessageVariantState>(`/api/studio/sessions/${encodeURIComponent(sessionId)}/message-variants${query}`)
+}
+
+export function rewindSessionMessage(
+  sessionId: string,
+  messageId: number,
+  payload: { mode: 'edit' | 'regenerate'; content?: string; historyRevision: number },
+  profile?: string,
+) {
+  const query = profile ? `?profile=${encodeURIComponent(profile)}` : ''
+  return request<MessageRewindResult>(
+    `/api/studio/sessions/${encodeURIComponent(sessionId)}/messages/${messageId}/rewind${query}`,
+    { method: 'POST', body: JSON.stringify(payload) },
+  )
+}
+
+export function activateSessionMessageVariant(
+  sessionId: string,
+  anchorMessageId: number,
+  payload: { variantIndex: number; historyRevision: number },
+  profile?: string,
+) {
+  const query = profile ? `?profile=${encodeURIComponent(profile)}` : ''
+  return request<MessageVariantActivationResult>(
+    `/api/studio/sessions/${encodeURIComponent(sessionId)}/messages/${anchorMessageId}/variant${query}`,
+    { method: 'POST', body: JSON.stringify(payload) },
+  )
 }
 
 export interface SessionContextMessage {
@@ -586,6 +646,18 @@ export async function setSessionPushEnabled(id: string, pushEnabled: boolean): P
     await request(`/api/studio/sessions/${encodeURIComponent(id)}/push-enabled`, {
       method: 'POST',
       body: JSON.stringify({ pushEnabled }),
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function setSessionApprovalMode(id: string, approvalMode: 'manual' | 'auto'): Promise<boolean> {
+  try {
+    await request(`/api/studio/sessions/${encodeURIComponent(id)}/approval-mode`, {
+      method: 'POST',
+      body: JSON.stringify({ approvalMode }),
     })
     return true
   } catch {

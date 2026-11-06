@@ -78,6 +78,84 @@ export async function copyFile(srcPath: string, destPath: string, profile?: stri
   })
 }
 
+/**
+ * Upload files one by one over XHR so per-file progress (bytes sent vs total)
+ * can be reported and re-shown in the UI. fetch() cannot expose upload progress.
+ */
+export interface UploadProgressState {
+  sentBytes: number
+  totalBytes: number
+  currentFileIndex: number
+  fileCount: number
+}
+
+/** Upload files one by one over XHR so per-file progress (bytes sent vs total)
+ * can be reported and re-shown in the UI. fetch() cannot expose upload progress.
+ */
+export async function uploadFilesWithProgress(
+  targetDir: string,
+  files: File[],
+  profile: string | null | undefined,
+  onProgress: (sentBytes: number, totalBytes: number, currentFileIndex: number) => void,
+): Promise<{ name: string; path: string }[]> {
+  const base = getBaseUrlValue()
+  const params = new URLSearchParams()
+  if (targetDir) params.set('path', targetDir)
+  appendProfile(params, profile)
+  const query = params.toString()
+  const url = `${base}/api/studio/files/upload${query ? `?${query}` : ''}`
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
+  const uploaded: { name: string; path: string }[] = []
+  let sentBase = 0
+
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index]
+    const formData = new FormData()
+    formData.append('file', file)
+
+    const headers: Record<string, string> = {}
+    const token = getApiKey()
+    if (token) headers['Authorization'] = `Bearer ${token}`
+    const explicitProfile = normalizeProfile(profile)
+    const profileName = explicitProfile || getActiveProfileName()
+    if (profileName && !explicitProfile) headers['X-Hermes-Profile'] = profileName
+
+    const result = await new Promise<{ name: string; path: string }[]>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', url)
+      for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value)
+      xhr.upload.onprogress = event => {
+        if (!event.lengthComputable) return
+        onProgress(sentBase + event.loaded, totalBytes, index)
+      }
+      xhr.onerror = () => reject(new Error('Upload failed'))
+      xhr.onload = () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          let message = `Upload failed: ${xhr.status}`
+          try {
+            const body = JSON.parse(xhr.responseText)
+            message = body.error || message
+          } catch { /* keep default */ }
+          reject(new Error(message))
+          return
+        }
+        try {
+          const data = JSON.parse(xhr.responseText)
+          resolve(data.files || [])
+        } catch {
+          reject(new Error('Upload failed: invalid response'))
+        }
+      }
+      xhr.send(formData)
+    })
+    uploaded.push(...result)
+    sentBase += file.size
+    onProgress(sentBase, totalBytes, index)
+  }
+
+  return uploaded
+}
+
 export async function uploadFiles(targetDir: string, files: File[], profile?: string | null): Promise<{ name: string; path: string }[]> {
   const base = getBaseUrlValue()
   const formData = new FormData()
