@@ -32,6 +32,7 @@ import canvas_store
 from openlist_sessions import clear_openlist_session, is_course_path
 from sqlite_migration import migrate_sqlite_tables
 from toolbox_server import ToolboxRoutesMixin
+from control import events, presence
 from control.gateway import route_control
 from hermes_diagnostics import (
     accept_client_attempt_event,
@@ -648,6 +649,16 @@ def publish_notification(
             "SELECT id,event_type,title,body,target_url,created_at,read_at FROM notifications WHERE id=?",
             (notification_id,),
         ).fetchone()
+        if inserted:
+            events.record(
+                conn,
+                events.KIND_NOTIFICATION,
+                ts=created_at,
+                entity="notification",
+                entity_id=notification_id,
+                source="system",
+                payload={"event_type": event_type, "title": title.strip(), "url": url},
+            )
     notification = dict(row)
     if inserted:
         PUSH_EXECUTOR.submit(copy_context().run, dispatch_notification_push, notification_id)
@@ -1268,6 +1279,26 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             clear_hermes_sessions_for_attempt(attempt_id)
         self.send_json(200, {"ok": True})
 
+    def send_presence_snapshot(self):
+        sessions = presence.snapshot()
+        self.send_json(200, {
+            "present": any(item.get("active") for item in sessions),
+            "sessions": sessions,
+            "ttl_seconds": presence.TTL_SECONDS,
+            "now": utc_now(),
+        })
+
+    def record_presence_heartbeat(self):
+        try:
+            data = self.body_json(max_bytes=4096)
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        user = self._auth_user or {}
+        entry = presence.touch(f"user:{user.get('id')}", data)
+        self.send_json(200, {"ok": True, "presence": entry})
+
     def workspace_data(self):
         with db_connect() as conn:
             identities = [dict(x) for x in conn.execute("SELECT * FROM identities ORDER BY id")]
@@ -1310,6 +1341,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         if path.startswith("/api/"):
             if not self.require_auth():
+                return
+            if path == "/api/presence":
+                self.send_presence_snapshot()
                 return
             if path == "/api/hermes/context":
                 query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
@@ -1559,6 +1593,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             if not self.require_auth():
                 return
+        if path == "/api/presence/heartbeat":
+            self.record_presence_heartbeat()
+            return
         if path == "/api/toolbox/text":
             self.create_toolbox_text()
             return
@@ -2480,6 +2517,16 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             cur = conn.execute("INSERT INTO tasks(identity_id,title,due_at,done,created_at,updated_at) VALUES(?,?,?,0,?,?)", (identity_id, title, due_at, utc_now(), utc_now()))
             row = conn.execute("SELECT * FROM tasks WHERE id=?", (cur.lastrowid,)).fetchone()
+            events.record(
+                conn,
+                events.KIND_TASK_CREATED,
+                ts=utc_now(),
+                entity="task",
+                entity_id=cur.lastrowid,
+                source="ui",
+                actor="owner",
+                payload={"title": title, "identity_id": identity_id, "due_at": due_at},
+            )
         self.send_json(201, {"task": dict(row)})
 
     def update_task(self, task_id: int, data: dict):
@@ -2507,6 +2554,20 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         allowed["updated_at"] = utc_now()
         with db_connect() as conn:
             cur = conn.execute("UPDATE tasks SET " + ",".join(f"{k}=?" for k in allowed) + " WHERE id=?", (*allowed.values(), task_id))
+            if cur.rowcount:
+                events.record(
+                    conn,
+                    events.KIND_TASK_UPDATED,
+                    ts=allowed["updated_at"],
+                    entity="task",
+                    entity_id=task_id,
+                    source="ui",
+                    actor="owner",
+                    payload={
+                        "changed": sorted(key for key in allowed if key != "updated_at"),
+                        "after": {key: value for key, value in allowed.items() if key != "updated_at"},
+                    },
+                )
         self.send_json(200 if cur.rowcount else 404, {"ok": bool(cur.rowcount)})
 
     def save_ai_config(self, data: dict):

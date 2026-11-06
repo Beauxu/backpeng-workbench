@@ -372,7 +372,7 @@
     const el = document.createElement('div'); el.className = `toast ${kind}`; el.textContent = message;
     $('#toastRoot').appendChild(el); setTimeout(() => el.remove(), 3200);
   };
-  state.control={entries:[],pending:[],loading:false,error:'',timer:null};
+  state.control={entries:[],pending:[],loading:false,error:'',timer:null,showReads:false};
   async function api(url, method='GET', body, options={}) {
     const opts = {method, credentials:'same-origin', headers:{'Accept':'application/json'}};
     if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
@@ -657,6 +657,7 @@
   }
   function render() {
     if (!state.data) return;
+    sendPresence(false);
     if(state.control.timer){clearInterval(state.control.timer);state.control.timer=null;}
     overviewLayoutCleanup?.();
     overviewLayoutCleanup=null;
@@ -858,8 +859,25 @@
     const results=[...tasks.map(x=>({kind:'task',item:x})),...identities.map(x=>({kind:'identity',item:x}))];
     return `<div class="search-view-head"><h1>${esc(t('searchTitle'))}</h1><span class="search-query">“${esc(state.query)}”</span></div>${results.length?`<div class="search-results">${results.map(r=>r.kind==='task'?`<div class="search-result" data-open-identity="${r.item.identity_id}"><span class="section-heading-icon">${icon('doc')}</span><div class="search-result-main"><div class="search-result-title">${esc(r.item.title)}</div><div class="search-result-meta">${esc(dueLabel(r.item.due_at)||t('allTasks'))} · ${esc(identity(r.item.identity_id)?.name||'')}</div></div>${identityTag(r.item.identity_id)}${icon('chevron')}</div>`:`<div class="search-result" data-open-identity="${r.item.id}"><span class="plan-icon ${colorOf(r.item)}">${icon(iconName(r.item))}</span><div class="search-result-main"><div class="search-result-title">${esc(r.item.name)}</div><div class="search-result-meta">${esc(r.item.description||'')}</div></div>${icon('chevron')}</div>`).join('')}</div>`:`<div class="card search-empty">${esc(t('noResults'))} ${esc(t('searchEmpty'))}</div>`}`;
   }
+  // ------------------------------------------------------------- 在不在
+  const presenceState={sentAt:0,lastInteraction:Date.now()};
+  ['pointerdown','keydown','wheel','touchstart'].forEach(name=>document.addEventListener(name,()=>{presenceState.lastInteraction=Date.now();},true));
+  function presencePayload(){
+    const identityId=state.route.kind==='identity'?state.route.id:null;
+    return {view:state.route.kind+(identityId?':'+identityId:''),identity_id:identityId||null,visible:!document.hidden,idle_seconds:Math.round((Date.now()-presenceState.lastInteraction)/1000)};
+  }
+  function sendPresence(force){
+    if(!state.data)return;
+    const now=Date.now();
+    if(!force&&now-presenceState.sentAt<15000)return;
+    presenceState.sentAt=now;
+    api('/api/presence/heartbeat','POST',presencePayload()).catch(()=>{});
+  }
+  setInterval(()=>{if(!document.hidden)sendPresence(true);},30000);
+  document.addEventListener('visibilitychange',()=>sendPresence(true));
+
   // --------------------------------------------------------------- AI 动作
-  const CONTROL_LABELS={'workbench.search_capabilities':'发现能力','workbench.get_context':'读取上下文','workbench.get_module':'读取模块','workbench.get_identity':'读取身份','workbench.list_tasks':'读待办','workbench.create_task':'新建任务','workbench.update_task':'修改任务','workbench.notify':'发通知','workbench.delete_task':'删除任务','workbench.undo':'撤销','workbench.apply_receipt':'确认执行'};
+  const CONTROL_LABELS={'workbench.search_capabilities':'发现能力','workbench.get_context':'读取上下文','workbench.get_presence':'读在不在','workbench.get_module':'读取模块','workbench.get_identity':'读取身份','workbench.list_tasks':'读待办','workbench.create_task':'新建任务','workbench.update_task':'修改任务','workbench.notify':'发通知','workbench.delete_task':'删除任务','workbench.undo':'撤销','workbench.apply_receipt':'确认执行'};
   function controlLabel(name){return CONTROL_LABELS[name]||String(name||'').replace('workbench.','');}
   function controlClock(ts){const d=new Date(ts);if(Number.isNaN(d.getTime()))return String(ts||'');const pad=n=>String(n).padStart(2,'0');const today=new Date();const sameDay=d.toDateString()===today.toDateString();return (sameDay?'':`${d.getMonth()+1}/${d.getDate()} `)+`${pad(d.getHours())}:${pad(d.getMinutes())}`;}
   function controlArgsText(args){if(!args)return '（无参数）';const keys=Object.keys(args);if(!keys.length)return '（无参数）';return keys.map(k=>`${k}=${typeof args[k]==='object'?JSON.stringify(args[k]):String(args[k])}`).join(' · ');}
@@ -884,10 +902,16 @@
     </article>`).join('')+`</div>`;
   }
   function renderControlTimeline(){
-    const entries=state.control.entries||[];
+    const all=state.control.entries||[];
     const head=`<h2 class="control-block-title">${icon('chart')}<span>动作时间线</span></h2>`;
     if(state.control.error)return head+`<p class="control-error">${esc(state.control.error)}</p>`;
-    if(!entries.length)return head+`<p class="control-empty">还没有记录。让 Ekko 建一条待办试试。</p>`;
+    if(!all.length)return head+`<p class="control-empty">还没有记录。让 Ekko 建一条待办试试。</p>`;
+    const isRead=entry=>entry.tier==='T0'&&!entry.diff;
+    const writes=all.filter(entry=>!isRead(entry));
+    const reads=all.filter(isRead);
+    const entries=state.control.showReads?writes.concat(reads):writes;
+    const readToggle=reads.length?`<button class="control-link" data-control-reads="1">${state.control.showReads?'收起读取记录':`显示 ${reads.length} 条读取记录`}</button>`:'';
+    if(!entries.length)return head+`<p class="control-empty">最近只有只读操作（读待办、读上下文），没有改动过数据。</p>`+`<div class="control-row-foot">${readToggle}</div>`;
     return head+entries.map(entry=>{
       const rejected=entry.result&&entry.result.rejected;
       let status;
@@ -895,13 +919,14 @@
       else if(!entry.ok)status=`<span class="control-chip fail">失败</span>`;
       else if(entry.undone_at)status=`<span class="control-chip undone">已撤销</span>`;
       else if(entry.result&&Object.keys(entry.result).some(key=>key.startsWith('would_')))status=`<span class="control-chip">仅预览</span>`;
+      else if(entry.tier==='T0')status=`<span class="control-chip">已读取</span>`;
       else status=`<span class="control-chip ok">已执行</span>`;
       const undone='';
       const undo=entry.undoable&&!entry.undone_at&&!rejected?`<button class="control-link" data-control-undo="${esc(entry.receipt)}">撤销</button>`:'';
       const diff=entry.diff?`<pre class="control-diff" hidden data-control-diff="${esc(entry.receipt)}">${esc(controlDiffText(entry.diff))}</pre>`:'';
       const detail=entry.diff?`<button class="control-link" data-control-detail="${esc(entry.receipt)}" title="查看这一步具体改动了哪些字段">看改动</button>`:'';
       return `<article class="control-row ${entry.ok?'':'fail'}${entry.undone_at?' undone':''}"><div class="control-row-main"><span class="control-tier ${esc(entry.tier||'')}">${esc(entry.tier||'')}</span><strong>${esc(controlLabel(entry.capability))}</strong>${status}${undone}<span class="control-actor">${esc(String(entry.actor||'').replace(/^(agent|user):/,''))}</span><time>${esc(controlClock(entry.ts))}</time></div><p class="control-args">${esc(controlArgsText(entry.args))}</p>${diff}<div class="control-row-foot">${undo}${detail}</div></article>`;
-    }).join('');
+    }).join('')+(readToggle?`<div class="control-row-foot">${readToggle}</div>`:'');
   }
   function paintControl(){
     if(state.route.kind!=='control')return;
@@ -913,7 +938,7 @@
   async function loadControl(){
     if(state.route.kind==='control'&&!state.control.entries.length){const p=$('#controlPendingBlock');if(p)p.innerHTML='<p class="control-empty">正在读取…</p>';}
     try{
-      const [audit,pending]=await Promise.all([api('/api/control/audit?limit=40'),api('/api/control/pending')]);
+      const [audit,pending]=await Promise.all([api('/api/control/audit?limit=100'),api('/api/control/pending')]);
       state.control.entries=audit.entries||[];
       state.control.pending=pending.pending||[];
       state.control.error='';
@@ -1515,6 +1540,7 @@
     const controlRejectBtn=e.target.closest('[data-control-reject]');if(controlRejectBtn){await controlReject(controlRejectBtn.dataset.controlReject);return;}
     const controlUndoBtn=e.target.closest('[data-control-undo]');if(controlUndoBtn){await controlUndo(controlUndoBtn.dataset.controlUndo);return;}
     if(e.target.closest('#controlRefresh')){await loadControl();return;}
+    if(e.target.closest('[data-control-reads]')){state.control.showReads=!state.control.showReads;paintControl();return;}
     const controlDetail=e.target.closest('[data-control-detail]');if(controlDetail){const box=$(`[data-control-diff="${controlDetail.dataset.controlDetail}"]`);if(box){box.hidden=!box.hidden;controlDetail.textContent=box.hidden?'看改动':'收起';}return;}
     const markRead=e.target.closest('[data-notification-read]');if(markRead){try{await api(`/api/notifications/${Number(markRead.dataset.notificationRead)}`,'PUT',{read:true});await refreshNotifications();}catch(err){toast(err.message,'error');}return;}
     if(e.target.closest('#markAllNotificationsRead')){try{await api('/api/notifications/read-all','PUT',{});await refreshNotifications();}catch(err){toast(err.message,'error');}return;}

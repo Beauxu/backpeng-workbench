@@ -5,6 +5,7 @@ import ipaddress
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -332,6 +333,11 @@ class WorkbenchSmokeTest(unittest.TestCase):
         status, data = self.call("/api/data")
         self.assertTrue(next(x for x in data["tasks"] if x["id"] == task_id)["done"])
 
+
+        # The journal must capture hand-made UI edits too, not just agent calls.
+        # (The HTTP-level check lives in EventJournalHttpTest, which sets up its
+        # own server so it does not depend on the legacy setup path above.)
+
         status, _ = self.call("/api/settings", "PUT", {"language": "en", "app_name": "Peng's Desk"})
         self.assertEqual(status, 200)
         status, data = self.call("/api/data")
@@ -413,6 +419,87 @@ class WorkbenchSmokeTest(unittest.TestCase):
         self.assertEqual(status, 429)
         status, _ = self.call("/api/status")
         self.assertEqual(status, 200)
+
+
+class EventJournalHttpTest(unittest.TestCase):
+    """Hand-made UI edits must land in control_events with source="ui"."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory(prefix="journal-http-")
+        cls.data_dir = Path(cls.temp.name)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            cls.port = sock.getsockname()[1]
+        cls.base = f"http://127.0.0.1:{cls.port}"
+        env = os.environ.copy()
+        env.update({"WORKBENCH_DATA_DIR": str(cls.data_dir), "WORKBENCH_HOST": "127.0.0.1", "PORT": str(cls.port), "WORKBENCH_COOKIE_SECURE": "0"})
+        cls.proc = subprocess.Popen([sys.executable, str(ROOT / "server.py")], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cls.jar = http.cookiejar.CookieJar()
+        cls.client = build_opener(HTTPCookieProcessor(cls.jar))
+        for _ in range(60):
+            try:
+                with cls.client.open(cls.base + "/health", timeout=1) as response:
+                    if response.status == 200:
+                        break
+            except Exception:
+                if cls.proc.poll() is not None:
+                    raise RuntimeError("Test server exited before becoming ready")
+                time.sleep(.1)
+        else:
+            raise RuntimeError("Test server did not become ready")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        try:
+            cls.proc.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            cls.proc.kill()
+            cls.proc.wait(timeout=4)
+        cls.temp.cleanup()
+
+    def call(self, path, method="GET", body=None):
+        headers = {"Accept": "application/json"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        if method.upper() != "GET":
+            headers["Origin"] = self.base
+        request = Request(self.base + path, data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers)
+        try:
+            with self.client.open(request, timeout=5) as response:
+                raw = response.read()
+                return response.status, json.loads(raw) if raw else {}
+        except HTTPError as exc:
+            raw = exc.read()
+            return exc.code, json.loads(raw) if raw else {}
+
+    def test_ui_task_edits_are_journalled(self):
+        status, _ = self.call("/api/setup", "POST", {"password": "test-passphrase-839"})
+        self.assertEqual(status, 200)
+        status, data = self.call("/api/data")
+        self.assertEqual(status, 200)
+        identity_id = data["identities"][0]["id"]
+
+        status, created = self.call("/api/tasks", "POST", {"title": "手改的任务", "identity_id": identity_id, "due_at": ""})
+        self.assertEqual(status, 201)
+        task_id = created["task"]["id"]
+        status, _ = self.call(f"/api/tasks/{task_id}", "PUT", {"done": True})
+        self.assertEqual(status, 200)
+
+        with sqlite3.connect(self.data_dir / "workbench.db") as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT kind,source,entity_id,payload_json FROM control_events WHERE entity_id=? ORDER BY id",
+                (str(task_id),),
+            ).fetchall()
+        self.assertEqual([row["kind"] for row in rows], ["task.created", "task.updated"])
+        self.assertEqual({row["source"] for row in rows}, {"ui"})
+        self.assertEqual(json.loads(rows[0]["payload_json"])["title"], "手改的任务")
+
+        status, served = self.call("/api/data")
+        self.assertEqual(status, 200)
+        self.assertTrue(next(item for item in served["tasks"] if item["id"] == task_id)["done"])
 
 
 if __name__ == "__main__":

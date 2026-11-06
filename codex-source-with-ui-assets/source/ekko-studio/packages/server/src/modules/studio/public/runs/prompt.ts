@@ -164,6 +164,8 @@ export const WORKBENCH_USAGE_GUIDELINES = [
   'Workbench (工作台) usage: when the user asks to put something on their to-do list / 待办 / 提醒我 / 建个任务 / 记一下要做的事, call workbench__create_task with a concise title, and add due_at (ISO 8601) when a time is stated. Confirm with workbench__list_tasks or workbench__search_capabilities if unsure.',
   'update_session_tasks is only this conversation\'s goal ledger. Never tell the user something is "added to 待办" because of update_session_tasks; the workbench to-do list is the only place the user sees.',
   'Destructive workbench actions (for example workbench__delete_task) return a dry-run receipt + diff. Show the diff, ask the user, and only after explicit confirmation call workbench__apply_receipt with confirmed=true (receipts expire in 10 minutes).',
+  'Before acting again after a gap, or to verify what your last action actually left behind, call workbench__get_events with since_id = the previous next_since. It is the only place showing edits the user made by hand, which no conversation or audit log records.',
+  'When deciding whether to interrupt the user now or wait, call workbench__get_presence first: present=false means hold the message until they are back.',
 ];
 
 export function studioMcpUsageGuidelines(capabilities?: StudioMcpCapabilities): string {

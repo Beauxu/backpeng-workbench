@@ -17,7 +17,7 @@ import hashlib
 import json
 from typing import Any
 
-MANIFEST_VERSION = "1.0.0"
+MANIFEST_VERSION = "1.2.0"
 
 _TASK_ID = {"type": "integer", "minimum": 1}
 _IDENTITY_ID = {"type": "integer", "minimum": 1}
@@ -58,7 +58,40 @@ CAPABILITIES: list[dict] = [
         "when": "每一轮开始需要知道‘身体’现在什么状态时调用一次即可。",
         "when_not": "同一轮内不要重复调用，它反映的是快照。",
         "params": _schema(task_limit={"type": "integer", "minimum": 1, "maximum": 50, "optional": True}),
-        "returns": "{user,identities,tasks,modules,settings}",
+        "returns": "{now,presence,identities,open_tasks,task_counts,modules,settings,latest_event_id}",
+    },
+    {
+        "name": "workbench.get_presence",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "读取用户此刻是否在工作台前，以及他正在看哪个页面。",
+        "when": "要决定现在该不该打扰用户、消息该等还是该发、要不要问一句时调用。",
+        "when_not": "只是看任务或身份状态时用 get_context，不必单独调它。",
+        "params": _schema(),
+        "returns": "{present:bool,sessions:[{view,identity_id,idle_seconds,visible,age_seconds,active}]}（心跳超过 120 秒即视为不在）",
+    },
+    {
+        "name": "workbench.get_events",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "读取工作台自上次数到的事件（谁改了什么），含用户手动做的改动。",
+        "when": "开工前想先知道这段空档里发生了什么、或要确认自己上一步的改动是否被用户改回来了。",
+        "when_not": "要的是当前状态快照而不是变化过程时用 get_context。",
+        "params": _schema(
+            since_id={
+                "type": "integer",
+                "minimum": 0,
+                "optional": True,
+                "description": "上次拿到的 next_since；不传则从最早还没被裁掉的事件开始",
+            },
+            limit={"type": "integer", "minimum": 1, "maximum": 200, "optional": True},
+            kinds={
+                "type": "string",
+                "optional": True,
+                "description": "逗号分隔的事件前缀，如 task. 或 task.created,notification.",
+            },
+        ),
+        "returns": "{events:[{id,ts,kind,entity,entity_id,source,actor,payload}],next_since:int,has_more:bool,latest_id:int}",
     },
     {
         "name": "workbench.list_modules",

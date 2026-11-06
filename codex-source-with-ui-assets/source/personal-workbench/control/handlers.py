@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from control import audit, manifest
+from control import audit, events, manifest
 
 
 def _row_to_dict(row) -> dict:
@@ -61,14 +61,60 @@ def get_context(ctx, args, dry_run):
         row["key"]: row["value"]
         for row in conn.execute("SELECT key,value FROM app_settings ORDER BY key").fetchall()
     }
+    from control import presence  # in-process hint; never blocks
+
+    sessions = presence.snapshot()
     return {
         "result": {
             "now": _iso_now(),
+            "presence": {
+                "present": any(item.get("active") for item in sessions),
+                "sessions": sessions,
+            },
             "identities": identities,
             "open_tasks": open_tasks,
             "task_counts": {"open": int(counts.get(0, 0)), "done": int(counts.get(1, 0))},
             "modules": discover_modules(),
             "settings": settings,
+            # Cursor for get_events: pass it back as since_id to see what changed
+            # after this snapshot.
+            "latest_event_id": events.latest_id(conn),
+        },
+        "diff": None,
+        "undo": None,
+    }
+
+
+def get_presence(ctx, args, dry_run):
+    from control import presence
+
+    sessions = presence.snapshot()
+    return {
+        "result": {
+            "present": any(item.get("active") for item in sessions),
+            "sessions": sessions,
+            "ttl_seconds": presence.TTL_SECONDS,
+            "idle_active_seconds": presence.IDLE_ACTIVE_SECONDS,
+        },
+        "diff": None,
+        "undo": None,
+    }
+
+
+def get_events(ctx, args, dry_run):
+    """What changed since the caller last looked — including the owner's own edits."""
+    conn = ctx["conn"]
+    since_id = int(args.get("since_id") or 0)
+    limit = int(args.get("limit") or 50)
+    kinds = args.get("kinds")
+    if isinstance(kinds, str):
+        kinds = [item.strip() for item in kinds.split(",") if item.strip()]
+    page = events.list_since(conn, since_id=since_id, limit=limit, kinds=kinds)
+    return {
+        "result": {
+            **page,
+            "latest_id": events.latest_id(conn),
+            "since_id": since_id,
         },
         "diff": None,
         "undo": None,
@@ -157,6 +203,16 @@ def create_task(ctx, args, dry_run):
         "SELECT id,identity_id,title,due_at,done FROM tasks WHERE id=?", (cur.lastrowid,)
     ).fetchone()
     task = _row_to_dict(row)
+    events.record(
+        conn,
+        events.KIND_TASK_CREATED,
+        ts=now,
+        entity="task",
+        entity_id=task["id"],
+        source="agent",
+        actor=ctx.get("session_id") or ctx.get("actor"),
+        payload={"title": task["title"], "identity_id": task["identity_id"], "due_at": task["due_at"]},
+    )
     return {
         "result": {"task": task},
         "diff": {"create": {"table": "tasks", "row": task}},
@@ -205,6 +261,16 @@ def update_task(ctx, args, dry_run):
     after = conn.execute(
         "SELECT id,identity_id,title,due_at,done FROM tasks WHERE id=?", (task_id,)
     ).fetchone()
+    events.record(
+        conn,
+        events.KIND_TASK_UPDATED,
+        ts=_iso_now(),
+        entity="task",
+        entity_id=task_id,
+        source="agent",
+        actor=ctx.get("session_id") or ctx.get("actor"),
+        payload={"changed": sorted(changes), "after": changes},
+    )
     return {
         "result": {"task": _row_to_dict(after), "changed": sorted(changes)},
         "diff": diff,
@@ -218,13 +284,15 @@ def update_task(ctx, args, dry_run):
 
 def notify_user(ctx, args, dry_run):
     from server import publish_notification  # deferred import
+    from control import presence
 
+    present = presence.is_present()
     title = args["title"].strip()
     body = str(args.get("body") or "").strip()
     url = str(args.get("url") or "/")
     if dry_run:
         return {
-            "result": {"would_notify": {"title": title, "body": body}},
+            "result": {"would_notify": {"title": title, "body": body}, "user_present": present},
             "diff": {"create": {"table": "notifications", "title": title, "body": body}},
             "undo": None,
         }
@@ -238,7 +306,7 @@ def notify_user(ctx, args, dry_run):
     )
     notification_id = (notification or {}).get("id")
     return {
-        "result": {"notification": notification},
+        "result": {"notification": notification, "user_present": present},
         "diff": {"create": {"table": "notifications", "id": notification_id, "title": title}},
         "undo": {"op": "delete_notification", "id": notification_id} if notification_id else None,
     }
@@ -258,6 +326,16 @@ def delete_task(ctx, args, dry_run):
     if dry_run:
         return {"result": {"would_delete": task}, "diff": diff, "undo": None}
     conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+    events.record(
+        conn,
+        events.KIND_TASK_DELETED,
+        ts=_iso_now(),
+        entity="task",
+        entity_id=task_id,
+        source="agent",
+        actor=ctx.get("session_id") or ctx.get("actor"),
+        payload={"title": task.get("title")},
+    )
     return {
         "result": {"deleted": task},
         "diff": diff,
@@ -268,6 +346,8 @@ def delete_task(ctx, args, dry_run):
 HANDLERS = {
     "workbench.search_capabilities": search_capabilities,
     "workbench.get_context": get_context,
+    "workbench.get_presence": get_presence,
+    "workbench.get_events": get_events,
     "workbench.list_modules": list_modules,
     "workbench.list_identities": list_identities,
     "workbench.list_tasks": list_tasks,
@@ -280,7 +360,20 @@ HANDLERS = {
 
 def apply_undo(conn, payload: dict) -> dict:
     op = payload.get("op")
+
+    def _note(kind, entity_id, extra=None):
+        events.record(
+            conn,
+            kind,
+            ts=_iso_now(),
+            entity="task" if kind.startswith("task.") else "notification",
+            entity_id=entity_id,
+            source="undo",
+            payload={"undo_op": op, **(extra or {})},
+        )
+
     if op == "delete_task_row":
+        _note(events.KIND_TASK_DELETED, int(payload["id"]))
         conn.execute("DELETE FROM tasks WHERE id=?", (int(payload["id"]),))
         return {"op": op, "affected": 1}
     if op == "restore_task_fields":
@@ -290,9 +383,11 @@ def apply_undo(conn, payload: dict) -> dict:
             f"UPDATE tasks SET {assignments}, updated_at=? WHERE id=?",
             (*fields.values(), _iso_now(), int(payload["id"])),
         )
+        _note(events.KIND_TASK_UPDATED, int(payload["id"]), {"changed": sorted(fields)})
         return {"op": op, "affected": 1}
     if op == "restore_task":
         row = payload["row"]
+        _note(events.KIND_TASK_CREATED, int(row["id"]), {"title": row.get("title")})
         conn.execute(
             "INSERT INTO tasks(id,identity_id,title,due_at,done,created_at,updated_at) "
             "VALUES(?,?,?,?,?,?,?)",

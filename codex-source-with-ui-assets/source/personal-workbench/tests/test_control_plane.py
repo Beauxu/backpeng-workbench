@@ -4,6 +4,7 @@ import http.client
 import json
 import sys
 import tempfile
+import time
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import server as workbench_server  # noqa: E402
-from control import audit, handlers, manifest, policy  # noqa: E402
+from control import audit, events, handlers, manifest, policy, presence  # noqa: E402
 
 
 class ManifestTests(unittest.TestCase):
@@ -419,6 +420,137 @@ class HttpTests(unittest.TestCase):
             if entry["capability"] == "workbench.create_task" and entry["undoable"]:
                 return entry["receipt"]
         self.fail("no undoable create_task found")
+
+
+class PresenceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.patch = patch.object(workbench_server, "DATA_DIR", Path(self.tmp.name))
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        self.conn = workbench_server.db_connect()
+        workbench_server.initialize_db()
+        self.conn.commit()
+        self.addCleanup(self.conn.close)
+        self.addCleanup(presence.clear)
+        presence.clear()
+
+    def test_heartbeat_makes_user_present_then_expires(self):
+        now = time.time()
+        presence.touch("user:1", {"view": "overview", "idle_seconds": 5}, now=now)
+        self.assertTrue(presence.is_present("user:1", now=now + 10))
+        fresh = presence.snapshot("user:1", now=now + 10)
+        self.assertEqual(fresh["view"], "overview")
+        self.assertEqual(fresh["age_seconds"], 10)
+        self.assertFalse(presence.is_present("user:1", now=now + presence.TTL_SECONDS + 5))
+
+    def test_hidden_tab_counts_as_away(self):
+        now = time.time()
+        presence.touch("user:1", {"view": "identity:2", "visible": False}, now=now)
+        self.assertFalse(presence.is_present("user:1", now=now + 1))
+        presence.touch("user:1", {"view": "identity:2", "visible": True, "idle_seconds": 3600}, now=now)
+        self.assertFalse(presence.is_present("user:1", now=now + 1))
+
+    def test_bad_payload_never_raises(self):
+        entry = presence.touch("user:1", {"view": "x" * 500, "identity_id": "nope", "idle_seconds": -3})
+        self.assertEqual(len(entry["view"]), presence._MAX_VIEW)
+        self.assertIsNone(entry["identity_id"])
+        self.assertEqual(entry["idle_seconds"], 0)
+
+    def test_get_presence_capability_reports_state(self):
+        presence.touch("user:1", {"view": "today", "idle_seconds": 3})
+        ctx = {"conn": self.conn, "actor": "agent:test", "session_id": "s1", "dry_run": False}
+        result = handlers.get_presence(ctx, {}, False)["result"]
+        self.assertTrue(result["present"])
+        self.assertEqual(result["sessions"][0]["view"], "today")
+        presence.clear()
+        self.assertFalse(handlers.get_presence(ctx, {}, False)["result"]["present"])
+
+    def test_context_and_notify_carry_presence(self):
+        presence.touch("user:1", {"view": "overview"})
+        ctx = {"conn": self.conn, "actor": "agent:test", "session_id": "s1", "dry_run": False}
+        context = handlers.get_context(ctx, {}, False)["result"]
+        self.assertTrue(context["presence"]["present"])
+        queued = handlers.notify_user(ctx, {"title": "到了"}, True)["result"]
+        self.assertTrue(queued["user_present"])
+
+    def test_manifest_exposes_presence_as_read_only(self):
+        entry = manifest.get("workbench.get_presence")
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry["tier"], "T0")
+        self.assertIn("workbench:read", entry["scopes"])
+
+
+class EventJournalTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.patch = patch.object(workbench_server, "DATA_DIR", Path(self.tmp.name))
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        workbench_server.initialize_db()
+        self.conn = workbench_server.db_connect()
+        self.addCleanup(self.conn.close)
+        self.ctx = {"conn": self.conn, "actor": "agent:test", "session_id": "s1"}
+
+    def _events(self, **args):
+        self.conn.commit()  # release the write lock: publish_notification opens its own connection
+        return handlers.get_events(self.ctx, args, False)["result"]
+
+    def _cursor(self):
+        # DB_PATH is module-level, so this suite shares the dev database; never
+        # assume an empty journal, always advance a cursor.
+        return events.latest_id(self.conn)
+
+    def test_agent_writes_are_journalled_and_cursor_advances(self):
+        cursor = self._cursor()
+        task = handlers.create_task(self.ctx, {"title": "记事件"}, False)["result"]["task"]
+        first = self._events(since_id=cursor)
+        self.assertEqual([item["kind"] for item in first["events"]], ["task.created"])
+        self.assertEqual(first["events"][0]["source"], "agent")
+        self.assertEqual(first["events"][0]["entity_id"], str(task["id"]))
+        self.assertEqual(first["events"][0]["payload"]["title"], "记事件")
+
+        handlers.update_task(self.ctx, {"task_id": task["id"], "done": True}, False)
+        second = self._events(since_id=first["next_since"])
+        self.assertEqual([item["kind"] for item in second["events"]], ["task.updated"])
+        self.assertEqual(second["events"][0]["payload"]["changed"], ["done"])
+
+    def test_undo_is_journalled_with_its_own_source(self):
+        cursor = self._cursor()
+        out = handlers.create_task(self.ctx, {"title": "反悔"}, False)
+        handlers.apply_undo(self.conn, out["undo"])
+        page = self._events(since_id=cursor)
+        self.assertEqual([item["kind"] for item in page["events"]], ["task.created", "task.deleted"])
+        self.assertEqual(page["events"][1]["source"], "undo")
+
+    def test_dry_run_leaves_no_trace(self):
+        cursor = self._cursor()
+        handlers.create_task(self.ctx, {"title": "只是试试"}, True)
+        self.assertEqual(self._events(since_id=cursor)["events"], [])
+
+    def test_kind_filter_and_paging(self):
+        cursor = self._cursor()
+        for index in range(3):
+            handlers.create_task(self.ctx, {"title": f"任务{index}-{cursor}"}, False)
+        self.conn.commit()
+        handlers.notify_user(self.ctx, {"title": "提醒"}, False)
+        only_tasks = self._events(since_id=cursor, kinds="task.")
+        self.assertEqual(len(only_tasks["events"]), 3)
+        self.assertTrue(all(item["kind"].startswith("task.") for item in only_tasks["events"]))
+        page = self._events(since_id=cursor, limit=2)
+        self.assertEqual(len(page["events"]), 2)
+        self.assertTrue(page["has_more"])
+        self.assertEqual(page["next_since"], page["events"][-1]["id"])
+        rest = self._events(since_id=page["next_since"], kinds="")
+        self.assertEqual([item["kind"] for item in rest["events"]][:2], ["task.created", "notification.sent"])
+
+    def test_manifest_exposes_events_as_read_only(self):
+        entry = manifest.get("workbench.get_events")
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry["tier"], "T0")
+        self.assertIn("workbench:read", entry["scopes"])
 
 
 class McpBridgeTests(unittest.TestCase):
