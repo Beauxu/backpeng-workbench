@@ -865,3 +865,114 @@
   background: #343a49;
   color: #d9ae6b;
 }
+
+/* ============================================================
+   Task row quick actions + inline row menu + undo toast
+   ============================================================ */
+.mini-icon-button.neutral:hover,
+.mini-icon-button.neutral:focus-visible {
+  background: #f7f1e8;
+  color: #c08c3c;
+}
+
+.row-menu {
+  position: fixed;
+  z-index: 70;
+  min-width: 176px;
+  max-width: min(90vw, 280px);
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #f2efe9;
+  border-radius: 13px;
+  box-shadow: 0 16px 44px rgba(58, 45, 27, .16), 0 2px 6px rgba(58, 45, 27, .05);
+  animation: rowMenuIn .13s ease;
+}
+
+.row-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #4b4f60;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-menu-item:hover,
+.row-menu-item:focus-visible {
+  background: #fdf7ef;
+  color: #c08c3c;
+  outline: none;
+}
+
+.row-menu-icon {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  color: #b9a68c;
+  flex: 0 0 auto;
+}
+
+.row-menu-icon svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.row-menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-menu-meta {
+  margin-left: auto;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #a9abb6;
+  font-size: 11px;
+}
+
+@keyframes rowMenuIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.toast { display: flex; align-items: center; gap: 6px; }
+/* .toast-root is pointer-events:none so it never blocks the page; the toast
+   itself must opt back in or an undo button inside it is unclickable. */
+.toast { pointer-events: auto; }
+.toast-text { min-width: 0; }
+.toast-link { text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+.toast-link:hover { color: #fff; }
+
+@media (max-width: 640px) {
+  .row-menu { min-width: 160px; }
+  .row-menu-item { padding: 10px; font-size: 13px; }
+}
+
+/* --- Night: row menu + neutral row buttons --- */
+[data-wb-theme="night"] .row-menu {
+  background: #292c3b;
+  border-color: #45485a;
+  box-shadow: 0 16px 44px rgba(4, 5, 10, .5);
+}
+
+[data-wb-theme="night"] .row-menu-item { color: #e9ddc9; }
+[data-wb-theme="night"] .row-menu-item:hover,
+[data-wb-theme="night"] .row-menu-item:focus-visible { background: #4a3420; color: #f0bd71; }
+[data-wb-theme="night"] .row-menu-meta { color: #9a9488; }
+[data-wb-theme="night"] .mini-icon-button { color: #9c97a8; }
+[data-wb-theme="night"] .mini-icon-button.neutral:hover,
+[data-wb-theme="night"] .mini-icon-button.neutral:focus-visible { background: #3a3023; color: #f0bd71; }

@@ -15,7 +15,7 @@ TITLE_MAX = 120
 DEFAULT_LIMIT = 50
 LIMIT_MAX = 200
 COLUMNS = "id,identity_id,title,due_at,done,created_at,updated_at"
-EDITABLE = ("title", "due_at", "done")
+EDITABLE = ("title", "due_at", "done", "identity_id")
 
 
 def utc_now() -> str:
@@ -135,6 +135,10 @@ def update(conn, task_id: int, changes: dict, *, source="ui", actor="owner", ts=
         clean["due_at"] = clean_due_at(changes["due_at"])
     if changes.get("done") is not None:
         clean["done"] = 1 if changes["done"] else 0
+    # Moving a task between identities. Validated here so the UI can offer a
+    # one-click "move to identity" action from the task row.
+    if changes.get("identity_id") is not None:
+        clean["identity_id"] = resolve_identity(conn, changes["identity_id"])
     if not clean:
         raise ValueError("No editable fields supplied.")
 
