@@ -1,5 +1,8 @@
 (() => {
   'use strict';
+  // Bumped whenever any lazily-imported static module changes; Cloudflare
+  // rewrites our no-cache header to max-age=14400, so the URL must change.
+  const ASSET_VERSION = '20261107-ghost3';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -421,7 +424,7 @@
   }
   let trustedUi;
   async function boot() {
-    trustedUi=await import('/trusted-login.js');
+    trustedUi=await import(`/trusted-login.js?v=${ASSET_VERSION}`);
     trustedUi.initTrustedLogin({api,onApproved:()=>enterApp()});
     try {
       let status;
@@ -481,7 +484,7 @@
   }
   async function loadStartupDevice(generation) {
     try {
-      const {ensureToolboxDevice}=await import('/toolbox.js');
+      const {ensureToolboxDevice}=await import(`/toolbox.js?v=${ASSET_VERSION}`);
       if(!startupStillActive(generation))return;
       const id=await ensureToolboxDevice();
       if(!startupStillActive(generation))return;
@@ -560,7 +563,7 @@
       syncPushSubscription().catch(()=>{});
       void (async()=>{
         try {
-          const {mountCommandPalette,mountShortcuts}=await import('/command-palette.js');
+          const {mountCommandPalette,mountShortcuts}=await import(`/command-palette.js?v=${ASSET_VERSION}`);
           const paletteLocale=state.data?.language||'zh-CN';
           state.commandPalette=mountCommandPalette({
             locale:paletteLocale,
@@ -643,7 +646,7 @@
     const otherCards=[...overviewGrid?.querySelectorAll(':scope > .section-card')||[]];
     if(!heading||!card||otherCards.length!==2) return;
     try {
-      const {mountFlexibleLayout}=await import('/layout.js');
+      const {mountFlexibleLayout}=await import(`/layout.js?v=${ASSET_VERSION}`);
       if(generation!==overviewLayoutGeneration||state.route.kind!=='overview'||state.query.trim()||!root.contains(card)) return;
       overviewLayoutCleanup=mountFlexibleLayout({
         moduleRoot:root,
@@ -728,7 +731,7 @@
       main.innerHTML='<div id="toolboxMount"></div>';
       const generation=++toolboxGeneration;
       const category=state.route.category||'';
-      import('/toolbox.js').then(({mountToolbox})=>{
+      import(`/toolbox.js?v=${ASSET_VERSION}`).then(({mountToolbox})=>{
         if(generation!==toolboxGeneration||state.route.kind!=='toolbox')return;
         state.toolboxCleanup=mountToolbox($('#toolboxMount'),{api,language:state.data.language||'zh-CN',deviceId:state.toolboxDeviceId,category,notify:toast,navigate:nextCategory=>{state.route={kind:'toolbox',category:nextCategory||''};render();}});
       }).catch(error=>{console.error('Toolbox load failed:',error);main.innerHTML='<div class="toolbox-loading">Toolbox could not be loaded.</div>';});

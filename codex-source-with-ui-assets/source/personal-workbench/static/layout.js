@@ -1,11 +1,11 @@
 const DEFAULT_COPY = {
-  'zh-CN': {edit: '调整布局', done: '完成', reset: '恢复默认', saving: '正在保存…', saved: '已保存', saveError: '保存失败', desktop: '电脑布局', mobile: '手机布局', move: '拖动以移动此区域', resize: '拖动以调整高度'},
-  en: {edit: 'Arrange layout', done: 'Done', reset: 'Reset', saving: 'Saving…', saved: 'Saved', saveError: 'Save failed', desktop: 'Desktop layout', mobile: 'Phone layout', move: 'Drag to move this section', resize: 'Drag to adjust height'},
-  ja: {edit: 'レイアウトを調整', done: '完了', reset: '初期配置に戻す', saving: '保存中…', saved: '保存済み', saveError: '保存できません', desktop: 'デスクトップ', mobile: 'スマートフォン', move: 'ドラッグして移動', resize: 'ドラッグして高さを調整'},
-  ko: {edit: '레이아웃 조정', done: '완료', reset: '기본값으로 재설정', saving: '저장 중…', saved: '저장됨', saveError: '저장 실패', desktop: '데스크톱 레이아웃', mobile: '휴대폰 레이아웃', move: '드래그하여 이동', resize: '드래그하여 높이 조절'},
-  fr: {edit: 'Organiser la disposition', done: 'Terminé', reset: 'Réinitialiser', saving: 'Enregistrement…', saved: 'Enregistré', saveError: 'Échec de l’enregistrement', desktop: 'Disposition ordinateur', mobile: 'Disposition mobile', move: 'Faire glisser pour déplacer', resize: 'Faire glisser pour régler la hauteur'},
-  es: {edit: 'Ajustar diseño', done: 'Listo', reset: 'Restablecer', saving: 'Guardando…', saved: 'Guardado', saveError: 'No se pudo guardar', desktop: 'Diseño de escritorio', mobile: 'Diseño de móvil', move: 'Arrastra para mover esta sección', resize: 'Arrastra para ajustar la altura'},
-  de: {edit: 'Layout anpassen', done: 'Fertig', reset: 'Zurücksetzen', saving: 'Wird gespeichert…', saved: 'Gespeichert', saveError: 'Speichern fehlgeschlagen', desktop: 'Desktop-Layout', mobile: 'Mobiles Layout', move: 'Zum Verschieben ziehen', resize: 'Zum Anpassen der Höhe ziehen'}
+  'zh-CN': {edit: '调整布局', done: '完成', reset: '恢复默认', saving: '正在保存…', saved: '已保存', saveError: '保存失败', desktop: '电脑布局', mobile: '手机布局', move: '拖动以移动此区域', resize: '拖动以调整高度', displaced: '该位置已被占用'},
+  en: {edit: 'Arrange layout', done: 'Done', reset: 'Reset', saving: 'Saving…', saved: 'Saved', saveError: 'Save failed', desktop: 'Desktop layout', mobile: 'Phone layout', move: 'Drag to move this section', resize: 'Drag to adjust height', displaced: 'That spot is taken'},
+  ja: {edit: 'レイアウトを調整', done: '完了', reset: '初期配置に戻す', saving: '保存中…', saved: '保存済み', saveError: '保存できません', desktop: 'デスクトップ', mobile: 'スマートフォン', move: 'ドラッグして移動', resize: 'ドラッグして高さを調整', displaced: 'その位置は使用中です'},
+  ko: {edit: '레이아웃 조정', done: '완료', reset: '기본값으로 재설정', saving: '저장 중…', saved: '저장됨', saveError: '저장 실패', desktop: '데스크톱 레이아웃', mobile: '휴대폰 레이아웃', move: '드래그하여 이동', resize: '드래그하여 높이 조절', displaced: '해당 위치가 사용 중입니다'},
+  fr: {edit: 'Organiser la disposition', done: 'Terminé', reset: 'Réinitialiser', saving: 'Enregistrement…', saved: 'Enregistré', saveError: 'Échec de l’enregistrement', desktop: 'Disposition ordinateur', mobile: 'Disposition mobile', move: 'Faire glisser pour déplacer', resize: 'Faire glisser pour régler la hauteur', displaced: 'Place déjà occupée'},
+  es: {edit: 'Ajustar diseño', done: 'Listo', reset: 'Restablecer', saving: 'Guardando…', saved: 'Guardado', saveError: 'No se pudo guardar', desktop: 'Diseño de escritorio', mobile: 'Diseño de móvil', move: 'Arrastra para mover esta sección', resize: 'Arrastra para ajustar la altura', displaced: 'Ese hueco está ocupado'},
+  de: {edit: 'Layout anpassen', done: 'Fertig', reset: 'Zurücksetzen', saving: 'Wird gespeichert…', saved: 'Gespeichert', saveError: 'Speichern fehlgeschlagen', desktop: 'Desktop-Layout', mobile: 'Mobiles Layout', move: 'Zum Verschieben ziehen', resize: 'Zum Anpassen der Höhe ziehen', displaced: 'Platz bereits belegt'}
 };
 
 const layoutCaches = new Map();
@@ -151,6 +151,13 @@ export function mountFlexibleLayout({
     tiles[key] = tile;
     grid.append(tile);
   }
+  // Absolute drop preview: shows exactly where the widget will land, and flags
+  // when the requested slot was taken so nearestFreePosition() moved it.
+  const ghost = document.createElement('div');
+  ghost.className = 'layout-drop-ghost';
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.innerHTML = '<span class="layout-drop-ghost-note"></span>';
+  grid.append(ghost);
   for (const parent of originalParents) {
     if (parent !== heading && !parent.children.length && !parent.textContent.trim()) parent.remove();
   }
@@ -185,6 +192,31 @@ export function mountFlexibleLayout({
         if (grid.children[index] !== tiles[key]) grid.insertBefore(tiles[key], grid.children[index] || null);
       });
     }
+  }
+
+  function gridPitch() {
+    const styles = getComputedStyle(grid);
+    const columnGap = parseFloat(styles.columnGap) || 12;
+    const rowGap = parseFloat(styles.rowGap) || 12;
+    return {
+      columnGap, rowGap,
+      columnPitch: (grid.clientWidth - columnGap * 11) / 12 + columnGap,
+      rowPitch: (parseFloat(styles.gridAutoRows) || 32) + rowGap
+    };
+  }
+  function showGhost(geometry, displaced) {
+    if (mobileProfile || !geometry) return;
+    const {columnGap, rowGap, columnPitch, rowPitch} = gridPitch();
+    ghost.style.left = `${(geometry.x - 1) * columnPitch}px`;
+    ghost.style.top = `${(geometry.y - 1) * rowPitch}px`;
+    ghost.style.width = `${Math.max(0, geometry.w * columnPitch - columnGap)}px`;
+    ghost.style.height = `${Math.max(0, geometry.h * rowPitch - rowGap)}px`;
+    ghost.classList.toggle('is-displaced', Boolean(displaced));
+    ghost.querySelector('.layout-drop-ghost-note').textContent = displaced ? layoutCopy.displaced : '';
+    ghost.classList.add('is-active');
+  }
+  function hideGhost() {
+    ghost.classList.remove('is-active', 'is-displaced');
   }
 
   function persistLayout() {
@@ -338,6 +370,9 @@ export function mountFlexibleLayout({
           layout = cloneLayout(initial);
           layout.widgets[key] = candidate;
           applyLayout({syncOrder: false});
+          const wantedX = Math.max(1, Math.min(13 - start.w, start.x + dx));
+          const wantedY = Math.max(1, Math.min(150, start.y + dy));
+          showGhost(candidate, candidate.x !== wantedX || candidate.y !== wantedY);
         }
       }
     };
@@ -351,6 +386,7 @@ export function mountFlexibleLayout({
       handle.removeEventListener('lostpointercapture', finish);
       window.removeEventListener('blur', finish);
       tile.classList.remove('is-pointer-active');
+      hideGhost();
       try { if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId); } catch (_) {}
       if (!disposed) {
         applyLayout();
@@ -401,14 +437,20 @@ export function mountFlexibleLayout({
       if (event.key === 'ArrowUp') candidate.h -= amount;
       candidate.w = Math.max(minWidths[key] || 1, Math.min(13 - candidate.x, candidate.w));
       candidate.h = Math.max(3, Math.min(Math.min(40, 181 - candidate.y), candidate.h));
-      if (!layoutPositionIsFree(layout, key, candidate)) return;
+      if (!layoutPositionIsFree(layout, key, candidate)) { layoutStatus.textContent = layoutCopy.displaced; return; }
+      if (candidate.w === start.w && candidate.h === start.h) { layoutStatus.textContent = layoutCopy.displaced; return; }
     } else {
       if (event.key === 'ArrowLeft') candidate.x -= amount;
       if (event.key === 'ArrowRight') candidate.x += amount;
       if (event.key === 'ArrowUp') candidate.y -= amount;
       if (event.key === 'ArrowDown') candidate.y += amount;
       candidate = nearestFreePosition(layout, key, candidate.x, candidate.y);
-      if (!candidate) return;
+      // nearestFreePosition falls back to the current slot when everything
+      // nearby is taken, so "no movement" means the target was occupied.
+      if (!candidate || (candidate.x === start.x && candidate.y === start.y)) {
+        layoutStatus.textContent = layoutCopy.displaced;
+        return;
+      }
     }
     event.preventDefault();
     layout.widgets[key] = candidate;
