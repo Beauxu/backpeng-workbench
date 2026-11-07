@@ -231,3 +231,119 @@ function escapeHtml(value) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[ch]));
 }
+// --- Global keyboard shortcuts (g-prefixed sequences, plus n / / / ?) ---
+
+const SHORTCUT_COPY = {
+  'zh-CN': {
+    helpTitle: '键盘快捷键',
+    helpCopy: '不离开键盘就能跑完日常工作。',
+    seqHint: '先按 g，再按第二个键',
+    rows: [
+      ['g o', '个人总览'],
+      ['g t', '工具箱'],
+      ['g i', '第一个身份'],
+      ['g c', 'AI 动作'],
+      ['g n', '通知'],
+      ['g s', '设置'],
+      ['n', '新建任务'],
+      ['/', '全局搜索'],
+      ['Ctrl / ⌘ K', '命令面板'],
+      ['?', '显示这个面板'],
+      ['esc', '关闭弹层'],
+    ],
+  },
+  'en-US': {
+    helpTitle: 'Keyboard shortcuts',
+    helpCopy: 'Run the day without leaving the keyboard.',
+    seqHint: 'Press g, then the second key',
+    rows: [
+      ['g o', 'Overview'],
+      ['g t', 'Toolbox'],
+      ['g i', 'First identity'],
+      ['g c', 'AI actions'],
+      ['g n', 'Notifications'],
+      ['g s', 'Settings'],
+      ['n', 'New task'],
+      ['/', 'Global search'],
+      ['Ctrl / ⌘ K', 'Command palette'],
+      ['?', 'Show this panel'],
+      ['esc', 'Close overlays'],
+    ],
+  },
+};
+
+export function mountShortcuts({ locale = 'zh-CN' } = {}) {
+  const L = SHORTCUT_COPY[locale] || SHORTCUT_COPY['zh-CN'];
+  const SEQ = { o: 'overviewNav', t: 'toolboxNav', c: 'controlNav', n: 'notificationsNav', s: 'settingsNav' };
+  let pendingG = false;
+  let gTimer = 0;
+
+  function showHelp() {
+    const el = document.createElement('div');
+    el.className = 'modal-backdrop';
+    el.innerHTML = `
+      <div class="modal-card" role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <div><h2>${L.helpTitle}</h2><p>${L.helpCopy}</p></div>
+          <button class="modal-close" type="button" aria-label="Close">×</button>
+        </div>
+        <div class="shortcut-list">
+          <p class="shortcut-hint">${L.seqHint}</p>
+          ${L.rows.map(([key, label]) => `<div class="shortcut-row"><kbd class="shortcut-key">${key}</kbd><span>${label}</span></div>`).join('')}
+        </div>
+      </div>`;
+    const close = () => { el.remove(); document.removeEventListener('keydown', onEsc); };
+    const onEsc = (event) => { if (event.key === 'Escape') { event.stopPropagation(); close(); } };
+    el.addEventListener('click', (event) => {
+      if (event.target === el || event.target.closest('.modal-close')) close();
+    });
+    document.addEventListener('keydown', onEsc);
+    document.body.appendChild(el);
+    void close;
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target;
+    const typing = target && (
+      target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
+      || target.tagName === 'SELECT' || target.isContentEditable
+    );
+    if (typing) return;
+    // Let an open palette/overlay swallow keys first.
+    if (document.querySelector('.cmdk-overlay:not([hidden])') || document.querySelector('.modal-backdrop')) return;
+
+    const key = event.key.toLowerCase();
+    if (key === '/' ) {
+      event.preventDefault();
+      document.getElementById('searchNav')?.click();
+      window.setTimeout(() => document.getElementById('globalSearchInput')?.focus(), 60);
+      return;
+    }
+    if (event.key === '?') {
+      event.preventDefault();
+      showHelp();
+      return;
+    }
+    if (key === 'n') {
+      event.preventDefault();
+      document.getElementById('quickAddBtn')?.click();
+      return;
+    }
+    if (key === 'g') {
+      pendingG = true;
+      window.clearTimeout(gTimer);
+      gTimer = window.setTimeout(() => { pendingG = false; }, 900);
+      return;
+    }
+    if (!pendingG) return;
+    pendingG = false;
+    window.clearTimeout(gTimer);
+    if (key === 'i') {
+      document.querySelector('#identityNav .nav-item')?.click();
+      return;
+    }
+    const id = SEQ[key];
+    if (id) document.getElementById(id)?.click();
+  });
+}

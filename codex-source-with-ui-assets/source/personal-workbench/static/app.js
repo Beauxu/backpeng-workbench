@@ -551,11 +551,13 @@
       syncPushSubscription().catch(()=>{});
       void (async()=>{
         try {
-          const {mountCommandPalette}=await import('/command-palette.js');
+          const {mountCommandPalette,mountShortcuts}=await import('/command-palette.js');
+          const paletteLocale=state.data?.language||'zh-CN';
           state.commandPalette=mountCommandPalette({
-            locale:state.data?.language||'zh-CN',
+            locale:paletteLocale,
             getTasks:()=>state.data?.tasks||[],
           });
+          mountShortcuts({locale:paletteLocale});
         } catch(error) { console.error('Command palette failed to load:',error); }
       })();
     },0);
