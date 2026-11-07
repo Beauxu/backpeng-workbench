@@ -83,7 +83,7 @@
     'zh-CN': {
       overview:'个人总览', overviewSubtitle:'跨身份计划与待办 · 由 AI 整理', aiOverview:'总览 AI', aiAggregated:'已汇总各身份的计划与未完成事项。', aiConfigured:'已连接', aiUnconfigured:'尚未连接', aiLocal:'本地整理', viewDetails:'查看详情', runAI:'生成建议', configureAI:'连接 AI',
       pendingTasks:'待处理事项', all:'全部', weeklyPlan:'身份计划', allPlans:'查看全部', weekPlan:'本周计划', completed:'已完成', remaining:'待完成', progress:'进度', addTask:'添加待办', addIdentity:'添加身份', globalSearch:'全局搜索', notifications:'通知', settings:'设置', home:'首页', identities:'身份', search:'搜索', me:'我的',
-      today:'今天', tomorrow:'明天', yesterday:'昨天', noTasks:'暂时没有待处理事项', emptyTasks:'一切都已安排妥当。添加一项新待办，继续向前。', markDone:'标记完成', postpone:'延期', moveToIdentity:'移到身份', inThreeDays:'三天后', nextWeek:'下周', clearDue:'清除日期', undoAction:'撤销', undo:'恢复待办', delete:'删除', cancel:'取消', save:'保存', title:'名称', taskTitle:'待办内容', identity:'所属身份', dueAt:'截止时间', description:'描述', identityName:'身份名称', weeklyGoal:'每周计划数',
+      today:'今天', tomorrow:'明天', yesterday:'昨天', noTasks:'暂时没有待处理事项', emptyTasks:'一切都已安排妥当。添加一项新待办，继续向前。', markDone:'标记完成', postpone:'延期', moveToIdentity:'移到身份', inThreeDays:'三天后', nextWeek:'下周', clearDue:'清除日期', undoAction:'撤销', quickAddPlaceholder:'明天下午三点 交周报 #工作者', quickAddHint:'回车创建 · #身份 指定身份', quickAddNoDue:'无截止时间', quickAddMore:'更多选项', quickAddEmpty:'先写点什么', undo:'恢复待办', delete:'删除', cancel:'取消', save:'保存', title:'名称', taskTitle:'待办内容', identity:'所属身份', dueAt:'截止时间', description:'描述', identityName:'身份名称', weeklyGoal:'每周计划数',
       taskCreated:'待办已添加', taskUpdated:'待办已更新', taskDeleted:'待办已删除', identityCreated:'身份已创建', identityUpdated:'身份已更新', identityDeleted:'身份已删除', settingsSaved:'设置已保存', taskDeleteConfirm:'确定删除这项待办吗？', identityDeleteConfirm:'删除此身份及其全部待办？此操作无法撤销。',
       workbenchName:'工作台名称', workbenchNameHint:'你可以随时在这里更改显示名称。', language:'界面语言', aiSettings:'AI 服务', provider:'服务名称', baseUrl:'接口地址', model:'模型名称', apiKey:'API Key', apiKeyPlaceholder:'输入服务商提供的 API Key', apiKeyKeep:'已配置时留空即可保留当前 Key', saveAI:'保存 AI 配置', clearAI:'移除 AI 配置', aiSaved:'AI 配置已保存', aiCleared:'AI 配置已移除', aiMissing:'先连接 AI 服务', aiResult:'本周建议', aiFailed:'暂时无法取得 AI 建议', localSummary:'这是基于当前待办整理的概览。你可以在设置中连接 AI 服务，生成更个性化的建议。',
       logout:'退出登录', logoutConfirm:'确定退出当前工作台吗？', setupTitle:'创建你的工作台', setupCopy:'设置一个密码，之后用它登录。', setupPassword:'设置密码（至少 8 位）', confirmPassword:'再次输入密码', createWorkspace:'创建工作台', loginTitle:'欢迎回来', loginCopy:'输入工作台密码继续。', signIn:'登录', password:'密码', passwordHint:'你的密码只用于此工作台登录。',
@@ -92,7 +92,7 @@
     en: {
       overview:'Overview', overviewSubtitle:'Plans and tasks across your identities, brought together by AI', aiOverview:'Overview AI', aiAggregated:'Plans and unfinished tasks from every identity, in one place.', aiConfigured:'Connected', aiUnconfigured:'Not connected', aiLocal:'Local overview', viewDetails:'View details', runAI:'Get suggestions', configureAI:'Connect AI',
       pendingTasks:'To do', all:'All', weeklyPlan:'Identity plans', allPlans:'View all', weekPlan:'This week', completed:'Completed', remaining:'Remaining', progress:'Progress', addTask:'Add task', addIdentity:'Add identity', globalSearch:'Search', notifications:'Notifications', settings:'Settings', home:'Home', identities:'Identities', search:'Search', me:'Me',
-      today:'Today', tomorrow:'Tomorrow', yesterday:'Yesterday', noTasks:'Nothing waiting on you', emptyTasks:'You’re all caught up. Add a task whenever you’re ready.', markDone:'Mark complete', postpone:'Postpone', moveToIdentity:'Move to identity', inThreeDays:'In 3 days', nextWeek:'Next week', clearDue:'Clear date', undoAction:'Undo', undo:'Reopen task', delete:'Delete', cancel:'Cancel', save:'Save', title:'Name', taskTitle:'Task', identity:'Identity', dueAt:'Due date', description:'Description', identityName:'Identity name', weeklyGoal:'Weekly goal',
+      today:'Today', tomorrow:'Tomorrow', yesterday:'Yesterday', noTasks:'Nothing waiting on you', emptyTasks:'You’re all caught up. Add a task whenever you’re ready.', markDone:'Mark complete', postpone:'Postpone', moveToIdentity:'Move to identity', inThreeDays:'In 3 days', nextWeek:'Next week', clearDue:'Clear date', undoAction:'Undo', quickAddPlaceholder:'tomorrow 3pm send the report #work', quickAddHint:'Enter to create · #identity to pick one', quickAddNoDue:'No due date', quickAddMore:'More options', quickAddEmpty:'Type something first', undo:'Reopen task', delete:'Delete', cancel:'Cancel', save:'Save', title:'Name', taskTitle:'Task', identity:'Identity', dueAt:'Due date', description:'Description', identityName:'Identity name', weeklyGoal:'Weekly goal',
       taskCreated:'Task added', taskUpdated:'Task updated', taskDeleted:'Task deleted', identityCreated:'Identity created', identityUpdated:'Identity updated', identityDeleted:'Identity deleted', settingsSaved:'Settings saved', taskDeleteConfirm:'Delete this task?', identityDeleteConfirm:'Delete this identity and all its tasks? This cannot be undone.',
       workbenchName:'Workspace name', workbenchNameHint:'You can change the name shown in the app at any time.', language:'Interface language', aiSettings:'AI service', provider:'Service name', baseUrl:'API base URL', model:'Model', apiKey:'API key', apiKeyPlaceholder:'Enter the API key from your provider', apiKeyKeep:'Leave blank to keep the current key', saveAI:'Save AI settings', clearAI:'Remove AI settings', aiSaved:'AI settings saved', aiCleared:'AI settings removed', aiMissing:'Connect an AI service first', aiResult:'Suggestions for this week', aiFailed:'Could not get suggestions right now', localSummary:'This overview is based on your current tasks. Connect an AI service in Settings for tailored suggestions.',
       logout:'Sign out', logoutConfirm:'Sign out of this workbench?', setupTitle:'Create your workbench', setupCopy:'Set a password to use when you sign in.', setupPassword:'Create password (at least 8 characters)', confirmPassword:'Confirm password', createWorkspace:'Create workbench', loginTitle:'Welcome back', loginCopy:'Enter your workbench password to continue.', signIn:'Sign in', password:'Password', passwordHint:'Your password is used to sign in to this workbench.',
@@ -100,35 +100,35 @@
     },
     ja: {
       overview:'全体 overview', overviewSubtitle:'複数の役割の計画とタスクをまとめます', aiOverview:'概要 AI', aiAggregated:'すべての役割の計画と未完了タスクをまとめました。', aiConfigured:'接続済み', aiUnconfigured:'未接続', aiLocal:'ローカル概要', viewDetails:'詳細を見る', runAI:'提案を生成', configureAI:'AI を接続', pendingTasks:'未完了タスク', all:'すべて', weeklyPlan:'役割ごとの計画', allPlans:'すべて見る', weekPlan:'今週の計画', completed:'完了', remaining:'未完了', progress:'進捗', addTask:'タスクを追加', addIdentity:'役割を追加', globalSearch:'検索', notifications:'通知', settings:'設定', home:'ホーム', identities:'役割', search:'検索', me:'マイページ',
-      today:'今日', tomorrow:'明日', yesterday:'昨日', noTasks:'未完了タスクはありません', emptyTasks:'すべて完了しました。必要なときにタスクを追加できます。', markDone:'完了にする', postpone:'延期', moveToIdentity:'役割へ移動', inThreeDays:'3日後', nextWeek:'来週', clearDue:'日付をクリア', undoAction:'元に戻す', undo:'未完了に戻す', delete:'削除', cancel:'キャンセル', save:'保存', title:'名前', taskTitle:'タスク', identity:'役割', dueAt:'期限', description:'説明', identityName:'役割名', weeklyGoal:'週間目標', taskCreated:'タスクを追加しました', taskUpdated:'タスクを更新しました', taskDeleted:'タスクを削除しました', identityCreated:'役割を作成しました', identityUpdated:'役割を更新しました', identityDeleted:'役割を削除しました', settingsSaved:'設定を保存しました', taskDeleteConfirm:'このタスクを削除しますか？', identityDeleteConfirm:'この役割とすべてのタスクを削除しますか？元に戻せません。',
+      today:'今日', tomorrow:'明日', yesterday:'昨日', noTasks:'未完了タスクはありません', emptyTasks:'すべて完了しました。必要なときにタスクを追加できます。', markDone:'完了にする', postpone:'延期', moveToIdentity:'役割へ移動', inThreeDays:'3日後', nextWeek:'来週', clearDue:'日付をクリア', undoAction:'元に戻す', quickAddPlaceholder:'明日15時 週報を提出 #仕事', quickAddHint:'Enter で作成 · #役割 で指定', quickAddNoDue:'期限なし', quickAddMore:'その他のオプション', quickAddEmpty:'何か入力してください', undo:'未完了に戻す', delete:'削除', cancel:'キャンセル', save:'保存', title:'名前', taskTitle:'タスク', identity:'役割', dueAt:'期限', description:'説明', identityName:'役割名', weeklyGoal:'週間目標', taskCreated:'タスクを追加しました', taskUpdated:'タスクを更新しました', taskDeleted:'タスクを削除しました', identityCreated:'役割を作成しました', identityUpdated:'役割を更新しました', identityDeleted:'役割を削除しました', settingsSaved:'設定を保存しました', taskDeleteConfirm:'このタスクを削除しますか？', identityDeleteConfirm:'この役割とすべてのタスクを削除しますか？元に戻せません。',
       workbenchName:'ワークスペース名', workbenchNameHint:'アプリに表示する名前はいつでも変更できます。', language:'表示言語', aiSettings:'AI サービス', provider:'サービス名', baseUrl:'API ベース URL', model:'モデル', apiKey:'API キー', apiKeyPlaceholder:'プロバイダーの API キーを入力', apiKeyKeep:'現在のキーを保持するには空欄のままにします', saveAI:'AI 設定を保存', clearAI:'AI 設定を削除', aiSaved:'AI 設定を保存しました', aiCleared:'AI 設定を削除しました', aiMissing:'先に AI サービスを接続してください', aiResult:'今週の提案', aiFailed:'提案を取得できませんでした', localSummary:'現在のタスクから作成した概要です。設定で AI サービスを接続すると、提案を生成できます。',
       logout:'ログアウト', logoutConfirm:'このワークスペースからログアウトしますか？', setupTitle:'ワークスペースを作成', setupCopy:'ログイン用のパスワードを設定します。', setupPassword:'パスワードを設定（8文字以上）', confirmPassword:'パスワードを再入力', createWorkspace:'作成', loginTitle:'おかえりなさい', loginCopy:'パスワードを入力してください。', signIn:'ログイン', password:'パスワード', passwordHint:'このワークスペースへのログインに使用します。',
       searchTitle:'検索結果', noResults:'一致する項目がありません。', noSearch:'タスクや役割を検索します。', selectIdentity:'役割を選択', taskHint:'タスクの所属先を選択します。後から変更できます。', identityDetails:'役割の詳細', editIdentity:'役割を編集', newIdentity:'新しい役割', saveChanges:'変更を保存', settingsTitle:'ワークスペース設定', doneLabel:'完了', overdue:'期限切れ', dueSoon:'期限間近', openTasks:'未完了', allTasks:'すべてのタスク', completedTasks:'完了', todayAt:'今日', searchPlaceholder:'タスク、計画、役割を検索…', greeting:'さまざまな役割で、より自分らしく', overviewEmpty:'役割がまだありません。追加して始めましょう。', identityEmpty:'この役割に最初のタスクを追加します。', noDescription:'役割の説明を追加します。', logoutFailed:'ログアウトできませんでした。もう一度お試しください。', authShort:'パスワードは8文字以上にしてください。', authMismatch:'パスワードが一致しません。', nameRequired:'ワークスペース名を入力してください。', taskRequired:'タスクを入力してください。', identityRequired:'役割名を入力してください。', weeklyGoalHint:'週間の進捗表示に使用します。', deleting:'削除中…', saving:'保存中…', generating:'作成中…', addFirstTask:'最初のタスクを追加', edit:'編集', close:'閉じる', openIdentity:'役割を開く', appTagline:'計画をひとつに', allIdentities:'すべての役割', searchEmpty:'別のキーワードを試してください。', taskCount:'件', taskAddedTo:'追加先', summaryIntro:'未完了 {open} 件、完了 {done} 件です。', summaryPriority:'「{task}」を優先し、今週の重点に時間を確保しましょう。', summaryClear:'未完了タスクはありません。順調です。', workbench:'ワークスペース'
     },
     ko: {
       overview:'전체 보기', overviewSubtitle:'여러 역할의 계획과 할 일을 한곳에 모아요', aiOverview:'전체 요약 AI', aiAggregated:'모든 역할의 계획과 미완료 항목을 모았습니다.', aiConfigured:'연결됨', aiUnconfigured:'연결 안 됨', aiLocal:'로컬 요약', viewDetails:'자세히 보기', runAI:'제안 받기', configureAI:'AI 연결', pendingTasks:'할 일', all:'전체', weeklyPlan:'역할별 계획', allPlans:'모두 보기', weekPlan:'이번 주 계획', completed:'완료', remaining:'남음', progress:'진행률', addTask:'할 일 추가', addIdentity:'역할 추가', globalSearch:'검색', notifications:'알림', settings:'설정', home:'홈', identities:'역할', search:'검색', me:'내 정보',
-      today:'오늘', tomorrow:'내일', yesterday:'어제', noTasks:'남은 할 일이 없어요', emptyTasks:'모든 일을 마쳤어요. 필요할 때 새 할 일을 추가하세요.', markDone:'완료로 표시', postpone:'미루기', moveToIdentity:'역할로 이동', inThreeDays:'3일 뒤', nextWeek:'다음 주', clearDue:'날짜 지우기', undoAction:'실행 취소', undo:'미완료로 되돌리기', delete:'삭제', cancel:'취소', save:'저장', title:'이름', taskTitle:'할 일', identity:'역할', dueAt:'마감 시간', description:'설명', identityName:'역할 이름', weeklyGoal:'주간 목표', taskCreated:'할 일을 추가했어요', taskUpdated:'할 일을 수정했어요', taskDeleted:'할 일을 삭제했어요', identityCreated:'역할을 만들었어요', identityUpdated:'역할을 수정했어요', identityDeleted:'역할을 삭제했어요', settingsSaved:'설정을 저장했어요', taskDeleteConfirm:'이 할 일을 삭제할까요?', identityDeleteConfirm:'이 역할과 모든 할 일을 삭제할까요? 되돌릴 수 없어요.',
+      today:'오늘', tomorrow:'내일', yesterday:'어제', noTasks:'남은 할 일이 없어요', emptyTasks:'모든 일을 마쳤어요. 필요할 때 새 할 일을 추가하세요.', markDone:'완료로 표시', postpone:'미루기', moveToIdentity:'역할로 이동', inThreeDays:'3일 뒤', nextWeek:'다음 주', clearDue:'날짜 지우기', undoAction:'실행 취소', quickAddPlaceholder:'내일 오후 3시 보고서 제출 #업무', quickAddHint:'Enter로 생성 · #역할 로 지정', quickAddNoDue:'마감 없음', quickAddMore:'추가 옵션', quickAddEmpty:'먼저 입력하세요', undo:'미완료로 되돌리기', delete:'삭제', cancel:'취소', save:'저장', title:'이름', taskTitle:'할 일', identity:'역할', dueAt:'마감 시간', description:'설명', identityName:'역할 이름', weeklyGoal:'주간 목표', taskCreated:'할 일을 추가했어요', taskUpdated:'할 일을 수정했어요', taskDeleted:'할 일을 삭제했어요', identityCreated:'역할을 만들었어요', identityUpdated:'역할을 수정했어요', identityDeleted:'역할을 삭제했어요', settingsSaved:'설정을 저장했어요', taskDeleteConfirm:'이 할 일을 삭제할까요?', identityDeleteConfirm:'이 역할과 모든 할 일을 삭제할까요? 되돌릴 수 없어요.',
       workbenchName:'워크스페이스 이름', workbenchNameHint:'앱에 표시되는 이름은 언제든 바꿀 수 있어요.', language:'화면 언어', aiSettings:'AI 서비스', provider:'서비스 이름', baseUrl:'API 기본 주소', model:'모델', apiKey:'API 키', apiKeyPlaceholder:'서비스 제공자의 API 키 입력', apiKeyKeep:'기존 키를 유지하려면 비워 두세요', saveAI:'AI 설정 저장', clearAI:'AI 설정 삭제', aiSaved:'AI 설정을 저장했어요', aiCleared:'AI 설정을 삭제했어요', aiMissing:'먼저 AI 서비스를 연결하세요', aiResult:'이번 주 제안', aiFailed:'제안을 가져오지 못했어요', localSummary:'현재 할 일을 바탕으로 정리한 요약이에요. 설정에서 AI 서비스를 연결해 맞춤 제안을 받아보세요.',
       logout:'로그아웃', logoutConfirm:'이 워크스페이스에서 로그아웃할까요?', setupTitle:'워크스페이스 만들기', setupCopy:'로그인할 때 사용할 비밀번호를 설정하세요.', setupPassword:'비밀번호 설정 (8자 이상)', confirmPassword:'비밀번호 확인', createWorkspace:'워크스페이스 만들기', loginTitle:'다시 오셨네요', loginCopy:'워크스페이스 비밀번호를 입력하세요.', signIn:'로그인', password:'비밀번호', passwordHint:'이 워크스페이스에 로그인할 때 사용해요.',
       searchTitle:'검색 결과', noResults:'일치하는 항목이 없어요.', noSearch:'할 일과 역할을 검색해 보세요.', selectIdentity:'역할 선택', taskHint:'할 일이 속할 역할을 선택하세요. 나중에 바꿀 수 있어요.', identityDetails:'역할 정보', editIdentity:'역할 수정', newIdentity:'새 역할', saveChanges:'변경 저장', settingsTitle:'워크스페이스 설정', doneLabel:'완료', overdue:'기한 지남', dueSoon:'마감 임박', openTasks:'미완료', allTasks:'모든 할 일', completedTasks:'완료됨', todayAt:'오늘', searchPlaceholder:'할 일, 계획, 역할 검색…', greeting:'다양한 역할 속에서 더 온전한 나로', overviewEmpty:'아직 역할이 없어요. 역할을 추가해 시작하세요.', identityEmpty:'이 역할의 첫 할 일을 추가하세요.', noDescription:'역할에 대한 짧은 설명을 추가하세요.', logoutFailed:'로그아웃할 수 없어요. 다시 시도하세요.', authShort:'비밀번호는 8자 이상이어야 해요.', authMismatch:'비밀번호가 일치하지 않아요.', nameRequired:'워크스페이스 이름을 입력하세요.', taskRequired:'할 일을 입력하세요.', identityRequired:'역할 이름을 입력하세요.', weeklyGoalHint:'주간 진행률을 표시할 때 사용해요.', deleting:'삭제 중…', saving:'저장 중…', generating:'정리 중…', addFirstTask:'첫 할 일 추가', edit:'수정', close:'닫기', openIdentity:'역할 열기', appTagline:'계획을 한곳에 모아요', allIdentities:'모든 역할', searchEmpty:'다른 검색어를 입력해 보세요.', taskCount:'개', taskAddedTo:'추가됨', summaryIntro:'미완료 {open}개, 완료 {done}개예요.', summaryPriority:'“{task}”을(를) 먼저 하고 이번 주 중요한 일에 시간을 남겨 두세요.', summaryClear:'미완료 할 일이 없어요. 잘하고 있어요.', workbench:'워크스페이스'
     },
     fr: {
       overview:'Vue d’ensemble', overviewSubtitle:'Vos projets et tâches réunis, tous rôles confondus', aiOverview:'Assistant général', aiAggregated:'Les projets et tâches à terminer de chaque rôle sont réunis ici.', aiConfigured:'Connecté', aiUnconfigured:'Non connecté', aiLocal:'Résumé local', viewDetails:'Voir les détails', runAI:'Obtenir des conseils', configureAI:'Connecter l’IA', pendingTasks:'À faire', all:'Tout', weeklyPlan:'Projets par rôle', allPlans:'Tout voir', weekPlan:'Cette semaine', completed:'Terminés', remaining:'Restants', progress:'Progression', addTask:'Ajouter une tâche', addIdentity:'Ajouter un rôle', globalSearch:'Recherche', notifications:'Notifications', settings:'Paramètres', home:'Accueil', identities:'Rôles', search:'Recherche', me:'Mon espace',
-      today:'Aujourd’hui', tomorrow:'Demain', yesterday:'Hier', noTasks:'Rien en attente', emptyTasks:'Tout est à jour. Ajoutez une tâche quand vous le souhaitez.', markDone:'Marquer comme terminée', postpone:'Reporter', moveToIdentity:'Déplacer vers un rôle', inThreeDays:'Dans 3 jours', nextWeek:'Semaine prochaine', clearDue:'Effacer la date', undoAction:'Annuler', undo:'Rouvrir la tâche', delete:'Supprimer', cancel:'Annuler', save:'Enregistrer', title:'Nom', taskTitle:'Tâche', identity:'Rôle', dueAt:'Échéance', description:'Description', identityName:'Nom du rôle', weeklyGoal:'Objectif hebdomadaire', taskCreated:'Tâche ajoutée', taskUpdated:'Tâche modifiée', taskDeleted:'Tâche supprimée', identityCreated:'Rôle créé', identityUpdated:'Rôle modifié', identityDeleted:'Rôle supprimé', settingsSaved:'Paramètres enregistrés', taskDeleteConfirm:'Supprimer cette tâche ?', identityDeleteConfirm:'Supprimer ce rôle et toutes ses tâches ? Cette action est irréversible.',
+      today:'Aujourd’hui', tomorrow:'Demain', yesterday:'Hier', noTasks:'Rien en attente', emptyTasks:'Tout est à jour. Ajoutez une tâche quand vous le souhaitez.', markDone:'Marquer comme terminée', postpone:'Reporter', moveToIdentity:'Déplacer vers un rôle', inThreeDays:'Dans 3 jours', nextWeek:'Semaine prochaine', clearDue:'Effacer la date', undoAction:'Annuler', quickAddPlaceholder:'demain 15h envoyer le rapport #travail', quickAddHint:'Entrée pour créer · #rôle pour choisir', quickAddNoDue:'Sans échéance', quickAddMore:"Plus d'options", quickAddEmpty:'Saisissez quelque chose', undo:'Rouvrir la tâche', delete:'Supprimer', cancel:'Annuler', save:'Enregistrer', title:'Nom', taskTitle:'Tâche', identity:'Rôle', dueAt:'Échéance', description:'Description', identityName:'Nom du rôle', weeklyGoal:'Objectif hebdomadaire', taskCreated:'Tâche ajoutée', taskUpdated:'Tâche modifiée', taskDeleted:'Tâche supprimée', identityCreated:'Rôle créé', identityUpdated:'Rôle modifié', identityDeleted:'Rôle supprimé', settingsSaved:'Paramètres enregistrés', taskDeleteConfirm:'Supprimer cette tâche ?', identityDeleteConfirm:'Supprimer ce rôle et toutes ses tâches ? Cette action est irréversible.',
       workbenchName:'Nom de l’espace', workbenchNameHint:'Vous pouvez modifier le nom affiché dans l’application à tout moment.', language:'Langue de l’interface', aiSettings:'Service IA', provider:'Nom du service', baseUrl:'URL de base de l’API', model:'Modèle', apiKey:'Clé API', apiKeyPlaceholder:'Saisissez la clé API de votre fournisseur', apiKeyKeep:'Laissez vide pour conserver la clé actuelle', saveAI:'Enregistrer la configuration IA', clearAI:'Supprimer la configuration IA', aiSaved:'Configuration IA enregistrée', aiCleared:'Configuration IA supprimée', aiMissing:'Connectez d’abord un service IA', aiResult:'Conseils pour la semaine', aiFailed:'Impossible d’obtenir des conseils pour le moment', localSummary:'Cet aperçu est basé sur vos tâches actuelles. Connectez un service IA dans les paramètres pour des suggestions personnalisées.',
       logout:'Déconnexion', logoutConfirm:'Se déconnecter de cet espace ?', setupTitle:'Créer votre espace', setupCopy:'Choisissez un mot de passe pour vous connecter.', setupPassword:'Créer un mot de passe (8 caractères minimum)', confirmPassword:'Confirmer le mot de passe', createWorkspace:'Créer l’espace', loginTitle:'Ravi de vous revoir', loginCopy:'Saisissez votre mot de passe pour continuer.', signIn:'Se connecter', password:'Mot de passe', passwordHint:'Il sert uniquement à accéder à cet espace.',
       searchTitle:'Résultats', noResults:'Aucun résultat.', noSearch:'Recherchez des tâches et des rôles.', selectIdentity:'Choisir un rôle', taskHint:'Choisissez le rôle auquel appartient cette tâche. Vous pourrez le modifier plus tard.', identityDetails:'Détails du rôle', editIdentity:'Modifier le rôle', newIdentity:'Nouveau rôle', saveChanges:'Enregistrer les modifications', settingsTitle:'Paramètres de l’espace', doneLabel:'Terminé', overdue:'En retard', dueSoon:'Bientôt dû', openTasks:'En cours', allTasks:'Toutes les tâches', completedTasks:'Terminées', todayAt:'Aujourd’hui', searchPlaceholder:'Rechercher des tâches, projets, rôles…', greeting:'Devenir pleinement soi dans chaque rôle', overviewEmpty:'Aucun projet de rôle pour le moment. Ajoutez un rôle pour commencer.', identityEmpty:'Ajoutez la première tâche de ce rôle.', noDescription:'Ajoutez une courte description à ce rôle.', logoutFailed:'Déconnexion impossible. Réessayez.', authShort:'Choisissez au moins 8 caractères.', authMismatch:'Les mots de passe ne correspondent pas.', nameRequired:'Saisissez le nom de l’espace.', taskRequired:'Saisissez une tâche.', identityRequired:'Saisissez un nom de rôle.', weeklyGoalHint:'Sert à afficher la progression hebdomadaire.', deleting:'Suppression…', saving:'Enregistrement…', generating:'Préparation…', addFirstTask:'Ajouter la première tâche', edit:'Modifier', close:'Fermer', openIdentity:'Ouvrir le rôle', appTagline:'Vos projets, au même endroit', allIdentities:'Tous les rôles', searchEmpty:'Essayez un autre terme.', taskCount:'tâches', taskAddedTo:'Ajouté à', summaryIntro:'Vous avez {open} tâches en cours et {done} terminées.', summaryPriority:'Priorisez « {task} » et gardez du temps pour vos objectifs de la semaine.', summaryClear:'Aucune tâche en attente pour le moment. Bravo.', workbench:'Espace'
     },
     es: {
       overview:'Resumen', overviewSubtitle:'Planes y tareas de todas tus identidades, reunidos por IA', aiOverview:'IA de resumen', aiAggregated:'Aquí están los planes y tareas pendientes de cada identidad.', aiConfigured:'Conectada', aiUnconfigured:'Sin conectar', aiLocal:'Resumen local', viewDetails:'Ver detalles', runAI:'Obtener sugerencias', configureAI:'Conectar IA', pendingTasks:'Pendientes', all:'Todo', weeklyPlan:'Planes por identidad', allPlans:'Ver todos', weekPlan:'Esta semana', completed:'Completadas', remaining:'Pendientes', progress:'Progreso', addTask:'Añadir tarea', addIdentity:'Añadir identidad', globalSearch:'Buscar', notifications:'Notificaciones', settings:'Ajustes', home:'Inicio', identities:'Identidades', search:'Buscar', me:'Mi espacio',
-      today:'Hoy', tomorrow:'Mañana', yesterday:'Ayer', noTasks:'No tienes tareas pendientes', emptyTasks:'Todo está al día. Añade una tarea cuando quieras.', markDone:'Marcar como completada', postpone:'Posponer', moveToIdentity:'Mover a identidad', inThreeDays:'En 3 días', nextWeek:'Próxima semana', clearDue:'Borrar fecha', undoAction:'Deshacer', undo:'Reabrir tarea', delete:'Eliminar', cancel:'Cancelar', save:'Guardar', title:'Nombre', taskTitle:'Tarea', identity:'Identidad', dueAt:'Fecha límite', description:'Descripción', identityName:'Nombre de identidad', weeklyGoal:'Objetivo semanal', taskCreated:'Tarea añadida', taskUpdated:'Tarea actualizada', taskDeleted:'Tarea eliminada', identityCreated:'Identidad creada', identityUpdated:'Identidad actualizada', identityDeleted:'Identidad eliminada', settingsSaved:'Ajustes guardados', taskDeleteConfirm:'¿Eliminar esta tarea?', identityDeleteConfirm:'¿Eliminar esta identidad y todas sus tareas? No se puede deshacer.',
+      today:'Hoy', tomorrow:'Mañana', yesterday:'Ayer', noTasks:'No tienes tareas pendientes', emptyTasks:'Todo está al día. Añade una tarea cuando quieras.', markDone:'Marcar como completada', postpone:'Posponer', moveToIdentity:'Mover a identidad', inThreeDays:'En 3 días', nextWeek:'Próxima semana', clearDue:'Borrar fecha', undoAction:'Deshacer', quickAddPlaceholder:'mañana 15:00 enviar el informe #trabajo', quickAddHint:'Enter para crear · #identidad para elegir', quickAddNoDue:'Sin fecha límite', quickAddMore:'Más opciones', quickAddEmpty:'Escribe algo primero', undo:'Reabrir tarea', delete:'Eliminar', cancel:'Cancelar', save:'Guardar', title:'Nombre', taskTitle:'Tarea', identity:'Identidad', dueAt:'Fecha límite', description:'Descripción', identityName:'Nombre de identidad', weeklyGoal:'Objetivo semanal', taskCreated:'Tarea añadida', taskUpdated:'Tarea actualizada', taskDeleted:'Tarea eliminada', identityCreated:'Identidad creada', identityUpdated:'Identidad actualizada', identityDeleted:'Identidad eliminada', settingsSaved:'Ajustes guardados', taskDeleteConfirm:'¿Eliminar esta tarea?', identityDeleteConfirm:'¿Eliminar esta identidad y todas sus tareas? No se puede deshacer.',
       workbenchName:'Nombre del espacio', workbenchNameHint:'Puedes cambiar el nombre que aparece en la aplicación cuando quieras.', language:'Idioma de la interfaz', aiSettings:'Servicio de IA', provider:'Nombre del servicio', baseUrl:'URL base de API', model:'Modelo', apiKey:'Clave de API', apiKeyPlaceholder:'Introduce la clave de API de tu proveedor', apiKeyKeep:'Déjalo vacío para conservar la clave actual', saveAI:'Guardar ajustes de IA', clearAI:'Quitar ajustes de IA', aiSaved:'Ajustes de IA guardados', aiCleared:'Ajustes de IA eliminados', aiMissing:'Conecta primero un servicio de IA', aiResult:'Sugerencias para esta semana', aiFailed:'No se pudieron obtener sugerencias', localSummary:'Este resumen se basa en tus tareas actuales. Conecta un servicio de IA en Ajustes para obtener sugerencias personalizadas.',
       logout:'Cerrar sesión', logoutConfirm:'¿Cerrar sesión de este espacio?', setupTitle:'Crea tu espacio', setupCopy:'Elige una contraseña para iniciar sesión.', setupPassword:'Crear contraseña (mínimo 8 caracteres)', confirmPassword:'Confirmar contraseña', createWorkspace:'Crear espacio', loginTitle:'Qué bueno verte de nuevo', loginCopy:'Introduce la contraseña de tu espacio.', signIn:'Iniciar sesión', password:'Contraseña', passwordHint:'Se usa para iniciar sesión en este espacio.',
       searchTitle:'Resultados', noResults:'No se encontraron coincidencias.', noSearch:'Busca tareas e identidades.', selectIdentity:'Elige una identidad', taskHint:'Elige a qué identidad pertenece la tarea. Puedes cambiarlo luego.', identityDetails:'Detalles de identidad', editIdentity:'Editar identidad', newIdentity:'Nueva identidad', saveChanges:'Guardar cambios', settingsTitle:'Ajustes del espacio', doneLabel:'Hecho', overdue:'Atrasada', dueSoon:'Próxima', openTasks:'Pendientes', allTasks:'Todas las tareas', completedTasks:'Completadas', todayAt:'Hoy', searchPlaceholder:'Buscar tareas, planes e identidades…', greeting:'Crece en cada uno de tus roles', overviewEmpty:'Aún no hay planes. Añade una identidad para empezar.', identityEmpty:'Añade la primera tarea de esta identidad.', noDescription:'Añade una breve descripción a esta identidad.', logoutFailed:'No se pudo cerrar sesión. Inténtalo de nuevo.', authShort:'La contraseña debe tener al menos 8 caracteres.', authMismatch:'Las contraseñas no coinciden.', nameRequired:'Introduce el nombre del espacio.', taskRequired:'Introduce una tarea.', identityRequired:'Introduce un nombre de identidad.', weeklyGoalHint:'Se usa para mostrar el progreso semanal.', deleting:'Eliminando…', saving:'Guardando…', generating:'Preparando…', addFirstTask:'Añadir primera tarea', edit:'Editar', close:'Cerrar', openIdentity:'Abrir identidad', appTagline:'Tus planes, en un solo lugar', allIdentities:'Todas las identidades', searchEmpty:'Prueba con otra palabra.', taskCount:'tareas', taskAddedTo:'Añadido a', summaryIntro:'Tienes {open} tareas pendientes y {done} completadas.', summaryPriority:'Prioriza «{task}» y reserva tiempo para lo más importante de esta semana.', summaryClear:'No tienes tareas pendientes ahora. ¡Buen trabajo!', workbench:'Espacio'
     },
     de: {
       overview:'Übersicht', overviewSubtitle:'Pläne und Aufgaben aus allen Lebensbereichen, zentral gesammelt', aiOverview:'KI-Übersicht', aiAggregated:'Pläne und offene Aufgaben aus allen Bereichen an einem Ort.', aiConfigured:'Verbunden', aiUnconfigured:'Nicht verbunden', aiLocal:'Lokale Übersicht', viewDetails:'Details ansehen', runAI:'Vorschläge abrufen', configureAI:'KI verbinden', pendingTasks:'Offene Aufgaben', all:'Alle', weeklyPlan:'Pläne nach Bereich', allPlans:'Alle ansehen', weekPlan:'Diese Woche', completed:'Erledigt', remaining:'Offen', progress:'Fortschritt', addTask:'Aufgabe hinzufügen', addIdentity:'Bereich hinzufügen', globalSearch:'Suche', notifications:'Mitteilungen', settings:'Einstellungen', home:'Start', identities:'Bereiche', search:'Suche', me:'Mein Bereich',
-      today:'Heute', tomorrow:'Morgen', yesterday:'Gestern', noTasks:'Keine offenen Aufgaben', emptyTasks:'Alles erledigt. Füge bei Bedarf eine neue Aufgabe hinzu.', markDone:'Als erledigt markieren', postpone:'Verschieben', moveToIdentity:'In Bereich verschieben', inThreeDays:'In 3 Tagen', nextWeek:'Nächste Woche', clearDue:'Datum entfernen', undoAction:'Rückgängig', undo:'Wieder öffnen', delete:'Löschen', cancel:'Abbrechen', save:'Speichern', title:'Name', taskTitle:'Aufgabe', identity:'Bereich', dueAt:'Fällig am', description:'Beschreibung', identityName:'Name des Bereichs', weeklyGoal:'Wochenziel', taskCreated:'Aufgabe hinzugefügt', taskUpdated:'Aufgabe aktualisiert', taskDeleted:'Aufgabe gelöscht', identityCreated:'Bereich erstellt', identityUpdated:'Bereich aktualisiert', identityDeleted:'Bereich gelöscht', settingsSaved:'Einstellungen gespeichert', taskDeleteConfirm:'Diese Aufgabe löschen?', identityDeleteConfirm:'Diesen Bereich samt allen Aufgaben löschen? Das lässt sich nicht rückgängig machen.',
+      today:'Heute', tomorrow:'Morgen', yesterday:'Gestern', noTasks:'Keine offenen Aufgaben', emptyTasks:'Alles erledigt. Füge bei Bedarf eine neue Aufgabe hinzu.', markDone:'Als erledigt markieren', postpone:'Verschieben', moveToIdentity:'In Bereich verschieben', inThreeDays:'In 3 Tagen', nextWeek:'Nächste Woche', clearDue:'Datum entfernen', undoAction:'Rückgängig', quickAddPlaceholder:'morgen 15 Uhr Bericht senden #arbeit', quickAddHint:'Enter zum Anlegen · #bereich zum Wählen', quickAddNoDue:'Keine Frist', quickAddMore:'Weitere Optionen', quickAddEmpty:'Zuerst etwas eingeben', undo:'Wieder öffnen', delete:'Löschen', cancel:'Abbrechen', save:'Speichern', title:'Name', taskTitle:'Aufgabe', identity:'Bereich', dueAt:'Fällig am', description:'Beschreibung', identityName:'Name des Bereichs', weeklyGoal:'Wochenziel', taskCreated:'Aufgabe hinzugefügt', taskUpdated:'Aufgabe aktualisiert', taskDeleted:'Aufgabe gelöscht', identityCreated:'Bereich erstellt', identityUpdated:'Bereich aktualisiert', identityDeleted:'Bereich gelöscht', settingsSaved:'Einstellungen gespeichert', taskDeleteConfirm:'Diese Aufgabe löschen?', identityDeleteConfirm:'Diesen Bereich samt allen Aufgaben löschen? Das lässt sich nicht rückgängig machen.',
       workbenchName:'Name des Arbeitsbereichs', workbenchNameHint:'Den in der App angezeigten Namen kannst du jederzeit ändern.', language:'Anzeigesprache', aiSettings:'KI-Dienst', provider:'Dienstname', baseUrl:'API-Basis-URL', model:'Modell', apiKey:'API-Schlüssel', apiKeyPlaceholder:'API-Schlüssel deines Anbieters eingeben', apiKeyKeep:'Leer lassen, um den aktuellen Schlüssel beizubehalten', saveAI:'KI-Einstellungen speichern', clearAI:'KI-Einstellungen entfernen', aiSaved:'KI-Einstellungen gespeichert', aiCleared:'KI-Einstellungen entfernt', aiMissing:'Verbinde zuerst einen KI-Dienst', aiResult:'Vorschläge für diese Woche', aiFailed:'Vorschläge konnten nicht abgerufen werden', localSummary:'Diese Übersicht basiert auf deinen aktuellen Aufgaben. Verbinde in den Einstellungen einen KI-Dienst für persönliche Vorschläge.',
       logout:'Abmelden', logoutConfirm:'Von diesem Arbeitsbereich abmelden?', setupTitle:'Arbeitsbereich erstellen', setupCopy:'Lege ein Passwort für die Anmeldung fest.', setupPassword:'Passwort erstellen (mindestens 8 Zeichen)', confirmPassword:'Passwort bestätigen', createWorkspace:'Arbeitsbereich erstellen', loginTitle:'Willkommen zurück', loginCopy:'Gib dein Arbeitsbereich-Passwort ein.', signIn:'Anmelden', password:'Passwort', passwordHint:'Damit meldest du dich in diesem Arbeitsbereich an.',
       searchTitle:'Suchergebnisse', noResults:'Keine Treffer gefunden.', noSearch:'Aufgaben und Bereiche durchsuchen.', selectIdentity:'Bereich auswählen', taskHint:'Wähle den passenden Bereich für diese Aufgabe. Du kannst ihn später ändern.', identityDetails:'Bereichsdetails', editIdentity:'Bereich bearbeiten', newIdentity:'Neuer Bereich', saveChanges:'Änderungen speichern', settingsTitle:'Einstellungen des Arbeitsbereichs', doneLabel:'Erledigt', overdue:'Überfällig', dueSoon:'Demnächst fällig', openTasks:'Offen', allTasks:'Alle Aufgaben', completedTasks:'Erledigt', todayAt:'Heute', searchPlaceholder:'Aufgaben, Pläne und Bereiche suchen…', greeting:'In jeder Rolle ein Stück mehr du selbst', overviewEmpty:'Noch keine Pläne. Füge einen Bereich hinzu, um zu starten.', identityEmpty:'Füge die erste Aufgabe für diesen Bereich hinzu.', noDescription:'Füge eine kurze Beschreibung für diesen Bereich hinzu.', logoutFailed:'Abmelden fehlgeschlagen. Bitte versuche es erneut.', authShort:'Das Passwort muss mindestens 8 Zeichen lang sein.', authMismatch:'Die Passwörter stimmen nicht überein.', nameRequired:'Gib einen Namen für den Arbeitsbereich ein.', taskRequired:'Gib eine Aufgabe ein.', identityRequired:'Gib einen Bereichsnamen ein.', weeklyGoalHint:'Wird für die Wochenfortschrittsanzeige verwendet.', deleting:'Wird gelöscht…', saving:'Wird gespeichert…', generating:'Wird vorbereitet…', addFirstTask:'Erste Aufgabe hinzufügen', edit:'Bearbeiten', close:'Schließen', openIdentity:'Bereich öffnen', appTagline:'Deine Pläne an einem Ort', allIdentities:'Alle Bereiche', searchEmpty:'Versuche einen anderen Suchbegriff.', taskCount:'Aufgaben', taskAddedTo:'Hinzugefügt zu', summaryIntro:'Du hast {open} offene und {done} erledigte Aufgaben.', summaryPriority:'Priorisiere „{task}“ und halte Zeit für die wichtigsten Aufgaben dieser Woche frei.', summaryClear:'Aktuell ist nichts offen. Gut gemacht.', workbench:'Arbeitsbereich'
@@ -589,11 +589,12 @@
     const dateObj=new Date(value); if (Number.isNaN(dateObj.getTime())) return esc(value);
     const now=new Date(); const day=new Date(dateObj.getFullYear(),dateObj.getMonth(),dateObj.getDate());
     const today=new Date(now.getFullYear(),now.getMonth(),now.getDate()); const delta=Math.round((day-today)/86400000);
-    const time=dateObj.toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'});
-    if (delta===0) return `${t('today')} ${time}`;
-    if (delta===1) return `${t('tomorrow')} ${time}`;
-    if (delta===-1) return `${t('yesterday')} ${time}`;
-    return dateObj.toLocaleDateString(locale(),{month:'short',day:'numeric'})+` ${time}`;
+    const hasTime=/\d[T ]\d{1,2}:\d{2}/.test(value);
+    const time=hasTime?` ${dateObj.toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'})}`:'';
+    if (delta===0) return `${t('today')}${time}`;
+    if (delta===1) return `${t('tomorrow')}${time}`;
+    if (delta===-1) return `${t('yesterday')}${time}`;
+    return dateObj.toLocaleDateString(locale(),{month:'short',day:'numeric'})+time;
   }
   function getStats(item) {
     const mine=state.data.tasks.filter(x=>Number(x.identity_id)===Number(item.id));
@@ -1013,11 +1014,157 @@
   $('#modalRoot').addEventListener('click',e=>{
     if(e.target.closest('[data-modal-close]')||e.target.matches('[data-modal-backdrop]'))closeModal();
   });
-  function openTaskModal(task=null, identityId=null) {
+  // ---- Natural-language quick add: "明天下午三点 交周报 #工作者" ----
+  const CN_NUMBER = {'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'十一':11,'十二':12};
+  function quickAddParse(text) {
+    const original = String(text || '').trim();
+    const out = {title: original, identityId: null, identityLabel: '', due: ''};
+    if (!original) return out;
+    let rest = original;
+    const consume = match => { if (match) rest = rest.replace(match[0], ' '); };
+    const pad = value => String(value).padStart(2, '0');
+
+    const idMatch = rest.match(/#([^\s#]+)/);
+    if (idMatch) {
+      const wanted = idMatch[1];
+      const found = state.data.identities.find(item => item.name === wanted || item.name.toLowerCase() === wanted.toLowerCase());
+      if (found) { out.identityId = Number(found.id); out.identityLabel = found.name; consume(idMatch); }
+    }
+
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let day = null;
+    let hours = null;
+    let minutes = 0;
+    let nightDate = null;
+    const setOffset = offset => { day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset); };
+
+    const relative = [[/(大后天)/, 3], [/(后天)/, 2], [/(明天|明日|tomorrow)/i, 1], [/(今天|今日|today)/i, 0]];
+    for (const [pattern, offset] of relative) {
+      const match = rest.match(pattern);
+      if (match) { setOffset(offset); consume(match); break; }
+    }
+
+    if (!day) {
+      const match = rest.match(/(?:三|3)\s*天后/);
+      if (match) { setOffset(3); consume(match); }
+    }
+
+    if (!day) {
+      const match = rest.match(/(下+)?(?:周|星期|礼拜)([一二三四五六日天1-7])/);
+      if (match) {
+        const weekday = {'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'日':0,'天':0,'1':1,'2':2,'3':3,'4':4,'5':5,'6':6,'7':0}[match[2]];
+        const todayWeekday = now.getDay();
+        let delta = (weekday - todayWeekday + 7) % 7;
+        if (match[1]) delta = (delta || 7) + 7 * (match[1].length - 1);
+        setOffset(delta); consume(match);
+      }
+    }
+
+    if (!day) {
+      const match = rest.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
+      if (match) {
+        const month = Number(match[1]); const date = Number(match[2]);
+        let year = now.getFullYear();
+        if (new Date(year, month - 1, date) < startOfToday) year += 1;
+        day = new Date(year, month - 1, date); consume(match);
+      }
+    }
+
+    if (!day) {
+      const match = rest.match(/(?:(\d{4})-)?(\d{1,2})-(\d{1,2})/);
+      if (match) {
+        const year = match[1] ? Number(match[1]) : now.getFullYear();
+        day = new Date(year, Number(match[2]) - 1, Number(match[3])); consume(match);
+      }
+    }
+
+    const colon = rest.match(/(\d{1,2}):(\d{2})/);
+    if (colon) { hours = Number(colon[1]); minutes = Number(colon[2]); consume(colon); }
+    if (hours === null) {
+      // 中文数字时间：一点/两点/三点半/十一点
+      const match = rest.match(/(上午|早上|中午|下午|傍晚|晚上|今晚|明晚|夜里)?\s*(\d{1,2}|十一|十二|[一二两三四五六七八九十])\s*[点时](半|一刻|\d{1,2}分?)?/);
+      if (match) {
+        const period = match[1] || '';
+        hours = CN_NUMBER[match[2]] !== undefined ? CN_NUMBER[match[2]] : Number(match[2]);
+        if (/下午|傍晚|晚上|今晚|明晚|夜里/.test(period) && hours < 12) hours += 12;
+        else if (/中午/.test(period) && hours < 11) hours += 12;
+        minutes = match[3] === '半' ? 30 : match[3] === '一刻' ? 15 : (match[3] ? Number(match[3]) : 0);
+        if (/今晚/.test(period)) nightDate = 0;
+        else if (/明晚/.test(period)) nightDate = 1;
+        consume(match);
+      }
+    }
+
+    if (hours !== null) {
+      if (nightDate !== null && !day) setOffset(nightDate);
+      const base = day || new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      let candidate = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hours, minutes);
+      // No date given and that time already passed today -> tomorrow.
+      if (!day && candidate < now) candidate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, hours, minutes);
+      day = candidate;
+    }
+
+    if (day) {
+      const datePart = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+      out.due = hours === null ? datePart : `${datePart}T${pad(hours)}:${pad(minutes)}`;
+    }
+
+    const cleaned = rest.replace(/\s+/g, ' ').trim();
+    out.title = cleaned || original;
+    return out;
+  }
+
+  function openQuickAdd(identityId = null) {
+    const defaultIdentity = Number(identityId || (state.route.kind === 'identity' ? state.route.id : state.data.identities[0]?.id)) || null;
+    openModal(`<div class="modal-header"><div><h2>${esc(t('addTask'))}</h2><p>${esc(t('quickAddHint'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><div class="quick-add-panel"><input id="quickAddInput" class="text-input quick-add-input" maxlength="140" autocomplete="off" placeholder="${esc(t('quickAddPlaceholder'))}"><div class="quick-add-preview" id="quickAddPreview"></div><p class="form-error" id="quickAddError"></p><div class="quick-add-footer"><button type="button" class="button" id="quickAddMore">${esc(t('quickAddMore'))}</button><button type="button" class="button primary" id="quickAddSubmit">${esc(t('addTask'))}</button></div></div>`);
+    const input = $('#quickAddInput');
+    let lastParsed = quickAddParse('');
+    const sync = () => {
+      lastParsed = quickAddParse(input.value);
+      const target = identity(lastParsed.identityId || defaultIdentity);
+      const chips = [];
+      if (target) chips.push(`<span class="quick-chip">${icon(iconName(target))}${esc(target.name)}</span>`);
+      if (lastParsed.due) chips.push(`<span class="quick-chip">${icon('calendar')}${esc(dueLabel(lastParsed.due))}</span>`);
+      else chips.push(`<span class="quick-chip muted">${icon('calendar')}${esc(t('quickAddNoDue'))}</span>`);
+      $('#quickAddPreview').innerHTML = chips.join('');
+    };
+    const submit = async () => {
+      const parsed = quickAddParse(input.value);
+      if (!parsed.title.trim()) { $('#quickAddError').textContent = t('quickAddEmpty'); input.focus(); return; }
+      const button = $('#quickAddSubmit'); button.disabled = true;
+      try {
+        const result = await api('/api/tasks', 'POST', {title: parsed.title, identity_id: Number(parsed.identityId || defaultIdentity), due_at: parsed.due});
+        closeModal();
+        await reloadData();
+        const label = parsed.due ? `${parsed.title} · ${dueLabel(parsed.due)}` : parsed.title;
+        toast(label, 'success', {label: t('undoAction'), onClick: async () => {
+          try { await api(`/api/tasks/${result.task.id}`, 'DELETE'); await reloadData(); }
+          catch (err) { toast(err.message, 'error'); }
+        }});
+      } catch (err) { $('#quickAddError').textContent = err.message; button.disabled = false; input.focus(); }
+    };
+    input.addEventListener('input', sync);
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit(); }
+    });
+    $('#quickAddSubmit').addEventListener('click', submit);
+    $('#quickAddMore').addEventListener('click', () => {
+      const parsed = quickAddParse(input.value);
+      closeModal();
+      openTaskModal(null, parsed.identityId || defaultIdentity, parsed);
+    });
+    sync();
+    input.focus();
+  }
+
+  function openTaskModal(task=null, identityId=null, draft=null) {
+    const draftDue=String(draft?.due||'');
+    const draftDueValue=/^\d{4}-\d{2}-\d{2}$/.test(draftDue)?`${draftDue}T09:00`:draftDue;
     const selected=identityId||task?.identity_id|| (state.route.kind==='identity'?state.route.id:state.data.identities[0]?.id);
     const selectedItem=identity(selected); const taskCopy=key=>selectedItem?identityTerm(selectedItem,key):t(key);
     const heading=task?t('edit'):taskCopy('addTask');
-    openModal(`<div class="modal-header"><div><h2 id="taskModalHeading">${esc(heading)}</h2><p id="taskHintText">${esc(taskCopy('taskHint'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="taskForm"><div class="form-field"><label class="field-label" id="taskTitleLabel" for="taskTitleInput">${esc(taskCopy('taskTitle'))}</label><input id="taskTitleInput" name="title" class="text-input" maxlength="120" required placeholder="${esc(taskCopy('taskRequired'))}" value="${esc(task?.title||'')}"></div><div class="form-field"><label class="field-label" for="taskIdentityInput">${esc(t('identity'))}</label><select id="taskIdentityInput" name="identity_id" class="select-input">${state.data.identities.map(x=>`<option value="${x.id}" ${Number(x.id)===Number(selected)?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div><div class="form-field"><label class="field-label" for="taskDueInput">${esc(t('dueAt'))}</label><input id="taskDueInput" name="due_at" type="datetime-local" class="text-input" value="${esc(task?.due_at||'')}"></div><p class="form-error" id="taskFormError"></p><div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></form>`);
+    openModal(`<div class="modal-header"><div><h2 id="taskModalHeading">${esc(heading)}</h2><p id="taskHintText">${esc(taskCopy('taskHint'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="taskForm"><div class="form-field"><label class="field-label" id="taskTitleLabel" for="taskTitleInput">${esc(taskCopy('taskTitle'))}</label><input id="taskTitleInput" name="title" class="text-input" maxlength="120" required placeholder="${esc(taskCopy('taskRequired'))}" value="${esc(task?.title||draft?.title||'')}"></div><div class="form-field"><label class="field-label" for="taskIdentityInput">${esc(t('identity'))}</label><select id="taskIdentityInput" name="identity_id" class="select-input">${state.data.identities.map(x=>`<option value="${x.id}" ${Number(x.id)===Number(selected)?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div><div class="form-field"><label class="field-label" for="taskDueInput">${esc(t('dueAt'))}</label><input id="taskDueInput" name="due_at" type="datetime-local" class="text-input" value="${esc(task?.due_at||draftDueValue||'')}"></div><p class="form-error" id="taskFormError"></p><div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></form>`);
     $('#taskIdentityInput').addEventListener('change',e=>{
       const current=identity(e.target.value); const copy=key=>current?identityTerm(current,key):t(key);
       $('#taskTitleLabel').textContent=copy('taskTitle'); $('#taskTitleInput').placeholder=copy('taskRequired'); $('#taskHintText').textContent=copy('taskHint');
@@ -1643,8 +1790,8 @@
   $('#toolboxNav').addEventListener('click',goToolbox); $('#topToolbox').addEventListener('click',goToolbox);
   const goControl=()=>{state.route={kind:'control'};state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;render();};
   $('#addIdentityBtn').addEventListener('click',()=>openIdentityModal());
-  $('#quickAddBtn').addEventListener('click',()=>openTaskModal());
-  $('#mobileAddBtn').addEventListener('click',()=>openTaskModal());
+  $('#quickAddBtn').addEventListener('click',()=>openQuickAdd());
+  $('#mobileAddBtn').addEventListener('click',()=>openQuickAdd());
   $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>applyWorkbenchTheme(document.documentElement.dataset.wbTheme==='night'?'light':(document.documentElement.dataset.wbThemePreference==='light'?'night':'auto')));
   $('#controlNav').addEventListener('click',goControl);
   $('#notificationsNav').addEventListener('click',openNotifications); $('#topNotifications').addEventListener('click',openNotifications);
@@ -1677,7 +1824,7 @@
     if(e.target.closest('#configureAiBtn')){await openSettings();return;}
     if(e.target.closest('#runAiBtn')){await runAi();return;}
     if(e.target.closest('#editIdentityBtn')){const item=identity(state.route.id);if(item)openIdentityModal(item);return;}
-    if(e.target.closest('#identityAddTask')){openTaskModal(null,state.route.id);return;}
+    if(e.target.closest('#identityAddTask')){openQuickAdd(state.route.id);return;}
     if(e.target.closest('#viewAllPlans')){state.route={kind:'overview'};state.taskFilter='all';render();return;}
     if(e.target.closest('#showAllTasks')){state.showAllTasks=true;render();$('#mainContent').scrollIntoView({behavior:'smooth'});return;}
   });

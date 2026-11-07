@@ -976,3 +976,26 @@
 [data-wb-theme="night"] .mini-icon-button { color: #9c97a8; }
 [data-wb-theme="night"] .mini-icon-button.neutral:hover,
 [data-wb-theme="night"] .mini-icon-button.neutral:focus-visible { background: #3a3023; color: #f0bd71; }
+
+/* --- Natural-language quick add --- */
+.quick-add-panel { display: grid; gap: 12px; }
+.quick-add-input { font-size: 15px; padding: 12px 14px; }
+.quick-add-preview { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+.quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #fdf7ef;
+  color: #8a7452;
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.quick-chip svg { width: 13px; height: 13px; }
+.quick-chip.muted { background: #f6f4f0; color: #a9abb6; }
+.quick-add-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+[data-wb-theme="night"] .quick-chip { background: #3a3023; color: #e9ddc9; }
+[data-wb-theme="night"] .quick-chip.muted { background: #2c303f; color: #8f8b9c; }
