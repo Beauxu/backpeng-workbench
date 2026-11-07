@@ -14,7 +14,28 @@ CF="$PREVIEW/bin/cloudflared"
 # Ekko 的 app home 必须是 <PREVIEW>/studio：工作台里的 ekko_sso._app_home() = $WORKBENCH_EKKO_DATA_DIR/studio，
 # 两边不是同一个目录就拿不到同一个 .token，SSO 换票会 400 "Invalid request"。
 EKKO_HOME="$PREVIEW/studio"
-mkdir -p "$PREVIEW/logs" "$PREVIEW/wb-data" "$EKKO_HOME" "$PREVIEW/bin"
+mkdir -p "$PREVIEW/logs" "$PREVIEW/wb-data" "$EKKO_HOME" "$PREVIEW/bin" "$EKKO_HOME/hermes-home"
+
+# Hermes 频道网关：Ekko 只有在 app config 里显式开启 gatewayAutoStart 时才会拉起
+# Hermes gateway（频道收消息进程）。扫码配置的微信/Telegram 等频道没有它就不会收到消息。
+/usr/bin/python3 - "$EKKO_HOME/config.json" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+d = {}
+if os.path.exists(p) and os.path.getsize(p):
+    try:
+        with open(p, encoding='utf-8') as fh:
+            d = json.load(fh) or {}
+    except Exception:
+        d = {}
+g = d.get('gatewayAutoStart')
+if not isinstance(g, dict) or g.get('enabled') is not True:
+    d['gatewayAutoStart'] = {'enabled': True}
+    with open(p, 'w', encoding='utf-8') as fh:
+        json.dump(d, fh, ensure_ascii=False, indent=1)
+        fh.write('\n')
+    print('[preview] 已开启 Hermes gateway 自动启动')
+PY
 
 # 共享签名密钥：Ekko 与工作台都读这个文件，缺失时工作台直接 400。
 if [ ! -s "$EKKO_HOME/.token" ]; then
@@ -37,6 +58,7 @@ if ! port_up 18782; then
   echo "[preview] 启动 Ekko :18782"
   # 能力中枢 MCP：Ekko 以 stdio 子进程方式跑工作台的 control.mcp_server
   ( cd "$EKKO_SRC" && setsid env PORT=18782 HERMES_WEB_UI_HOME="$EKKO_HOME" \
+      HERMES_HOME="$EKKO_HOME/hermes-home" \
       PYTHONPATH= \
       PYTHONHOME= \
       WORKBENCH_CONTROL_SRC="$WB_SRC" \
