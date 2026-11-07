@@ -1,0 +1,9 @@
+[Unit]
+Description=Ekko health probe (restart wb-stack if the event loop wedges)
+After=wb-stack.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/srv/workbench/scripts/ekko-healthcheck.sh
+Nice=10

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the Ekko health probe every 2 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=10s
+RandomizedDelaySec=15s
+
+[Install]
+WantedBy=timers.target
