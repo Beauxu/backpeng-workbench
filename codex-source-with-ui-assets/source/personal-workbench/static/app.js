@@ -81,7 +81,7 @@
   }
   const L = {
     'zh-CN': {
-      overview:'个人总览', overviewSubtitle:'跨身份计划与待办，由 AI 为你整理', aiOverview:'总览 AI', aiAggregated:'已汇总各身份的计划与未完成事项。', aiConfigured:'已连接', aiUnconfigured:'尚未连接', aiLocal:'本地整理', viewDetails:'查看详情', runAI:'生成建议', configureAI:'连接 AI',
+      overview:'个人总览', overviewSubtitle:'跨身份计划与待办 · 由 AI 整理', aiOverview:'总览 AI', aiAggregated:'已汇总各身份的计划与未完成事项。', aiConfigured:'已连接', aiUnconfigured:'尚未连接', aiLocal:'本地整理', viewDetails:'查看详情', runAI:'生成建议', configureAI:'连接 AI',
       pendingTasks:'待处理事项', all:'全部', weeklyPlan:'身份计划', allPlans:'查看全部', weekPlan:'本周计划', completed:'已完成', remaining:'待完成', progress:'进度', addTask:'添加待办', addIdentity:'添加身份', globalSearch:'全局搜索', notifications:'通知', settings:'设置', home:'首页', identities:'身份', search:'搜索', me:'我的',
       today:'今天', tomorrow:'明天', yesterday:'昨天', noTasks:'暂时没有待处理事项', emptyTasks:'一切都已安排妥当。添加一项新待办，继续向前。', markDone:'标记完成', undo:'恢复待办', delete:'删除', cancel:'取消', save:'保存', title:'名称', taskTitle:'待办内容', identity:'所属身份', dueAt:'截止时间', description:'描述', identityName:'身份名称', weeklyGoal:'每周计划数',
       taskCreated:'待办已添加', taskUpdated:'待办已更新', taskDeleted:'待办已删除', identityCreated:'身份已创建', identityUpdated:'身份已更新', identityDeleted:'身份已删除', settingsSaved:'设置已保存', taskDeleteConfirm:'确定删除这项待办吗？', identityDeleteConfirm:'删除此身份及其全部待办？此操作无法撤销。',
@@ -620,13 +620,13 @@
     const otherCards=[...overviewGrid?.querySelectorAll(':scope > .section-card')||[]];
     if(!heading||!card||otherCards.length!==2) return;
     try {
-      const {mountCanvas:mountFlexibleLayout}=await import('/canvas.js');
+      const {mountFlexibleLayout}=await import('/layout.js');
       if(generation!==overviewLayoutGeneration||state.route.kind!=='overview'||state.query.trim()||!root.contains(card)) return;
       overviewLayoutCleanup=mountFlexibleLayout({
         moduleRoot:root,
         heading,
         cards:[
-          ...(state.user?.role==='admin'?[{key:'openlist',element:openlist}]:[]),
+          ...(openlist?[{key:'openlist',element:openlist}]:[]),
           {key:'ai-search',element:card},
           {key:'tasks',element:otherCards[0],editable:false},
           {key:'plans',element:otherCards[1],editable:false}
@@ -638,14 +638,16 @@
         defaults:{
           version:2,
           desktop:{widgets:{
-            'ai-search':{x:1,y:1,w:12,h:7},
-            tasks:{x:1,y:8,w:7,h:11},
-            plans:{x:8,y:8,w:5,h:11}
+            tasks:{x:1,y:1,w:7,h:12},
+            plans:{x:8,y:1,w:5,h:12},
+            'ai-search':{x:1,y:13,w:12,h:6},
+            ...(openlist?{openlist:{x:1,y:19,w:12,h:3}}:{})
           }},
           mobile:{widgets:{
             'ai-search':{order:1,height:null},
             tasks:{order:2,height:null},
-            plans:{order:3,height:null}
+            plans:{order:3,height:null},
+            ...(openlist?{openlist:{order:4,height:null}}:{})
           }}
         },
         minWidths:{'ai-search':4,tasks:7,plans:5},

@@ -6,10 +6,25 @@
   background: var(--wb-gradient-hero);
   border: 1px solid #faf2e7;
   box-shadow: var(--wb-shadow-hero);
+  min-height: 104px;
+  padding: 18px 26px;
+  border-radius: 18px;
 }
 
 .hero h1 {
   color: var(--wb-ink-hero);
+  font-size: 28px;
+  letter-spacing: -.03em;
+  margin-bottom: 5px;
+}
+
+.hero p {
+  font-size: 13px;
+}
+
+.hero-art {
+  width: 152px;
+  height: 86px;
 }
 
 /* --- Cards --- */
@@ -203,6 +218,19 @@
   border-color: #3a3d50;
 }
 
+[data-wb-theme="night"] .plan-metric span,
+[data-wb-theme="night"] .plan-desc {
+  color: #8f929f;
+}
+
+[data-wb-theme="night"] .plan-metric strong {
+  color: #ede4d6;
+}
+
+[data-wb-theme="night"] .progress-line {
+  background: #343748;
+}
+
 [data-wb-theme="night"] .nav-item {
   color: #c5bfb5;
 }
@@ -321,4 +349,28 @@
   .canvas-tile {
     border-radius: 20px;
   }
+}
+/* --- Brand leaf: slow, barely-there sway --- */
+.brand-mark .leaf {
+  transform-origin: 60% 92%;
+}
+
+.brand-mark .leaf-a { animation: wb-leaf-left 7.5s ease-in-out infinite; }
+.brand-mark .leaf-b { animation: wb-leaf-right 7.5s ease-in-out infinite; }
+
+@keyframes wb-leaf-left {
+  0%, 86%, 100% { transform: rotate(-36deg); }
+  91% { transform: rotate(-30deg); }
+  96% { transform: rotate(-39deg); }
+}
+
+@keyframes wb-leaf-right {
+  0%, 86%, 100% { transform: rotate(38deg); }
+  91% { transform: rotate(32deg); }
+  96% { transform: rotate(41deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark .leaf-a,
+  .brand-mark .leaf-b { animation: none; }
 }
