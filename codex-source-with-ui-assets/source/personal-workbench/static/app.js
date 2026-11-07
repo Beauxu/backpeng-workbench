@@ -446,6 +446,7 @@
     $('#openlistFrame').src='about:blank';
     delete $('#openlistFrame').dataset.loaded;
     $('#authScreen').hidden=false; $('#appShell').hidden=true;
+    $('#bootSkeleton')?.remove();
     $('#authTitle').textContent=setup?t('setupTitle'):t('loginTitle');
     $('#authCopy').textContent=setup?t('setupCopy'):t('loginCopy');
     $('#passwordLabel').textContent=setup?t('setupPassword'):t('password');
@@ -537,6 +538,7 @@
     state.route={kind:'overview'}; state.query=''; state.aiText='';
     updateStaticCopy(); render();
     $('#authScreen').hidden=true; $('#appShell').hidden=false;
+    const bootSkeleton=$('#bootSkeleton'); if(bootSkeleton){bootSkeleton.classList.add('is-done'); window.setTimeout(()=>bootSkeleton.remove(),260);}
     $('#hermesNav').disabled=state.user?.role!=='admin';
     $('#mobileAiNav').disabled=state.user?.role!=='admin';
     // Give the browser a paint/input opportunity before loading optional features.

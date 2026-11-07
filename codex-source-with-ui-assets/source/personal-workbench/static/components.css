@@ -497,3 +497,108 @@
   border-color: #565b70;
   color: #efe7da;
 }
+
+/* --- Boot skeleton: shown until /api/data lands --- */
+.boot-skeleton {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  gap: 24px;
+  padding: 22px 24px;
+  background: var(--wb-canvas);
+  transition: opacity .22s ease;
+}
+
+.boot-skeleton.is-done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-rail {
+  width: 216px;
+  flex: 0 0 216px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 4px;
+}
+
+.boot-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.boot-block {
+  border-radius: 10px;
+  background: linear-gradient(90deg, #f0eade 0%, #f7f3ec 50%, #f0eade 100%);
+  background-size: 220% 100%;
+  animation: boot-shimmer 1.5s ease-in-out infinite;
+}
+
+.boot-brand {
+  width: 132px;
+  height: 22px;
+  border-radius: 8px;
+}
+
+.boot-line {
+  height: 12px;
+  border-radius: 6px;
+}
+
+.boot-search {
+  height: 40px;
+  width: 56%;
+  border-radius: 12px;
+  margin-bottom: 4px;
+}
+
+.boot-hero {
+  height: 122px;
+  border-radius: 18px;
+}
+
+.boot-cards {
+  display: flex;
+  gap: 18px;
+  flex: 1;
+  min-height: 0;
+}
+
+.boot-card {
+  flex: 7;
+  border-radius: 17px;
+}
+
+.boot-card-narrow {
+  flex: 5;
+}
+
+@keyframes boot-shimmer {
+  0% { background-position: 140% 0; }
+  100% { background-position: -40% 0; }
+}
+
+[data-wb-theme="night"] .boot-skeleton {
+  background: var(--wb-canvas);
+}
+
+[data-wb-theme="night"] .boot-block {
+  background: linear-gradient(90deg, #23252f 0%, #2b2e3c 50%, #23252f 100%);
+  background-size: 220% 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-block { animation: none; }
+  .boot-skeleton { transition: none; }
+}
+
+@media (max-width: 640px) {
+  .boot-rail { display: none; }
+  .boot-skeleton { padding: 16px; }
+  .boot-card { min-height: 240px; }
+}
