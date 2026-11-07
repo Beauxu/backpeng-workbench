@@ -266,6 +266,21 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+# Identities keep one preset palette name for the stock five, or an explicit
+# #rrggbb once the user picks their own. Semantic colours (success / warning /
+# danger) live in CSS and are never derived from this value.
+IDENTITY_COLORS = ("violet", "blue", "green", "amber", "rose")
+
+
+def normalize_identity_color(value) -> str | None:
+    text = str(value or "").strip()
+    if text in IDENTITY_COLORS:
+        return text
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", text):
+        return text.lower()
+    return None
+
+
 _WORKSPACE_DIR = ContextVar('workbench_workspace_dir', default=None)
 _WORKSPACE_INIT_LOCK = threading.RLock()
 _WORKSPACES_READY = set()
@@ -2425,7 +2440,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             goal = max(1, min(50, int(data.get("weekly_goal", 3))))
         except (ValueError, TypeError):
             goal = 3
-        color = data.get("color") if data.get("color") in ("violet", "blue", "green", "amber", "rose") else "violet"
+        color = normalize_identity_color(data.get("color")) or "violet"
         module_id = str(data.get("module_id", "identity"))
         if module_id not in {module["id"] for module in discover_modules()}:
             self.send_error_json(400, "Choose an installed identity module.")
@@ -2482,6 +2497,12 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             except (ValueError, TypeError):
                 self.send_error_json(400, "Invalid weekly goal.")
                 return
+        if "color" in data:
+            color = normalize_identity_color(data["color"])
+            if color is None:
+                self.send_error_json(400, "Colour must be a palette name or a #rrggbb value.")
+                return
+            allowed["color"] = color
         if "module_id" in data:
             module_id = str(data["module_id"])
             if module_id not in {module["id"] for module in discover_modules()}:

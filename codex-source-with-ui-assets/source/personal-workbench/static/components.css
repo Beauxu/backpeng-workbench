@@ -1119,3 +1119,66 @@ html[data-wb-theme="night"] #mainContent .identity-module small { color: var(--w
 [data-wb-theme="night"] .settings-section { border-top-color: var(--wb-line-soft); }
 [data-wb-theme="night"] .modal-footer,
 [data-wb-theme="night"] .field-label { color: var(--wb-muted); }
+
+/* --- Identity colour picker ------------------------------------------- */
+.identity-color-picker { display: flex; flex-direction: column; gap: 8px; }
+.identity-swatches { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.identity-swatch {
+  width: 28px; height: 28px; padding: 0; border-radius: 9px; cursor: pointer;
+  border: 1px solid var(--wb-line); background: #fff; display: inline-grid; place-items: center;
+  transition: border-color .15s, box-shadow .15s;
+}
+.identity-swatch::after { content: ""; width: 16px; height: 16px; border-radius: 5px; }
+.identity-swatch-violet::after { background: #e1b36d; }
+.identity-swatch-blue::after { background: #5799db; }
+.identity-swatch-green::after { background: #4ca483; }
+.identity-swatch-amber::after { background: #d3a64d; }
+.identity-swatch-rose::after { background: #d1848d; }
+.identity-swatch-custom { position: relative; overflow: hidden; }
+.identity-swatch-custom::after { background: conic-gradient(#e1b36d,#8fb8e8,#8fcfae,#e6c065,#e6a1a8,#e1b36d); }
+.identity-swatch-custom input[type="color"] {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  border: 0; padding: 0; margin: 0; background: none; cursor: pointer; opacity: 0;
+}
+.identity-swatch.selected { border-color: var(--wb-accent); box-shadow: 0 0 0 3px rgb(225 179 109 / 22%); }
+
+/* User-picked accents paint via --identity-accent; the five preset names keep
+   their hand-tuned pairs and never use these rules. */
+.identity-tag.custom {
+  background: color-mix(in srgb, var(--identity-accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--identity-accent) 38%, transparent);
+  color: var(--identity-accent);
+}
+.plan-icon.custom,
+.identity-mini-icon.custom,
+.identity-hero-icon.custom {
+  background: color-mix(in srgb, var(--identity-accent) 20%, transparent);
+  color: var(--identity-accent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--identity-accent) 46%, transparent);
+}
+.identity-color-dot.custom { background: var(--identity-accent); }
+
+html[data-wb-theme="night"] .identity-tag.custom,
+html[data-wb-theme="night"] .plan-icon.custom,
+html[data-wb-theme="night"] .identity-mini-icon.custom,
+html[data-wb-theme="night"] .identity-hero-icon.custom {
+  background: color-mix(in srgb, var(--identity-accent) 24%, #262220);
+  color: color-mix(in srgb, var(--identity-accent) 78%, #ffffff);
+}
+html[data-wb-theme="night"] .identity-swatch { background: #221f1c; }
+
+/* Module surfaces that still carried light-theme or blue-grey paint. */
+/* module.css scopes these to #mainContent .learner-module, which outranks a
+   plain [data-wb-theme] prefix, so mirror the scope here. */
+html[data-wb-theme="night"] #mainContent .learner-module .learner-plan-metric {
+  background: #262220;
+  border-color: var(--wb-line);
+  color: var(--wb-ink);
+}
+html[data-wb-theme="night"] #mainContent .learner-module .learner-plan-metric small { color: var(--wb-muted); }
+html[data-wb-theme="night"] .canvas-toolbar {
+  background: rgb(38 34 32 / 82%);
+  border-color: var(--wb-line);
+}
+html[data-wb-theme="night"] #mainContent .learner-module .learner-plan-metric strong,
+html[data-wb-theme="night"] #mainContent .learner-module .learner-plan-metric b { color: var(--wb-ink-strong); }
