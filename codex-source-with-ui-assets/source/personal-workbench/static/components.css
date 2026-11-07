@@ -602,3 +602,121 @@
   .boot-skeleton { padding: 16px; }
   .boot-card { min-height: 240px; }
 }
+
+/* --- Command palette --- */
+.cmdk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 13vh;
+  background: rgba(30, 26, 20, .26);
+}
+
+.cmdk-panel {
+  width: min(620px, 92vw);
+  background: var(--wb-surface, #fff);
+  border: 1px solid var(--wb-line, #f1e9dc);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(60, 48, 32, .22);
+  overflow: hidden;
+}
+
+.cmdk-input:focus-visible {
+  outline: none;
+}
+
+.cmdk-input {
+  width: 100%;
+  border: 0;
+  outline: none;
+  padding: 16px 18px;
+  font-size: 15px;
+  font-family: inherit;
+  background: transparent;
+  color: var(--wb-ink, #2b2620);
+  border-bottom: 1px solid #efe9df;
+}
+
+.cmdk-list {
+  max-height: 50vh;
+  overflow: auto;
+  padding: 6px;
+}
+
+.cmdk-group {
+  padding: 8px 12px 4px;
+  font-size: 11px;
+  letter-spacing: .06em;
+  color: var(--wb-muted, #a89a86);
+}
+
+.cmdk-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 13.5px;
+  color: var(--wb-ink-2, #3a342c);
+}
+
+.cmdk-item[data-active="true"] {
+  background: var(--wb-accent-soft, #fdf6ec);
+}
+
+.cmdk-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--wb-muted, #a89a86);
+}
+
+.cmdk-empty {
+  padding: 26px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--wb-muted, #a89a86);
+}
+
+.cmdk-foot {
+  display: flex;
+  gap: 16px;
+  padding: 9px 16px;
+  border-top: 1px solid #f2ece3;
+  font-size: 11px;
+  color: var(--wb-muted, #a89a86);
+}
+
+[data-wb-theme="night"] .cmdk-overlay {
+  background: rgba(6, 7, 10, .58);
+}
+
+[data-wb-theme="night"] .cmdk-panel {
+  background: #20232c;
+  border-color: #343748;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+}
+
+[data-wb-theme="night"] .cmdk-input {
+  color: #efe7da;
+  border-bottom-color: rgba(255, 255, 255, .08);
+}
+
+[data-wb-theme="night"] .cmdk-input::placeholder {
+  color: #7f828f;
+}
+
+[data-wb-theme="night"] .cmdk-item {
+  color: #d7d0c4;
+}
+
+[data-wb-theme="night"] .cmdk-item[data-active="true"] {
+  background: #2b2f3d;
+}
+
+[data-wb-theme="night"] .cmdk-foot {
+  border-top-color: rgba(255, 255, 255, .08);
+}

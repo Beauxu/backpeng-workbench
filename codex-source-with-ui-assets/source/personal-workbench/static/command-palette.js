@@ -1,0 +1,220 @@
+// Command palette (⌘K / Ctrl+K).
+// Navigation entries reuse the existing sidebar buttons so no routing logic
+// is duplicated here; tasks come in through the getTasks callback.
+
+const COPY = {
+  'zh-CN': {
+    placeholder: '搜索页面、任务或动作…',
+    noResults: '没有匹配的内容',
+    nav: '前往',
+    task: '任务',
+    action: '动作',
+    newTask: '新建任务',
+    theme: '切换主题',
+    hintSelect: '↑↓ 选择',
+    hintOpen: '↵ 打开',
+    hintClose: 'esc 关闭',
+  },
+  'en-US': {
+    placeholder: 'Search pages, tasks or actions…',
+    noResults: 'Nothing matches',
+    nav: 'Go to',
+    task: 'Task',
+    action: 'Action',
+    newTask: 'New task',
+    theme: 'Switch theme',
+    hintSelect: '↑↓ select',
+    hintOpen: '↵ open',
+    hintClose: 'esc close',
+  },
+};
+
+const NAV_TARGETS = [
+  ['overviewNav', { 'zh-CN': '个人总览', 'en-US': 'Overview' }, 'home zonglan overview'],
+  ['toolboxNav', { 'zh-CN': '工具箱', 'en-US': 'Toolbox' }, 'tool gongjuxiang'],
+  ['controlNav', { 'zh-CN': 'AI 动作', 'en-US': 'AI actions' }, 'ai control dongzuo'],
+  ['searchNav', { 'zh-CN': '全局搜索', 'en-US': 'Search' }, 'search sousuo find'],
+  ['openlistNav', { 'zh-CN': '网盘管理', 'en-US': 'Cloud drive' }, 'drive openlist wangpan'],
+  ['notificationsNav', { 'zh-CN': '通知', 'en-US': 'Notifications' }, 'notice tongzhi'],
+  ['settingsNav', { 'zh-CN': '设置', 'en-US': 'Settings' }, 'settings shezhi preferences'],
+];
+
+export function mountCommandPalette({ locale = 'zh-CN', getTasks } = {}) {
+  const L = COPY[locale] || COPY['zh-CN'];
+  let overlay = null;
+  let inputEl = null;
+  let listEl = null;
+  let entries = [];
+  let visible = [];
+  let active = 0;
+  let open = false;
+
+  function collect() {
+    const items = [];
+
+    NAV_TARGETS.forEach(([id, label, keywords]) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      // A nav button that is display:none (e.g. openlist for non-admins)
+      // should not show up as a destination.
+      if (el.closest('[hidden]') || el.offsetParent === null) return;
+      const text = label[locale] || label['zh-CN'];
+      items.push({
+        group: L.nav,
+        label: text,
+        keywords: `${keywords} ${text}`.toLowerCase(),
+        run: () => { close(); el.click(); },
+      });
+    });
+
+    let tasks = [];
+    try { tasks = getTasks?.() || []; } catch { tasks = []; }
+    tasks.slice(0, 40).forEach((task) => {
+      const title = task.title || task.content || '';
+      if (!title) return;
+      items.push({
+        group: L.task,
+        label: title,
+        hint: task.done || task.completed ? '✓' : '',
+        keywords: title.toLowerCase(),
+        run: () => {
+          close();
+          document.getElementById('overviewNav')?.click();
+        },
+      });
+    });
+
+    items.push({
+      group: L.action,
+      label: L.newTask,
+      keywords: 'new task add xinjian renwu',
+      run: () => { close(); document.getElementById('quickAddBtn')?.click(); },
+    });
+
+    items.push({
+      group: L.action,
+      label: L.theme,
+      keywords: 'theme dark light auto zhuti',
+      run: () => {
+        close();
+        const order = ['auto', 'light', 'night'];
+        const current = document.documentElement.dataset.wbThemePreference || 'auto';
+        const next = order[(order.indexOf(current) + 1) % order.length];
+        const btn = document.querySelector(`[data-workbench-theme="${next}"]`);
+        if (btn) btn.click();
+      },
+    });
+
+    return items;
+  }
+
+  function renderList() {
+    if (!listEl) return;
+    if (!visible.length) {
+      listEl.innerHTML = `<div class="cmdk-empty">${L.noResults}</div>`;
+      return;
+    }
+    let html = '';
+    let lastGroup = '';
+    visible.forEach((item, index) => {
+      if (item.group !== lastGroup) {
+        lastGroup = item.group;
+        html += `<div class="cmdk-group">${item.group}</div>`;
+      }
+      html += `<div class="cmdk-item" data-index="${index}" data-active="${index === active}">`
+        + `<span class="cmdk-label">${escapeHtml(item.label)}</span>`
+        + (item.hint ? `<span class="cmdk-hint">${escapeHtml(item.hint)}</span>` : '')
+        + `</div>`;
+    });
+    listEl.innerHTML = html;
+  }
+
+  function filter(query) {
+    const q = query.trim().toLowerCase();
+    visible = q
+      ? entries.filter((item) => item.keywords.includes(q) || item.label.toLowerCase().includes(q))
+      : entries.slice();
+    active = 0;
+    renderList();
+  }
+
+  function move(delta) {
+    if (!visible.length) return;
+    active = (active + delta + visible.length) % visible.length;
+    renderList();
+    listEl?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function runActive() {
+    const item = visible[active];
+    if (!item) return;
+    item.run();
+  }
+
+  function buildOverlay() {
+    overlay = document.createElement('div');
+    overlay.className = 'cmdk-overlay';
+    overlay.hidden = true;
+    overlay.innerHTML = `
+      <div class="cmdk-panel" role="dialog" aria-modal="true">
+        <input class="cmdk-input" type="text" autocomplete="off" spellcheck="false" placeholder="${L.placeholder}" />
+        <div class="cmdk-list" role="listbox"></div>
+        <div class="cmdk-foot">
+          <span>${L.hintSelect}</span><span>${L.hintOpen}</span><span>${L.hintClose}</span>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    inputEl = overlay.querySelector('.cmdk-input');
+    listEl = overlay.querySelector('.cmdk-list');
+
+    inputEl.addEventListener('input', () => filter(inputEl.value));
+    inputEl.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown') { event.preventDefault(); move(1); }
+      else if (event.key === 'ArrowUp') { event.preventDefault(); move(-1); }
+      else if (event.key === 'Enter') { event.preventDefault(); runActive(); }
+    });
+    overlay.addEventListener('mousedown', (event) => {
+      if (event.target === overlay) close();
+    });
+    listEl.addEventListener('click', (event) => {
+      const row = event.target.closest('.cmdk-item');
+      if (!row) return;
+      active = Number(row.dataset.index);
+      runActive();
+    });
+  }
+
+  function openPalette() {
+    if (!overlay) buildOverlay();
+    entries = collect();
+    open = true;
+    overlay.hidden = false;
+    inputEl.value = '';
+    filter('');
+    requestAnimationFrame(() => inputEl.focus());
+  }
+
+  function close() {
+    if (!overlay) return;
+    open = false;
+    overlay.hidden = true;
+  }
+
+  document.addEventListener('keydown', (event) => {
+    const key = event.key.toLowerCase();
+    if ((event.metaKey || event.ctrlKey) && key === 'k') {
+      event.preventDefault();
+      if (open) close(); else openPalette();
+      return;
+    }
+    if (key === 'escape' && open) close();
+  });
+
+  return { open: openPalette, close };
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+}

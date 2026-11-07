@@ -1472,7 +1472,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.serve_static("index.html")
             return
-        if path in ("/app.css", "/app.js", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/design-tokens.css", "/favicon.svg", "/layout.js", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
+        if path in ("/app.css", "/app.js", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.svg", "/layout.js", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
             self.serve_static(path.lstrip("/"))
             return
         module_assets = {asset for module in discover_modules() for asset in (module["entry"], module["style"]) if asset}

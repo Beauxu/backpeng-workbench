@@ -549,6 +549,15 @@
       void loadStartupAi(generation);
       refreshNotifications().catch(()=>{});
       syncPushSubscription().catch(()=>{});
+      void (async()=>{
+        try {
+          const {mountCommandPalette}=await import('/command-palette.js');
+          state.commandPalette=mountCommandPalette({
+            locale:state.data?.language||'zh-CN',
+            getTasks:()=>state.data?.tasks||[],
+          });
+        } catch(error) { console.error('Command palette failed to load:',error); }
+      })();
     },0);
     if (new URLSearchParams(window.location.search).get('openlist') === '1') {
       openOpenList();
