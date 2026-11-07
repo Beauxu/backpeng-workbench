@@ -374,3 +374,126 @@
   .brand-mark .leaf-a,
   .brand-mark .leaf-b { animation: none; }
 }
+
+/* --- Empty states: one quiet shape, one line of text --- */
+.empty-state,
+.search-empty,
+.control-empty,
+.focus-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--wb-muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.empty-state { padding: 34px 16px; }
+.search-empty { padding: 46px 16px; }
+.control-empty { padding: 22px 10px; font-size: 12px; }
+.focus-empty { padding: 18px 14px; font-size: 12px; }
+
+.empty-state::before,
+.search-empty::before,
+.control-empty::before,
+.focus-empty::before {
+  content: "";
+  display: block;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%,
+    var(--wb-accent) 0 4.5px,
+    var(--wb-canvas) 5px 100%);
+  opacity: .5;
+}
+
+[data-wb-theme="night"] .empty-state::before,
+[data-wb-theme="night"] .search-empty::before,
+[data-wb-theme="night"] .control-empty::before,
+[data-wb-theme="night"] .focus-empty::before {
+  background: radial-gradient(circle at 50% 50%,
+    #d9a45c 0 4.5px,
+    #2b2f3d 5px 100%);
+}
+
+/* --- Night: notification center + small text contrast --- */
+[data-wb-theme="night"] .modal-header h2 {
+  color: #efe7da;
+}
+
+[data-wb-theme="night"] .modal-header p {
+  color: #94979f;
+}
+
+[data-wb-theme="night"] .modal-card h3 {
+  color: #d7cfc2;
+}
+
+[data-wb-theme="night"] .notification-push-controls {
+  background: #24262f;
+  border-color: #343748;
+}
+
+[data-wb-theme="night"] #notificationPushButton {
+  background: #2b2f3d;
+  border-color: #45485a;
+  color: #ede4d6;
+}
+
+[data-wb-theme="night"] .notification-list,
+[data-wb-theme="night"] .notification-row,
+[data-wb-theme="night"] .notification-tasks {
+  border-color: #343748;
+}
+
+[data-wb-theme="night"] .field-hint {
+  color: #8e919e;
+}
+
+[data-wb-theme="night"] input::placeholder,
+[data-wb-theme="night"] textarea::placeholder {
+  color: #7f828f;
+}
+
+[data-wb-theme="night"] .hero p {
+  color: #b9b3a7;
+}
+
+[data-wb-theme="night"] .modal-backdrop {
+  background: rgba(6, 7, 10, .62);
+}
+
+[data-wb-theme="night"] .hero:after {
+  background: rgba(226, 199, 160, .05);
+}
+
+[data-wb-theme="night"] .task-check {
+  background: #2c303f;
+  border-color: #5a5f74;
+}
+
+[data-wb-theme="night"] .task-check:hover {
+  border-color: #d9a45c;
+  box-shadow: 0 0 0 3px rgba(217, 164, 92, .12);
+}
+
+[data-wb-theme="night"] .task-check.done {
+  background: #3f9d7c;
+  border-color: #3f9d7c;
+  box-shadow: 0 0 0 4px rgba(63, 157, 124, .16);
+}
+
+[data-wb-theme="night"] .filter-pill {
+  background: #2b2f3d;
+  border-color: #3a3e50;
+  color: #c9c3b8;
+}
+
+[data-wb-theme="night"] .filter-pill:hover {
+  border-color: #565b70;
+  color: #efe7da;
+}
