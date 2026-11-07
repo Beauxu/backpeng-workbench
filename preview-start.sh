@@ -37,6 +37,8 @@ if ! port_up 18782; then
   echo "[preview] 启动 Ekko :18782"
   # 能力中枢 MCP：Ekko 以 stdio 子进程方式跑工作台的 control.mcp_server
   ( cd "$EKKO_SRC" && setsid env PORT=18782 HERMES_WEB_UI_HOME="$EKKO_HOME" \
+      PYTHONPATH= \
+      PYTHONHOME= \
       WORKBENCH_CONTROL_SRC="$WB_SRC" \
       WORKBENCH_CONTROL_URL="http://127.0.0.1:8090" \
       WORKBENCH_CONTROL_TOKEN_FILE="$PREVIEW/wb-data/control.token" \
@@ -60,16 +62,31 @@ if ! port_up 8090; then
       "$VENV/bin/python" server.py >> "$PREVIEW/logs/wb-8090.log" 2>&1 & )
 fi
 
-# 3) cloudflared 快速隧道（指向工作台；/ekko/ 由工作台反代到 18782）
-if ! ps -eo args 2>/dev/null | grep -q "[c]loudflared tunnel --url http://127.0.0.1:8090"; then
-  echo "[preview] 启动 cloudflared 隧道"
-  setsid "$CF" tunnel --url http://127.0.0.1:8090 --no-autoupdate \
-    >> "$PREVIEW/logs/tunnel.log" 2>&1 &
-  sleep 10
+# 3) cloudflared 隧道（指向工作台；/ekko/ 由工作台反代到 18782）
+# 首选固定域名的 named tunnel：地址恒为 https://preview.backpeng.cv/，
+# tunnel id 8e3a912b-b19b-444e-86e6-b4c3fbffb4cd，配置在 /root/.cloudflared/config.yml。
+# 凭据不存在时回退到 quick tunnel（地址随机，仅作兜底）。
+NAMED_TUNNEL="workbench-preview"
+NAMED_CONF="$PREVIEW/cloudflared/config.yml"
+PUBLIC_URL=""
+if [ -s "$NAMED_CONF" ]; then
+  if ! ps -eo args 2>/dev/null | grep -q "[c]loudflared tunnel .*run $NAMED_TUNNEL"; then
+    echo "[preview] 启动 named tunnel（preview.backpeng.cv）"
+    setsid "$CF" tunnel --config "$NAMED_CONF" run "$NAMED_TUNNEL" >> "$PREVIEW/logs/tunnel-named.log" 2>&1 &
+    sleep 8
+  fi
+  PUBLIC_URL="https://preview.backpeng.cv"
+else
+  if ! ps -eo args 2>/dev/null | grep -q "[c]loudflared tunnel --url http://127.0.0.1:8090"; then
+    echo "[preview] 启动 cloudflared 快速隧道（兜底）"
+    setsid "$CF" tunnel --url http://127.0.0.1:8090 --no-autoupdate \
+      >> "$PREVIEW/logs/tunnel.log" 2>&1 &
+    sleep 10
+  fi
+  PUBLIC_URL=$(grep -o "https://[a-z0-9-]*\.trycloudflare\.com" "$PREVIEW/logs/tunnel.log" 2>/dev/null | tail -1)
 fi
 
 sleep 2
-URL=$(grep -o "https://[a-z0-9-]*\.trycloudflare\.com" "$PREVIEW/logs/tunnel.log" 2>/dev/null | tail -1)
 echo "Ekko      : http://127.0.0.1:18782 ($(port_up 18782 && echo up || echo DOWN))"
 echo "工作台    : http://127.0.0.1:8090 ($(port_up 8090 && echo up || echo DOWN))"
-echo "公网入口  : ${URL:-隧道未就绪，看 $PREVIEW/logs/tunnel.log}"
+echo "公网入口  : ${PUBLIC_URL:-隧道未就绪，看 $PREVIEW/logs/tunnel.log}"
