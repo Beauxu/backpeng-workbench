@@ -11,6 +11,7 @@ const COPY = {
     action: '动作',
     newTask: '新建任务',
     theme: '切换主题',
+    current: '当前',
     hintSelect: '↑↓ 选择',
     hintOpen: '↵ 打开',
     hintClose: 'esc 关闭',
@@ -23,6 +24,7 @@ const COPY = {
     action: 'Action',
     newTask: 'New task',
     theme: 'Switch theme',
+    current: 'Current',
     hintSelect: '↑↓ select',
     hintOpen: '↵ open',
     hintClose: 'esc close',
@@ -51,6 +53,7 @@ export function mountCommandPalette({ locale = 'zh-CN', getTasks } = {}) {
 
   function collect() {
     const items = [];
+    const activeNavId = document.querySelector('#sideNav .nav-item.active')?.id || '';
 
     NAV_TARGETS.forEach(([id, label, keywords]) => {
       const el = document.getElementById(id);
@@ -62,25 +65,10 @@ export function mountCommandPalette({ locale = 'zh-CN', getTasks } = {}) {
       items.push({
         group: L.nav,
         label: text,
+        id,
+        current: id === activeNavId,
         keywords: `${keywords} ${text}`.toLowerCase(),
         run: () => { close(); el.click(); },
-      });
-    });
-
-    let tasks = [];
-    try { tasks = getTasks?.() || []; } catch { tasks = []; }
-    tasks.slice(0, 40).forEach((task) => {
-      const title = task.title || task.content || '';
-      if (!title) return;
-      items.push({
-        group: L.task,
-        label: title,
-        hint: task.done || task.completed ? '✓' : '',
-        keywords: title.toLowerCase(),
-        run: () => {
-          close();
-          document.getElementById('overviewNav')?.click();
-        },
       });
     });
 
@@ -105,6 +93,23 @@ export function mountCommandPalette({ locale = 'zh-CN', getTasks } = {}) {
       },
     });
 
+    let tasks = [];
+    try { tasks = getTasks?.() || []; } catch { tasks = []; }
+    tasks.slice(0, 6).forEach((task) => {
+      const title = task.title || task.content || '';
+      if (!title) return;
+      items.push({
+        group: L.task,
+        label: title,
+        hint: task.done || task.completed ? '✓' : '',
+        keywords: title.toLowerCase(),
+        run: () => {
+          close();
+          document.getElementById('overviewNav')?.click();
+        },
+      });
+    });
+
     return items;
   }
 
@@ -121,10 +126,11 @@ export function mountCommandPalette({ locale = 'zh-CN', getTasks } = {}) {
         lastGroup = item.group;
         html += `<div class="cmdk-group">${item.group}</div>`;
       }
+      const tail = item.current
+        ? `<span class="cmdk-badge">${L.current}</span>`
+        : (item.hint ? `<span class="cmdk-hint">${escapeHtml(item.hint)}</span>` : '');
       html += `<div class="cmdk-item" data-index="${index}" data-active="${index === active}">`
-        + `<span class="cmdk-label">${escapeHtml(item.label)}</span>`
-        + (item.hint ? `<span class="cmdk-hint">${escapeHtml(item.hint)}</span>` : '')
-        + `</div>`;
+        + `<span class="cmdk-label">${escapeHtml(item.label)}</span>${tail}</div>`;
     });
     listEl.innerHTML = html;
   }
@@ -198,6 +204,13 @@ export function mountCommandPalette({ locale = 'zh-CN', getTasks } = {}) {
     if (!overlay) return;
     open = false;
     overlay.hidden = true;
+  }
+
+  const trigger = document.getElementById('cmdkTrigger');
+  if (trigger) {
+    const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+    trigger.textContent = isMac ? '⌘K' : 'Ctrl K';
+    trigger.addEventListener('click', () => { if (open) close(); else openPalette(); });
   }
 
   document.addEventListener('keydown', (event) => {

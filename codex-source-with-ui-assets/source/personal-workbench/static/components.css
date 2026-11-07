@@ -604,6 +604,41 @@
 }
 
 /* --- Command palette --- */
+.cmdk-key {
+  border: 1px solid #eae3d6;
+  background: #fdfbf7;
+  color: #a89a86;
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex: 0 0 auto;
+  margin-left: 6px;
+  font-family: inherit;
+  transition: border-color .15s, color .15s;
+}
+
+.cmdk-key:hover {
+  border-color: #e6d6bd;
+  color: #c89550;
+}
+
+[data-wb-theme="night"] .cmdk-key {
+  border-color: #363b4b;
+  background: #272b37;
+  color: #7a7e8d;
+}
+
+[data-wb-theme="night"] .cmdk-key:hover {
+  border-color: #4a4433;
+  color: #c9a468;
+}
+
+@media (max-width: 640px) {
+  .cmdk-key { display: none; }
+}
+
 .cmdk-overlay {
   position: fixed;
   inset: 0;
@@ -641,13 +676,13 @@
 }
 
 .cmdk-list {
-  max-height: 50vh;
+  max-height: 60vh;
   overflow: auto;
   padding: 6px;
 }
 
 .cmdk-group {
-  padding: 8px 12px 4px;
+  padding: 7px 12px 3px;
   font-size: 11px;
   letter-spacing: .06em;
   color: var(--wb-muted, #a89a86);
@@ -657,15 +692,29 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
+  padding: 6px 12px;
   border-radius: 10px;
   cursor: pointer;
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--wb-ink-2, #3a342c);
 }
 
 .cmdk-item[data-active="true"] {
   background: var(--wb-accent-soft, #fdf6ec);
+}
+
+.cmdk-badge {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: #b9ab96;
+  border: 1px solid #f0e8db;
+  border-radius: 5px;
+  padding: 2px 5px;
+}
+
+[data-wb-theme="night"] .cmdk-badge {
+  color: #6f7382;
+  border-color: #363b4b;
 }
 
 .cmdk-hint {
@@ -690,14 +739,49 @@
   color: var(--wb-muted, #a89a86);
 }
 
-[data-wb-theme="night"] .cmdk-overlay {
+[data-wb-theme="night"] .cmdk-key {
+  border: 1px solid #eae3d6;
+  background: #fdfbf7;
+  color: #a89a86;
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex: 0 0 auto;
+  margin-left: 6px;
+  font-family: inherit;
+  transition: border-color .15s, color .15s;
+}
+
+.cmdk-key:hover {
+  border-color: #e6d6bd;
+  color: #c89550;
+}
+
+[data-wb-theme="night"] .cmdk-key {
+  border-color: #363b4b;
+  background: #272b37;
+  color: #7a7e8d;
+}
+
+[data-wb-theme="night"] .cmdk-key:hover {
+  border-color: #4a4433;
+  color: #c9a468;
+}
+
+@media (max-width: 640px) {
+  .cmdk-key { display: none; }
+}
+
+.cmdk-overlay {
   background: rgba(6, 7, 10, .58);
 }
 
 [data-wb-theme="night"] .cmdk-panel {
-  background: #20232c;
-  border-color: #343748;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+  background: #1b1e26;
+  border-color: #2f3342;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .62);
 }
 
 [data-wb-theme="night"] .cmdk-input {
