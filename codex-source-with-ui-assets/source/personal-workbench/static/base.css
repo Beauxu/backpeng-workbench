@@ -114,3 +114,28 @@ textarea:focus-visible,
     transition: none;
   }
 }
+/* --- Short viewports ---------------------------------------------------
+   The rail is 100vh with a fixed vertical stack; below ~780px the last item
+   (网盘管理) was clipped instead of scrolling. Compact the stack, and keep the
+   nav list itself scrollable so any height degrades gracefully. */
+.side-nav {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+@media (max-height: 780px) {
+  .sidebar { padding-top: 16px; padding-bottom: 12px; }
+  .brand-row { height: 46px; margin-bottom: 14px; }
+  .nav-item { height: 40px; }
+  .side-nav { gap: 3px; }
+  .nav-section-label { padding: 12px 12px 4px; }
+  .nav-divider { margin: 10px 10px 7px; }
+}
+
+@media (max-height: 660px) {
+  .nav-item { height: 36px; font-size: 13px; }
+  .side-nav { gap: 2px; }
+  .sidebar-bottom { padding-top: 6px; }
+}

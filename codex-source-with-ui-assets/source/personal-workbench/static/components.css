@@ -1113,3 +1113,9 @@ html[data-wb-theme="night"] #mainContent .worker-module p,
 html[data-wb-theme="night"] #mainContent .worker-module small,
 html[data-wb-theme="night"] #mainContent .identity-module p,
 html[data-wb-theme="night"] #mainContent .identity-module small { color: var(--wb-muted); }
+
+/* Settings/modal section rules are near-white hairlines (#f4f2ef) that glow
+   against the night surface. */
+[data-wb-theme="night"] .settings-section { border-top-color: var(--wb-line-soft); }
+[data-wb-theme="night"] .modal-footer,
+[data-wb-theme="night"] .field-label { color: var(--wb-muted); }
