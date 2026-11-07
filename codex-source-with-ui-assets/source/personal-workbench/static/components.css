@@ -1182,3 +1182,11 @@ html[data-wb-theme="night"] .canvas-toolbar {
 }
 html[data-wb-theme="night"] #mainContent .learner-module .learner-plan-metric strong,
 html[data-wb-theme="night"] #mainContent .learner-module .learner-plan-metric b { color: var(--wb-ink-strong); }
+
+/* Skeleton rhythm used to ride on inline widths, which CSP drops; key it off
+   the rail's child order instead. */
+.boot-rail .boot-line:nth-child(2) { width: 72%; }
+.boot-rail .boot-line:nth-child(3) { width: 54%; }
+.boot-rail .boot-line:nth-child(4) { width: 63%; }
+.boot-rail .boot-line:nth-child(5) { width: 48%; }
+.boot-rail .boot-line:nth-child(6) { width: 58%; }
