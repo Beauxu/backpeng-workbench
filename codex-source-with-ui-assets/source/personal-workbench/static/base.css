@@ -1,0 +1,116 @@
+/* Base layer: page skeleton, navigation, focus. Everything reads from design-tokens.
+   Loaded AFTER app.css so the alias map below wins over app.css's legacy :root values. */
+
+/* Legacy aliases — app.css still speaks the old variable names.
+   This must come after app.css, otherwise app.css's own :root resets these. */
+:root {
+  --canvas: var(--wb-canvas);
+  --surface: var(--wb-surface);
+  --ink: var(--wb-ink);
+  --muted: var(--wb-muted);
+  --line: var(--wb-line);
+  --purple: var(--wb-accent);
+  --purple-dark: var(--wb-accent-strong);
+  --lavender: var(--wb-accent-soft);
+  --shadow: var(--wb-module-shadow);
+  --radius: var(--wb-module-radius);
+  --blue: var(--wb-info);
+  --blue-bg: var(--wb-info-soft);
+  --green: var(--wb-success);
+}
+
+body {
+  background: var(--wb-canvas);
+  color: var(--wb-ink);
+  font-family: var(--wb-font-family);
+}
+
+/* --- App skeleton --- */
+.sidebar {
+  background: var(--wb-sidebar-bg);
+  border-right-color: var(--wb-line-soft);
+}
+
+.brand-name {
+  color: var(--wb-ink-strong);
+  letter-spacing: .025em;
+}
+
+.topbar {
+  background: var(--wb-topbar-bg);
+  border-bottom-color: var(--wb-line-soft);
+}
+
+.main-content {
+  max-width: 1500px;
+}
+
+/* --- Navigation --- */
+.nav-item {
+  border-radius: var(--wb-radius-sm);
+  color: var(--wb-ink-strong);
+  transition: background var(--wb-motion-fast) ease, color var(--wb-motion-fast) ease;
+}
+
+.nav-item:hover {
+  background: var(--wb-hover-bg);
+  color: var(--wb-accent-strong);
+}
+
+.nav-item.active {
+  background: var(--wb-nav-active-bg);
+  color: var(--wb-accent-strong);
+  box-shadow: inset 3px 0 0 var(--wb-accent);
+}
+
+/* --- Search --- */
+.search-wrap {
+  background: var(--wb-input-bg);
+  border: 1px solid transparent;
+}
+
+.search-wrap:focus-within {
+  border-color: var(--wb-line-hover);
+  background: var(--wb-surface);
+}
+
+/* --- Mobile --- */
+.mobile-nav {
+  background: var(--wb-topbar-bg);
+  border-top-color: var(--wb-line-soft);
+}
+
+.mobile-nav-item.active {
+  color: var(--wb-accent-strong);
+}
+
+/* --- Auth screen --- */
+.auth-screen {
+  background:
+    radial-gradient(ellipse at 12% 10%, #faf3e9 0%, transparent 38%),
+    radial-gradient(ellipse at 90% 90%, #e1f2eb 0%, transparent 34%),
+    var(--wb-canvas);
+}
+
+/* --- Focus: one ring for every interactive element --- */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--wb-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .main-content {
+    padding-top: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-item {
+    transition: none;
+  }
+}

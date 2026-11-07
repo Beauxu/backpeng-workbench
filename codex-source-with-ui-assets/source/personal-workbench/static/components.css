@@ -1,0 +1,324 @@
+/* Component layer: hero, cards, buttons, tags, progress, canvas chrome.
+   Loaded after app.css so it wins on equal specificity. No !important anywhere. */
+
+/* --- Hero --- */
+.hero {
+  background: var(--wb-gradient-hero);
+  border: 1px solid #faf2e7;
+  box-shadow: var(--wb-shadow-hero);
+}
+
+.hero h1 {
+  color: var(--wb-ink-hero);
+}
+
+/* --- Cards --- */
+.card,
+.stat-card,
+.search-result {
+  background: var(--wb-surface-card);
+  border-color: var(--wb-line-soft);
+  box-shadow: var(--wb-shadow-card);
+}
+
+.card:hover,
+.plan-card:hover,
+.search-result:hover {
+  border-color: var(--wb-line-hover);
+  box-shadow: var(--wb-shadow-hover);
+}
+
+.section-card {
+  background: rgba(255, 255, 255, .72);
+}
+
+.plan-card {
+  background: rgba(255, 255, 255, .7);
+  border-color: var(--wb-line-soft);
+}
+
+/* --- AI card --- */
+.ai-card {
+  background: var(--wb-gradient-ai);
+  border: 1px solid #f8eede;
+}
+
+.ai-symbol {
+  color: var(--wb-accent);
+  background: var(--wb-accent-soft);
+}
+
+.section-heading-icon,
+.hero-divider-mark,
+.plan-percent,
+.tasks-more {
+  color: var(--wb-accent-strong);
+}
+
+/* --- Buttons --- */
+.button {
+  border-color: #eae4db;
+  background: var(--wb-surface-raised);
+}
+
+.button:hover {
+  border-color: #e3b36e;
+  background: #fffaf1;
+  color: var(--wb-accent-strong);
+}
+
+.button.primary,
+.icon-button.primary-round,
+.mobile-add {
+  background: var(--wb-gradient-primary);
+}
+
+.icon-button:hover {
+  background: var(--wb-orange-soft);
+  color: var(--wb-accent-strong);
+}
+
+.identity-hero-icon,
+.identity-mini-icon,
+.plan-icon,
+.plan-icon.blue,
+.plan-icon.green,
+.plan-icon.amber,
+.plan-icon.rose {
+  background: var(--wb-orange-soft);
+  color: var(--wb-accent-strong);
+}
+
+/* --- Tags & pills --- */
+.identity-tag,
+.identity-tag.blue,
+.identity-tag.green,
+.identity-tag.amber,
+.identity-tag.rose {
+  background: var(--wb-orange-soft);
+  color: var(--wb-accent-strong);
+}
+
+.filter-pill.active,
+.language-option:hover,
+.language-option.selected {
+  background: var(--wb-orange-soft);
+  color: var(--wb-accent-strong);
+}
+
+.nav-dot,
+.notification-action i {
+  background: var(--wb-orange-2);
+  box-shadow: 0 0 0 3px var(--wb-orange-soft);
+}
+
+/* --- Progress --- */
+.progress-fill,
+.native-progress::-webkit-progress-value,
+.native-progress::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--wb-orange-1), var(--wb-orange-3));
+}
+
+.native-progress,
+.progress-line {
+  accent-color: var(--wb-accent);
+}
+
+/* --- Inputs --- */
+.text-input,
+.select-input,
+.textarea-input {
+  background: var(--wb-input-bg);
+  border-color: var(--wb-line);
+}
+
+/* --- Links / accents --- */
+.openlist-card-action,
+.openlist-nav-item,
+.ai-pilot-status,
+.ai-agent-tools {
+  color: var(--wb-accent-strong);
+}
+
+/* --- Canvas chrome --- */
+.canvas-toolbar {
+  padding: 8px 12px;
+  border: 1px solid #f3ece1;
+  border-radius: var(--wb-radius-sm);
+  background: rgba(255, 255, 255, .58);
+}
+
+.canvas-tile {
+  --module-bg: var(--wb-surface-card);
+}
+
+.canvas-editing .canvas-tile {
+  box-shadow: 0 0 0 2px rgba(225, 179, 109, .12), 0 10px 26px rgba(150, 115, 63, .10);
+}
+
+.canvas-controls {
+  background: #fff1dc;
+}
+
+.canvas-grid.canvas-drop-target {
+  outline-color: var(--wb-orange-2);
+  background: #fffaf1;
+}
+
+.canvas-resize {
+  background: var(--wb-gradient-primary);
+}
+
+.workbench-widget-drag,
+.workbench-widget-resize {
+  color: var(--wb-accent-strong);
+  border-color: #e3b36e;
+}
+
+/* --- Theme switcher --- */
+.theme-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.theme-switcher .locale-choice {
+  width: 100%;
+}
+
+/* ============================================================
+   Night theme — only the cases tokens cannot express.
+   ============================================================ */
+[data-wb-theme="night"] .hero {
+  border-color: #524b40;
+}
+
+[data-wb-theme="night"] .ai-card {
+  border-color: #514533;
+}
+
+[data-wb-theme="night"] .section-card,
+[data-wb-theme="night"] .plan-card {
+  background: #242735;
+  border-color: #3a3d50;
+}
+
+[data-wb-theme="night"] .nav-item {
+  color: #c5bfb5;
+}
+
+[data-wb-theme="night"] .nav-item:hover,
+[data-wb-theme="night"] .language-trigger:hover {
+  background: #3a3023;
+  color: #f0bd71;
+}
+
+[data-wb-theme="night"] .button {
+  background: #292c3b;
+  color: #fbf8f3;
+  border-color: #45485a;
+}
+
+[data-wb-theme="night"] .button:hover {
+  background: #3a3023;
+  border-color: #c7893b;
+  color: #f0bd71;
+}
+
+[data-wb-theme="night"] .filter-pill.active,
+[data-wb-theme="night"] .language-option:hover,
+[data-wb-theme="night"] .language-option.selected {
+  background: #4a3420;
+  color: #f0bd71;
+}
+
+[data-wb-theme="night"] .modal-card {
+  background: #242735;
+  color: #fbf8f3;
+}
+
+[data-wb-theme="night"] .locale-choice {
+  background: #292c3b;
+  border-color: #45485a;
+  color: #e7e3da;
+}
+
+[data-wb-theme="night"] .modal-card .icon-button {
+  background: transparent;
+  color: #fbf8f3;
+}
+
+[data-wb-theme="night"] .locale-choice.selected {
+  background: #4a3420;
+  border-color: #c7893b;
+  color: #f0bd71;
+}
+
+[data-wb-theme="night"] .canvas-toolbar {
+  background: rgba(36, 39, 53, .82);
+  border-color: #45485a;
+}
+
+/* Night readability — app.css pins these to light-surface colors. */
+[data-wb-theme="night"] .ai-summary,
+[data-wb-theme="night"] .ai-chat-answer,
+[data-wb-theme="night"] .openlist-card-copy strong,
+[data-wb-theme="night"] .control-card-top strong,
+[data-wb-theme="night"] .control-row-main strong,
+[data-wb-theme="night"] .task-title,
+[data-wb-theme="night"] .plan-name,
+[data-wb-theme="night"] .hero h1 {
+  color: #f0ece4;
+}
+
+[data-wb-theme="night"] .ai-agent-pilot {
+  background: #20222f;
+}
+
+[data-wb-theme="night"] .canvas-toolbar,
+[data-wb-theme="night"] .workbench-layout-toolbar {
+  color: #cfc9c0;
+}
+
+/* canvas.js renders bare <button> elements — no classes to hook on. */
+[data-wb-theme="night"] .canvas-toolbar button,
+[data-wb-theme="night"] .canvas-picker button,
+[data-wb-theme="night"] .canvas-template-dialog > button,
+[data-wb-theme="night"] .workbench-layout-reset {
+  background: #292c3b;
+  border-color: #45485a;
+  color: #e9ddc9;
+}
+
+[data-wb-theme="night"] .canvas-toolbar button:disabled,
+[data-wb-theme="night"] .button:disabled,
+[data-wb-theme="night"] .button[disabled] {
+  background: #23262f;
+  border-color: #34374a;
+  color: #6f7285;
+}
+
+[data-wb-theme="night"] .canvas-controls {
+  background: #3a3023;
+}
+
+[data-wb-theme="night"] .search-wrap,
+[data-wb-theme="night"] .text-input,
+[data-wb-theme="night"] .select-input,
+[data-wb-theme="night"] .textarea-input {
+  color: #fbf8f3;
+  border-color: #414458;
+}
+
+[data-wb-theme="night"] .search-wrap:focus-within {
+  border-color: #414458;
+} 
+
+/* --- Mobile --- */
+@media (max-width: 640px) {
+  .hero,
+  .card,
+  .canvas-tile {
+    border-radius: 20px;
+  }
+}
