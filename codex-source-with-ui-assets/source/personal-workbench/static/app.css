@@ -25,7 +25,7 @@
 .mobile-identity-option .identity-mini-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;flex:0 0 auto}
 .mobile-identity-option .identity-mini-icon svg{width:18px;height:18px}
 .mobile-identity-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
-.mobile-identity-copy strong{font-size:13px;font-weight:650;color:#3d4152}
+.mobile-identity-copy strong{font-size:13px;font-weight:650;color:#453b31}
 .mobile-identity-copy small{font-size:11px;color:#8e92a0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mobile-identity-option>svg{width:17px;height:17px;color:#dcad67}
 @media(max-width:640px){.model-picker{align-items:stretch}.model-picker .button{padding:0 10px}.mobile-identity-option{min-height:62px}.mobile-identity-copy small{max-width:calc(100vw - 130px)}}

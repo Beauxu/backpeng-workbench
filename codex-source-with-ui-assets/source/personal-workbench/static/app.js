@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261107-ghost3';
+  const ASSET_VERSION = '20261107-night1';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -1393,7 +1393,7 @@
     if(toggle){const label=isAuto?'自动（跟随系统）':(value==='night'?'切换浅色模式':'切换黑夜模式');toggle.setAttribute('aria-label',label);toggle.title=label;toggle.innerHTML=icon(isAuto?'monitor':(value==='night'?'sun':'moon'));}
     // opts.fromSync means Ekko already wrote the value (or wants to avoid echo loops).
     if(!opts||!opts.fromSync){try{localStorage.setItem('workbench-theme',raw);}catch(_){ }}
-    const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=value==='night'?'#191b25':'#fff8ef';
+    const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=value==='night'?'#1b1815':'#fff8ef';
   }
   function loadWorkbenchTheme(){
     let value;try{value=localStorage.getItem('workbench-theme');}catch(_){value=null;}
@@ -1795,7 +1795,7 @@
   $('#addIdentityBtn').addEventListener('click',()=>openIdentityModal());
   $('#quickAddBtn').addEventListener('click',()=>openQuickAdd());
   $('#mobileAddBtn').addEventListener('click',()=>openQuickAdd());
-  $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>applyWorkbenchTheme(document.documentElement.dataset.wbTheme==='night'?'light':(document.documentElement.dataset.wbThemePreference==='light'?'night':'auto')));
+  $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>applyWorkbenchTheme(document.documentElement.dataset.wbTheme==='night'?'light':'night'));
   $('#controlNav').addEventListener('click',goControl);
   $('#notificationsNav').addEventListener('click',openNotifications); $('#topNotifications').addEventListener('click',openNotifications);
   $('#searchNav').addEventListener('click',showSearch); $('#mobileSearch').addEventListener('click',showSearch);

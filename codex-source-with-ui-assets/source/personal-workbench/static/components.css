@@ -214,13 +214,13 @@
 
 [data-wb-theme="night"] .section-card,
 [data-wb-theme="night"] .plan-card {
-  background: #242735;
-  border-color: #3a3d50;
+  background: #262220;
+  border-color: #443a30;
 }
 
 [data-wb-theme="night"] .plan-metric span,
 [data-wb-theme="night"] .plan-desc {
-  color: #8f929f;
+  color: #b6ada2;
 }
 
 [data-wb-theme="night"] .plan-metric strong {
@@ -228,7 +228,7 @@
 }
 
 [data-wb-theme="night"] .progress-line {
-  background: #343748;
+  background: #443a30;
 }
 
 [data-wb-theme="night"] .nav-item {
@@ -242,9 +242,9 @@
 }
 
 [data-wb-theme="night"] .button {
-  background: #292c3b;
+  background: #2c2724;
   color: #fbf8f3;
-  border-color: #45485a;
+  border-color: #4e4339;
 }
 
 [data-wb-theme="night"] .button:hover {
@@ -261,13 +261,13 @@
 }
 
 [data-wb-theme="night"] .modal-card {
-  background: #242735;
+  background: #262220;
   color: #fbf8f3;
 }
 
 [data-wb-theme="night"] .locale-choice {
-  background: #292c3b;
-  border-color: #45485a;
+  background: #2c2724;
+  border-color: #4e4339;
   color: #e7e3da;
 }
 
@@ -284,7 +284,7 @@
 
 [data-wb-theme="night"] .canvas-toolbar {
   background: rgba(36, 39, 53, .82);
-  border-color: #45485a;
+  border-color: #4e4339;
 }
 
 /* Night readability — app.css pins these to light-surface colors. */
@@ -313,8 +313,8 @@
 [data-wb-theme="night"] .canvas-picker button,
 [data-wb-theme="night"] .canvas-template-dialog > button,
 [data-wb-theme="night"] .workbench-layout-reset {
-  background: #292c3b;
-  border-color: #45485a;
+  background: #2c2724;
+  border-color: #4e4339;
   color: #e9ddc9;
 }
 
@@ -335,11 +335,11 @@
 [data-wb-theme="night"] .select-input,
 [data-wb-theme="night"] .textarea-input {
   color: #fbf8f3;
-  border-color: #414458;
+  border-color: #4a4038;
 }
 
 [data-wb-theme="night"] .search-wrap:focus-within {
-  border-color: #414458;
+  border-color: #4a4038;
 } 
 
 /* --- Mobile --- */
@@ -417,7 +417,7 @@
 [data-wb-theme="night"] .focus-empty::before {
   background: radial-gradient(circle at 50% 50%,
     #d9a45c 0 4.5px,
-    #2b2f3d 5px 100%);
+    #2c2724 5px 100%);
 }
 
 /* --- Night: notification center + small text contrast --- */
@@ -434,20 +434,20 @@
 }
 
 [data-wb-theme="night"] .notification-push-controls {
-  background: #24262f;
-  border-color: #343748;
+  background: #1f1c1a;
+  border-color: #443a30;
 }
 
 [data-wb-theme="night"] #notificationPushButton {
-  background: #2b2f3d;
-  border-color: #45485a;
+  background: #2c2724;
+  border-color: #4e4339;
   color: #ede4d6;
 }
 
 [data-wb-theme="night"] .notification-list,
 [data-wb-theme="night"] .notification-row,
 [data-wb-theme="night"] .notification-tasks {
-  border-color: #343748;
+  border-color: #443a30;
 }
 
 [data-wb-theme="night"] .field-hint {
@@ -472,8 +472,8 @@
 }
 
 [data-wb-theme="night"] .task-check {
-  background: #2c303f;
-  border-color: #5a5f74;
+  background: #332d26;
+  border-color: #6b5d4e;
 }
 
 [data-wb-theme="night"] .task-check:hover {
@@ -488,7 +488,7 @@
 }
 
 [data-wb-theme="night"] .filter-pill {
-  background: #2b2f3d;
+  background: #2c2724;
   border-color: #3a3e50;
   color: #c9c3b8;
 }
@@ -588,7 +588,7 @@
 }
 
 [data-wb-theme="night"] .boot-block {
-  background: linear-gradient(90deg, #23252f 0%, #2b2e3c 50%, #23252f 100%);
+  background: linear-gradient(90deg, #211e1b 0%, #2c2726 50%, #211e1b 100%);
   background-size: 220% 100%;
 }
 
@@ -625,8 +625,8 @@
 }
 
 [data-wb-theme="night"] .cmdk-key {
-  border-color: #363b4b;
-  background: #272b37;
+  border-color: #3a332c;
+  background: #2a2623;
   color: #7a7e8d;
 }
 
@@ -714,7 +714,7 @@
 
 [data-wb-theme="night"] .cmdk-badge {
   color: #6f7382;
-  border-color: #363b4b;
+  border-color: #3a332c;
 }
 
 .cmdk-hint {
@@ -760,8 +760,8 @@
 }
 
 [data-wb-theme="night"] .cmdk-key {
-  border-color: #363b4b;
-  background: #272b37;
+  border-color: #3a332c;
+  background: #2a2623;
   color: #7a7e8d;
 }
 
@@ -798,7 +798,7 @@
 }
 
 [data-wb-theme="night"] .cmdk-item[data-active="true"] {
-  background: #2b2f3d;
+  background: #2c2724;
 }
 
 [data-wb-theme="night"] .cmdk-foot {
@@ -852,12 +852,12 @@
 [data-wb-theme="night"] .shortcut-key {
   color: #a29b8d;
   background: #262a35;
-  border-color: #363b4b;
+  border-color: #3a332c;
 }
 
 /* Night: the close button shipped with a near-white plate that glowed. */
 [data-wb-theme="night"] .modal-close {
-  background: #2b2f3d;
+  background: #2c2724;
   color: #9a9daa;
 }
 
@@ -964,8 +964,8 @@
 
 /* --- Night: row menu + neutral row buttons --- */
 [data-wb-theme="night"] .row-menu {
-  background: #292c3b;
-  border-color: #45485a;
+  background: #2c2724;
+  border-color: #4e4339;
   box-shadow: 0 16px 44px rgba(4, 5, 10, .5);
 }
 
@@ -998,7 +998,7 @@
 .quick-add-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
 [data-wb-theme="night"] .quick-chip { background: #3a3023; color: #e9ddc9; }
-[data-wb-theme="night"] .quick-chip.muted { background: #2c303f; color: #8f8b9c; }
+[data-wb-theme="night"] .quick-chip.muted { background: #332d26; color: #8f8b9c; }
 
 /* --- Layout drag: drop preview + occupied-slot hint --- */
 .workbench-layout-grid { position: relative; }
@@ -1041,3 +1041,75 @@
   background: rgba(240, 189, 113, .16);
 }
 [data-wb-theme="night"] .layout-drop-ghost-note { background: rgba(30, 32, 44, .85); color: #f0bd71; }
+
+[data-wb-theme="night"] .workbench-layout-profile,
+[data-wb-theme="night"] .workbench-layout-status { color: var(--wb-muted); }
+
+/* Cards that only ever existed in the light palette (app.css .card, and the
+   stat/search/modal/auth variants) — the night theme read white-on-white. */
+[data-wb-theme="night"] .card,
+[data-wb-theme="night"] .stat-card,
+[data-wb-theme="night"] .identity-side-card,
+[data-wb-theme="night"] .identity-tasks-card,
+[data-wb-theme="night"] .search-result,
+[data-wb-theme="night"] .modal-card,
+[data-wb-theme="night"] .auth-card,
+[data-wb-theme="night"] .locale-choice,
+[data-wb-theme="night"] .text-input,
+[data-wb-theme="night"] .select-input,
+[data-wb-theme="night"] .textarea-input {
+  background: var(--wb-surface);
+  border-color: var(--wb-line);
+  color: var(--wb-ink);
+}
+[data-wb-theme="night"] .modal-close,
+[data-wb-theme="night"] .language-menu { background: #2c2724; border-color: var(--wb-line); }
+[data-wb-theme="night"] .search-wrap { background: #2a2623; }
+[data-wb-theme="night"] .search-wrap:focus-within { background: #2c2724; }
+[data-wb-theme="night"] .loading-skeleton { background: linear-gradient(90deg,#2a2623 25%,#332d26 50%,#2a2623 75%); background-size: 200% 100%; }
+[data-wb-theme="night"] .focus-empty { border-color: var(--wb-line); }
+[data-wb-theme="night"] .keyboard-hint { border-color: var(--wb-line); }
+[data-wb-theme="night"] .nav-divider { background: var(--wb-line-soft); }
+[data-wb-theme="night"] .hero:after { background: rgba(240,189,113,.05); }
+
+/* Learner module keeps its own light palette in modules/learner/module.css. */
+html[data-wb-theme="night"] #mainContent .learner-module .learner-arrangements-card,
+html[data-wb-theme="night"] #mainContent .learner-module .learner-materials-preview { background: var(--wb-surface); border-color: var(--wb-line); }
+html[data-wb-theme="night"] #mainContent .learner-module .learner-materials-location,
+html[data-wb-theme="night"] #mainContent .learner-module .learner-material-preview-heading,
+html[data-wb-theme="night"] #mainContent .learner-module .learner-milestone-target,
+html[data-wb-theme="night"] #mainContent .learner-module .learner-material-viewer { background: #2a2623; border-color: var(--wb-line); }
+html[data-wb-theme="night"] #mainContent .learner-module .learner-shortcuts-icon,
+html[data-wb-theme="night"] #mainContent .learner-module .learner-milestones-icon,
+html[data-wb-theme="night"] #mainContent .learner-module .learner-materials-icon { background: #3a3023; color: var(--wb-accent-strong); }
+
+/* Per-module CSS ships #mainContent-prefixed light rules,
+   so beating it needs one more specificity step: html + attribute + #mainContent. */
+html[data-wb-theme="night"] #mainContent .card,
+html[data-wb-theme="night"] #mainContent .stat-card,
+html[data-wb-theme="night"] #mainContent .search-result,
+html[data-wb-theme="night"] #mainContent .section-card {
+  background: var(--wb-surface) !important;
+  border-color: var(--wb-line);
+}
+/* The module style sheets paint their own gradient on these cards; nothing
+   short of !important reaches across that file boundary. */
+html[data-wb-theme="night"] #mainContent .learner-shortcuts,
+html[data-wb-theme="night"] #mainContent .learner-materials,
+html[data-wb-theme="night"] #mainContent .worker-shortcuts { background: var(--wb-surface) !important; }
+
+/* Module headings/body text are hard-coded dark (#353748 / #85899a) and go
+   unreadable once the card itself turns dark. One specificity step above the
+   module sheets (html + [data-wb-theme] + #mainContent + .x-module + element). */
+html[data-wb-theme="night"] #mainContent .learner-module h2,
+html[data-wb-theme="night"] #mainContent .learner-module h3,
+html[data-wb-theme="night"] #mainContent .worker-module h2,
+html[data-wb-theme="night"] #mainContent .worker-module h3,
+html[data-wb-theme="night"] #mainContent .identity-module h2,
+html[data-wb-theme="night"] #mainContent .identity-module h3 { color: var(--wb-ink-strong); }
+html[data-wb-theme="night"] #mainContent .learner-module p,
+html[data-wb-theme="night"] #mainContent .learner-module small,
+html[data-wb-theme="night"] #mainContent .worker-module p,
+html[data-wb-theme="night"] #mainContent .worker-module small,
+html[data-wb-theme="night"] #mainContent .identity-module p,
+html[data-wb-theme="night"] #mainContent .identity-module small { color: var(--wb-muted); }

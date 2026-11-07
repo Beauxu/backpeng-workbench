@@ -40,3 +40,27 @@
 .control-group-label{font-size:11px;color:#a0a3af;letter-spacing:.04em;margin:14px 0 6px}
 .control-error{margin:0 0 12px;padding:9px 11px;border-radius:10px;background:#fdf3f3;color:#b5646c;font-size:12px}
 @media(max-width:640px){.control-head h1{font-size:23px}.control-block{padding:14px 13px}.control-diff{max-height:150px}}
+/* --- night: control.css is hard-coded light; map it onto the night tokens --- */
+[data-wb-theme="night"] .control-block{background:var(--wb-surface);border-color:var(--wb-line);box-shadow:var(--wb-shadow-card)}
+[data-wb-theme="night"] .control-sub{color:var(--wb-muted)}
+[data-wb-theme="night"] .control-block-title{color:var(--wb-ink-strong)}
+[data-wb-theme="night"] .control-block-title .control-count{background:#3a3023;color:var(--wb-accent-strong)}
+[data-wb-theme="night"] .control-empty{color:var(--wb-muted)}
+[data-wb-theme="night"] .control-card{background:linear-gradient(140deg,#2b2724,#262221);border-color:var(--wb-line)}
+[data-wb-theme="night"] .control-card-top strong,[data-wb-theme="night"] .control-row-main strong{color:var(--wb-ink-strong)}
+[data-wb-theme="night"] .control-tier{background:#332d26;color:#bfb7ac}
+[data-wb-theme="night"] .control-tier.T1{background:#24303d;color:#93b9e3}
+[data-wb-theme="night"] .control-tier.T2{background:#3a2d1b;color:var(--wb-accent-strong)}
+[data-wb-theme="night"] .control-countdown{color:var(--wb-accent-strong)}
+[data-wb-theme="night"] .control-args{color:#bdb5a9}
+[data-wb-theme="night"] .control-diff{background:#1f1c1a;border-color:var(--wb-line);color:#cfc7ba}
+[data-wb-theme="night"] .control-row{border-top-color:var(--wb-line-soft)}
+[data-wb-theme="night"] .control-actor,[data-wb-theme="night"] .control-row-main time,[data-wb-theme="night"] .control-group-label{color:#a89f94}
+[data-wb-theme="night"] .control-chip{background:#332d26;color:#b6ada2}
+[data-wb-theme="night"] .control-chip.undone{background:#2b2623;color:#a2988c}
+[data-wb-theme="night"] .control-chip.ok{background:#22352c;color:#6fd0a8}
+[data-wb-theme="night"] .control-chip.rejected,[data-wb-theme="night"] .control-chip.fail{background:#38232a;color:#e0919a}
+[data-wb-theme="night"] .control-link{color:var(--wb-accent-strong)}
+[data-wb-theme="night"] .control-link:hover{color:#ffd79b}
+[data-wb-theme="night"] .control-row.fail .control-row-main strong{color:#e0919a}
+[data-wb-theme="night"] .control-error{background:#38232a;color:#e0919a}
