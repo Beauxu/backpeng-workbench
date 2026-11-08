@@ -1,6 +1,6 @@
 {
-  "name": "个人工作台",
-  "short_name": "工作台",
+  "name": "backon",
+  "short_name": "backon",
   "description": "A self-hosted personal workbench for plans and tasks across identities.",
   "start_url": "/",
   "scope": "/",

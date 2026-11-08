@@ -206,7 +206,6 @@ class WorkbenchSmokeTest(unittest.TestCase):
 
         status, data = self.call("/api/data")
         self.assertEqual(status, 200)
-        self.assertEqual(data["app_name"], "个人工作台")
         self.assertEqual({x["name"] for x in data["identities"]}, {"学习者", "工作者"})
         self.assertEqual(len(data["tasks"]), 8)
         learner = next(x for x in data["identities"] if x["name"] == "学习者")
@@ -338,13 +337,12 @@ class WorkbenchSmokeTest(unittest.TestCase):
         # (The HTTP-level check lives in EventJournalHttpTest, which sets up its
         # own server so it does not depend on the legacy setup path above.)
 
-        status, _ = self.call("/api/settings", "PUT", {"language": "en", "app_name": "Peng's Desk"})
+        status, _ = self.call("/api/settings", "PUT", {"language": "en"})
         self.assertEqual(status, 200)
         status, data = self.call("/api/data")
         self.assertEqual(data["language"], "en")
-        self.assertEqual(data["app_name"], "Peng's Desk")
 
-        status, result = self.call("/api/settings", "PUT", {"app_name": "forbidden"}, origin=False)
+        status, result = self.call("/api/settings", "PUT", {"language": "zh-CN"}, origin=False)
         self.assertEqual(status, 403)
 
         api_key = "sk-test-not-plaintext-9d77"
@@ -408,7 +406,6 @@ class WorkbenchSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         status, data = self.call("/api/data")
         self.assertEqual(status, 200)
-        self.assertEqual(data["app_name"], "Peng's Desk")
         self.assertEqual(worker["name"], "工作者")
         for _ in range(4):
             status, _ = self.call("/api/login", "POST", {"password": "wrong-password"}, origin=False)

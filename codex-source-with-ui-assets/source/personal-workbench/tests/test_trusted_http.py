@@ -51,25 +51,28 @@ class TrustedHttpTests(unittest.TestCase):
             return r.status,dict(r.getheaders()),b
         finally:c.close()
     def test_isolation_permissions_persistence_and_revoke(self):
-        st,_,_=self.req('/api/settings','PUT',{'app_name':'Private Admin'},self.admin);self.assertEqual(st,200)
-        st,_,b=self.req('/api/data',cookie=self.member);self.assertEqual(st,200,b);self.assertNotEqual(b['app_name'],'Private Admin')
+        # app_settings now only carries the shared UI language; the workspace
+        # name is fixed branding and no longer writable through /api/settings.
+        st,_,_=self.req('/api/settings','PUT',{'app_name':'Private Admin'},self.admin);self.assertEqual(st,400)
+        st,_,_=self.req('/api/settings','PUT',{'language':'en'},self.admin);self.assertEqual(st,200)
+        st,_,b=self.req('/api/data',cookie=self.member);self.assertEqual(st,200,b)
         for path in ['/ekko/','/openlist/','/api/ekko/sso-token','/api/hermes/context','/api/auth/accounts']:
             self.assertEqual(self.req(path,cookie=self.member)[0],403,path)
         self.assertEqual(self.req('/api/auth/accounts/create','POST',{'username':'intruder','password':'long-password'},self.member)[0],403)
         self.assertEqual(self.req('/api/login','POST',{'username':'Backpeng','password':'admin-password'},origin=False)[0],403)
         self.stop();self.start()
-        st,_,b=self.req('/api/bootstrap',cookie=self.admin);self.assertEqual(st,200,b);self.assertTrue(b['authenticated']);self.assertEqual(b['data']['app_name'],'Private Admin')
-        st,_,b=self.req('/api/bootstrap',cookie=self.member);self.assertTrue(b['authenticated']);self.assertNotEqual(b['data']['app_name'],'Private Admin')
+        st,_,b=self.req('/api/bootstrap',cookie=self.admin);self.assertEqual(st,200,b);self.assertTrue(b['authenticated']);self.assertEqual(b['data']['language'],'en')
+        st,_,b=self.req('/api/bootstrap',cookie=self.member);self.assertTrue(b['authenticated'])
         self.req('/api/logout','POST',{},self.member)
         self.assertEqual(self.req('/api/data',cookie=self.member)[0],401)
     def test_parallel_account_reads_never_share_database_context(self):
         from concurrent.futures import ThreadPoolExecutor
-        for cookie, name in [(self.admin, 'admin-only'), (self.member, 'member-only')]:
-            self.assertEqual(self.req('/api/settings','PUT',{'app_name':name},cookie)[0],200)
+        for cookie, lang in [(self.admin, 'en'), (self.member, 'ja')]:
+            self.assertEqual(self.req('/api/settings','PUT',{'language':lang},cookie)[0],200)
         def check(i):
-            cookie, expected = (self.admin,'admin-only') if i%2==0 else (self.member,'member-only')
+            cookie, expected = (self.admin,'en') if i%2==0 else (self.member,'ja')
             st,_,body=self.req('/api/data',cookie=cookie)
-            return st==200 and body['app_name']==expected
+            return st==200 and body['language']==expected
         with ThreadPoolExecutor(max_workers=12) as pool:
             self.assertTrue(all(pool.map(check,range(36))))
         st,_,data=self.req('/api/data',cookie=self.admin)

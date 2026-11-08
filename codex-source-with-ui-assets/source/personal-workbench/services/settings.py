@@ -7,9 +7,7 @@ from __future__ import annotations
 
 from services.tasks import utc_now
 
-APP_NAME_MAX = 48
 LANGUAGE_KEY = "language"
-APP_NAME_KEY = "app_name"
 
 
 def read(conn) -> dict:
@@ -24,11 +22,6 @@ def clean(data: dict, *, languages) -> dict:
         if language not in languages:
             raise ValueError("Unsupported language.")
         updates[LANGUAGE_KEY] = language
-    if "app_name" in data:
-        app_name = str(data.get("app_name", "")).strip()
-        if not app_name or len(app_name) > APP_NAME_MAX:
-            raise ValueError(f"Workbench name must be 1–{APP_NAME_MAX} characters.")
-        updates[APP_NAME_KEY] = app_name
     if not updates:
         raise ValueError("No settings supplied.")
     return updates

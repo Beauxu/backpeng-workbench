@@ -191,10 +191,9 @@ class ServiceBehaviourTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             settings_service.clean({"language": "xx"}, languages={"zh-CN"})
         self.assertEqual({"language": "zh-CN"}, settings_service.clean({"language": "zh-CN"}, languages={"zh-CN"}))
-        self.assertEqual(
-            {"app_name": "工作台"},
-            settings_service.clean({"app_name": " 工作台 "}, languages={"zh-CN"}),
-        )
+        # App name is no longer configurable: the wordmark is fixed branding.
+        with self.assertRaises(ValueError):
+            settings_service.clean({"app_name": "工作台"}, languages={"zh-CN"})
         with self.assertRaises(ValueError):
             settings_service.clean({}, languages={"zh-CN"})
 

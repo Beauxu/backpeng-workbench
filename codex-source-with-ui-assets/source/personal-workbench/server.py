@@ -602,7 +602,6 @@ def initialize_db() -> None:
             conn.execute("INSERT OR IGNORE INTO app_settings(key,value) VALUES('language','zh-CN')")
         else:
             conn.execute("INSERT OR IGNORE INTO app_settings(key,value) VALUES('language','zh-CN')")
-        conn.execute("INSERT OR IGNORE INTO app_settings(key,value) VALUES('app_name','个人工作台')")
         # Control-plane tables share this database file. Create them here so a
         # fresh install (or a host that only now gets the gateway) can answer
         # the manifest and the body model instead of erroring with "no such
@@ -1329,8 +1328,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             identities = [dict(x) for x in conn.execute("SELECT * FROM identities ORDER BY id")]
             tasks = [dict(x) for x in conn.execute("SELECT * FROM tasks ORDER BY CASE WHEN done=1 THEN 1 ELSE 0 END, due_at, id")]
             language = conn.execute("SELECT value FROM app_settings WHERE key='language'").fetchone()[0]
-            app_name = conn.execute("SELECT value FROM app_settings WHERE key='app_name'").fetchone()[0]
-        return {"identities": identities, "tasks": tasks, "language": language, "app_name": app_name, "user": getattr(self, "_auth_user", None)}
+        return {"identities": identities, "tasks": tasks, "language": language, "user": getattr(self, "_auth_user", None)}
 
     def do_GET(self):
         if self.route_trusted_auth():

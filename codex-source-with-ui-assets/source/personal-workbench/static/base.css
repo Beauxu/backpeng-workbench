@@ -31,11 +31,6 @@ body {
   border-right-color: var(--wb-line-soft);
 }
 
-.brand-name {
-  color: var(--wb-ink-strong);
-  letter-spacing: .025em;
-}
-
 .topbar {
   background: var(--wb-topbar-bg);
   border-bottom-color: var(--wb-line-soft);
@@ -138,4 +133,32 @@ textarea:focus-visible,
   .nav-item { height: 36px; font-size: 13px; }
   .side-nav { gap: 2px; }
   .sidebar-bottom { padding-top: 6px; }
+}
+
+/* --- Brand wordmark (backon) --- */
+.brand-logo {
+  display: inline-flex;
+  align-items: center;
+  color: var(--wb-ink-strong);
+  flex: 0 0 auto;
+}
+.brand-logo svg {
+  height: 32px;
+  width: 152px;
+  display: block;
+}
+.brand-logo-sm svg {
+  height: 22px;
+  width: 104px;
+}
+.brand-logo-auth {
+  margin-bottom: 16px;
+}
+.brand-logo-auth svg {
+  height: 30px;
+  width: 142px;
+}
+@media (max-width: 640px) {
+  .brand-logo svg { height: 26px; width: 124px; }
+  .mobile-brand .brand-logo { max-width: 100%; }
 }
