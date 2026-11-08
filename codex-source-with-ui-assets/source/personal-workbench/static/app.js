@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261107-night1';
+  const ASSET_VERSION = '20261108-mobile3';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -709,8 +709,8 @@
             ...(openlist?{openlist:{x:1,y:19,w:12,h:3}}:{})
           }},
           mobile:{widgets:{
-            'ai-search':{order:1,height:null},
-            tasks:{order:2,height:null},
+            tasks:{order:1,height:null},
+            'ai-search':{order:2,height:null},
             plans:{order:3,height:null},
             ...(openlist?{openlist:{order:4,height:null}}:{})
           }}
@@ -1482,8 +1482,10 @@
       <section class="settings-section"><h3 class="settings-section-title">${esc(t('language'))}</h3><div class="locale-grid">${LOCALES.map(x=>`<button class="locale-choice ${x.id===state.data.language?'selected':''}" data-language="${x.id}">${esc(x.label)}${x.id===state.data.language?icon('check'):''}</button>`).join('')}</div></section>
       <section class="settings-section openlist-settings-section"><h3 class="settings-section-title">${esc(openlistCopy('title'))}</h3><p class="openlist-settings-copy">${esc(openlistCopy('description'))}</p><button type="button" class="button subtle small" data-open-openlist>${esc(openlistCopy('action'))} ${icon('arrow')}</button></section>
       <section class="settings-section"><h3 class="settings-section-title">${esc(t('aiSettings'))}${cfg.configured?` <span class="ai-status connected">${esc(t('aiConfigured'))}</span>`:''}</h3><form id="aiSettingsForm"><div class="form-field"><label class="field-label" for="aiProvider">${esc(aiCopy('protocol'))}</label><select id="aiProvider" class="select-input" data-previous-provider="${provider}"><option value="openai-compatible" ${provider==='openai-compatible'?'selected':''}>${esc(aiCopy('openai'))}</option><option value="google-gemini" ${provider==='google-gemini'?'selected':''}>${esc(aiCopy('gemini'))}</option><option value="anthropic" ${provider==='anthropic'?'selected':''}>${esc(aiCopy('anthropic'))}</option></select><div class="field-hint" id="aiProtocolHint"></div></div><div class="form-field"><label class="field-label" for="aiBaseUrl">${esc(t('baseUrl'))}</label><input id="aiBaseUrl" class="text-input" type="url" maxlength="600" value="${esc(cfg.base_url||AI_PROTOCOLS[provider].defaultBase)}"><div class="field-hint" id="aiBaseUrlHint"></div></div><div class="form-field"><label class="field-label" for="aiModelSelect">${esc(t('model'))}</label><select id="aiModelSelect" class="select-input model-select" disabled><option value="">${esc(aiCopy('modelSelectPrompt'))}</option></select><div class="model-picker"><input id="aiModel" class="text-input" maxlength="160" value="${esc(cfg.model||'')}" aria-label="${esc(aiCopy('modelPlaceholder'))}"><button class="button small" type="button" id="fetchModelsBtn">${icon('refresh')}${esc(aiCopy('fetchModels'))}</button></div><div class="field-hint">${esc(aiCopy('modelManualHint'))}</div><div class="field-hint model-status" id="aiModelStatus" aria-live="polite"></div></div><div class="form-field"><label class="field-label" for="aiKey">${esc(t('apiKey'))}</label><input id="aiKey" class="text-input" type="password" autocomplete="new-password" maxlength="4096" placeholder="${esc(cfg.configured?t('apiKeyKeep'):t('apiKeyPlaceholder'))}"></div><p class="form-error" id="aiError"></p><div class="setting-actions"><button class="button primary small" type="submit">${esc(t('saveAI'))}</button>${cfg.configured?`<button class="button danger small" type="button" id="clearAI">${esc(t('clearAI'))}</button>`:''}</div></form></section>
+      <section class="settings-section"><h3 class="settings-section-title">${esc(state.user?.username||'')} · ${state.user?.role==='admin'?'管理员':'普通账号'}</h3><p class="security-caption">查看已信任的浏览器并撤销不再使用的设备。</p><button class="button small" id="openTrustedDevices" type="button">账号与设备</button></section>
       <section class="settings-section danger-zone"><div><strong>${esc(t('logout'))}</strong><p>${esc(t('logoutConfirm'))}</p></div><button class="button small" id="logoutBtn">${esc(t('logout'))}</button></section>`);
     if(state.user?.role!=='admin')$$('.openlist-settings-section').forEach(el=>el.hidden=true);
+    $('#openTrustedDevices')?.addEventListener('click',()=>{closeModal();trustedUi?.openManager?.(state.user);});
     $('#aiProvider').dataset.savedProvider=provider;
     updateAISettingsHints();
     $('#aiProvider').addEventListener('change',e=>{
@@ -1813,10 +1815,18 @@
     try{await api(setup?'/api/setup':'/api/login','POST',{username:$('#authUsername').value.trim(),password:pass,trust_days:Number($('#authTrustDays').value),device_label:$('#authDeviceLabel').value.trim()});await enterApp();}
     catch(err){error.textContent=err.status===429?t('authLocked',{minutes:Math.ceil((err.retryAfter||900)/60)}):err.message;button.disabled=false;button.textContent=setup?t('createWorkspace'):t('signIn');}
   });
+  // 手机端 AI 入口：整屏跳转 Ekko，不再嵌 iframe。
+  // iframe 方案在窄屏上要同时容纳工作台底部导航和 Ekko 自己的页头/侧栏，
+  // 390×844 的屏上真正留给内容不足 600px；且 100vh 不跟随地址栏与软键盘。
+  function openMobileAi(){
+    if(!window.matchMedia('(max-width:768px)').matches){openHermesContext();return;}
+    logHermesUi('mobile_fullscreen');
+    window.location.href=new URL('/ekko/?from=workbench',window.location.origin).href;
+  }
   const goHome=()=>{state.route={kind:'overview'};state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;if(window.innerWidth<=640)$('#searchWrap').classList.add('search-collapsed');render();};
   $('#overviewNav').addEventListener('click',goHome);
   $('#hermesNav').addEventListener('click',openHermesContext);
-  $('#mobileAiNav').addEventListener('click',openHermesContext);
+  $('#mobileAiNav').addEventListener('click',openMobileAi);
   $('#openlistNav').addEventListener('click',openOpenList);
   $('#topOpenlist').addEventListener('click',openOpenList);
   $('#hermesFrameRetry').addEventListener('click',retryHermesOpen);
@@ -1900,4 +1910,10 @@
   boot();
   refreshControlBadge();
   setInterval(refreshControlBadge,60000);
+  // PWA：应用壳离线兜底。推送订阅复用同一份 worker，这里只负责尽早注册。
+  if('serviceWorker' in navigator&&window.isSecureContext){
+    window.addEventListener('load',()=>{
+      navigator.serviceWorker.register('/service-worker.js',{scope:'/'}).catch(error=>console.warn('Service worker registration failed:',error));
+    });
+  }
 })();

@@ -56,6 +56,16 @@ function normalizeMobileLayout(value, keys) {
   return {widgets};
 }
 
+// 手机端曾经发布过的默认顺序；停在旧默认的布局会升级到新默认（待办优先），
+// 用户自己拖过的顺序则原样保留。
+const LEGACY_MOBILE_ORDER = {'ai-search': 1, tasks: 2, plans: 3, openlist: 4};
+
+function isLegacyMobileOrder(mobile) {
+  const widgets = mobile?.widgets;
+  if (!widgets) return false;
+  return Object.entries(LEGACY_MOBILE_ORDER).every(([key, order]) => widgets[key]?.order === order);
+}
+
 function normalizeLayout(value, keys, minWidths, defaults) {
   if (!value || typeof value !== 'object') return null;
   if (value.version === 1 && value.widgets) {
@@ -65,7 +75,10 @@ function normalizeLayout(value, keys, minWidths, defaults) {
   if (value.version !== 2 || !value.desktop || !value.mobile) return null;
   const desktop = normalizeDesktopLayout(value.desktop, keys, minWidths);
   const mobile = normalizeMobileLayout(value.mobile, keys);
-  return desktop && mobile ? {version: 2, desktop, mobile} : null;
+  if (!desktop || !mobile) return null;
+  return isLegacyMobileOrder(mobile)
+    ? {version: 2, desktop, mobile: cloneLayout(defaults.mobile)}
+    : {version: 2, desktop, mobile};
 }
 
 function layoutPositionIsFree(layout, key, candidate) {

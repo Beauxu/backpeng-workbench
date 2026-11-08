@@ -323,7 +323,10 @@ def _send_response(handler, response, cache_key=None) -> None:
     if fixed_image:
         # Only packaged, non-personal UI images. Never extend auth/API/HTML or
         # user-upload caches. A hard refresh still reaches the authenticated gate.
-        safe_headers.append(("Cache-Control", "private, max-age=300"))
+        # One hour instead of five minutes: these files ship with the build and
+        # changing them already means a deploy, so re-fetching the logo on every
+        # studio open only added latency.
+        safe_headers.append(("Cache-Control", "private, max-age=3600"))
     header_map = {name.lower(): value for name, value in headers}
     cache_control = header_map.get("cache-control", "").lower()
     vary = {v.strip().lower() for v in header_map.get("vary", "").split(",") if v.strip()}

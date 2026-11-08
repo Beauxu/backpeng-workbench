@@ -48,7 +48,7 @@ export function refreshTrustedDevice({user}){
   root.innerHTML=`<strong>${esc(user.username)} · ${user.role==='admin'?'管理员':'普通账号'}</strong><span>${esc(user.device_label||label())}</span><small>${esc(expiry(user.expires_at))}</small><button type="button" class="button small">账号与设备</button>`;
   root.querySelector('button').onclick=()=>openManager(user);
 }
-async function openManager(user){
+export async function openManager(user){
   document.querySelector('#trustedManager')?.remove();
   const modal=document.createElement('div');modal.id='trustedManager';modal.className='modal-backdrop';
   modal.innerHTML='<section class="modal-card wide-modal" role="dialog" aria-modal="true" aria-label="账号与可信浏览器"><div class="modal-header"><h2>账号与可信浏览器</h2><button class="modal-close" aria-label="关闭">×</button></div><div class="trusted-content">正在读取…</div><p class="trusted-error" role="alert"></p></section>';

@@ -1,0 +1,42 @@
+{
+  "name": "个人工作台",
+  "short_name": "工作台",
+  "description": "A self-hosted personal workbench for plans and tasks across identities.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#fcf7f0",
+  "theme_color": "#fff8ef",
+  "lang": "zh-CN",
+  "categories": ["productivity", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "AI",
+      "short_name": "AI",
+      "url": "/ekko/",
+      "description": "和 AI 直接对话"
+    }
+  ]
+}

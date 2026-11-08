@@ -1487,7 +1487,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.serve_static("index.html")
             return
-        if path in ("/app.css", "/app.js", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.svg", "/layout.js", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
+        if path in ("/app.css", "/app.js", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/layout.js", "/manifest.webmanifest", "/mobile.css", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
             self.serve_static(path.lstrip("/"))
             return
         module_assets = {asset for module in discover_modules() for asset in (module["entry"], module["style"]) if asset}
@@ -1508,6 +1508,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error(404)
             return
         content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+        if file_path.name.endswith(".webmanifest"):
+            content_type = "application/manifest+json"
         self._send_static_file(file_path, content_type)
 
     def serve_widget(self, url_path: str):
