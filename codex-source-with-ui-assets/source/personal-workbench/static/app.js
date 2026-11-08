@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261108-mobile3';
+  const ASSET_VERSION = '20261108-mobile4';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -1615,7 +1615,7 @@
   function openMobileIdentityPicker() {
     if(!state.data?.identities.length)return;
     const selected=state.route.kind==='identity'?Number(state.route.id):null;
-    openModal(`<div class="modal-header"><div><h2>${esc(t('selectIdentity'))}</h2><p>${esc(t('identities'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><div class="mobile-identity-list">${state.data.identities.map(item=>`<button type="button" class="mobile-identity-option ${Number(item.id)===selected?'selected':''}" data-mobile-identity="${Number(item.id)}"><span class="identity-mini-icon ${colorOf(item)}${colorClass(item)}">${icon(iconName(item))}</span><span class="mobile-identity-copy"><strong>${esc(item.name)}</strong><small>${esc(item.description||t('noDescription'))}</small></span>${Number(item.id)===selected?icon('check'):icon('chevron')}</button>`).join('')}</div>`);
+    openModal(`<div class="modal-header"><div><h2>${esc(t('selectIdentity'))}</h2></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><div class="mobile-identity-list">${state.data.identities.map(item=>`<button type="button" class="mobile-identity-option ${Number(item.id)===selected?'selected':''}" data-mobile-identity="${Number(item.id)}"><span class="identity-mini-icon ${colorOf(item)}${colorClass(item)}">${icon(iconName(item))}</span><span class="mobile-identity-copy"><strong>${esc(item.name)}</strong><small>${esc(item.description||t('noDescription'))}</small></span>${Number(item.id)===selected?icon('check'):icon('chevron')}</button>`).join('')}</div>`);
   }
   async function reloadData() {
     state.data=await api('/api/data'); updateStaticCopy(); render();
