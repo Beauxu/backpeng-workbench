@@ -1,0 +1,24 @@
+{
+  "id": "habits",
+  "name": "习惯",
+  "version": "2.0.0",
+  "description": "打卡、连续天数、热力图，可自由组合显示块",
+  "kind": "card",
+  "api_version": 2,
+  "surface": ["identity"],
+  "multiple": true,
+  "default_size": {"w": 6, "h": 13},
+  "entry": "module.js",
+  "style": "module.css",
+  "settings": [
+    {"key": "habitName", "type": "text", "label": "习惯名称", "maxlength": 40, "default": "新习惯"},
+    {"key": "schedule", "type": "schedule", "label": "重复", "default": {"kind": "daily", "days": [1, 2, 3, 4, 5, 6, 7]}},
+    {"key": "views", "type": "multiselect", "label": "显示块", "options": ["checkin", "streak", "heatmap"], "default": ["checkin", "streak", "heatmap"]},
+    {"key": "blockOrder", "type": "order", "label": "显示块顺序", "options": ["checkin", "streak", "heatmap"], "default": ["checkin", "streak", "heatmap"]}
+  ],
+  "views": [
+    {"key": "checkin", "name": "今日打卡"},
+    {"key": "streak", "name": "连续天数"},
+    {"key": "heatmap", "name": "热力图"}
+  ]
+}

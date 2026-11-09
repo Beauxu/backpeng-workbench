@@ -1277,6 +1277,11 @@ html[data-wb-theme="night"] #mainContent .learner-module .learner-plan-metric b 
 .hermes-tab:hover{color:#c08b3c}
 .hermes-tab.active{color:#c08b3c;border-bottom-color:#dcaa60;font-weight:640}
 .hermes-tab .tab-dot{width:7px;height:7px;border-radius:50%;background:#e9c691}
+.hermes-tab-external{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;border-radius:8px;background:transparent;color:#8b8f9c;cursor:pointer;text-decoration:none;transition:background .15s ease,color .15s ease}
+.hermes-tab-external:hover{background:#f7f2e9;color:#c08b3c}
+.hermes-tab-external:focus-visible{outline:2px solid #dcaa60;outline-offset:1px}
+.hermes-tab-external svg{width:16px;height:16px}
+.hermes-tab-external[hidden]{display:none}
 .hermes-tabview{flex:1 1 auto;min-height:0;overflow:auto;padding:20px clamp(22px,3.3vw,52px) 40px}
 
 /* --- Night theme for the new chrome --- */
@@ -1311,6 +1316,8 @@ html[data-wb-theme="night"] #mainContent .learner-module .learner-plan-metric b 
 [data-wb-theme="night"] .hermes-tab{color:#9aa0b4}
 [data-wb-theme="night"] .hermes-tab:hover{color:#f0bd71}
 [data-wb-theme="night"] .hermes-tab.active{color:#f0bd71;border-bottom-color:#c7893b}
+[data-wb-theme="night"] .hermes-tab-external{color:#9aa0b4}
+[data-wb-theme="night"] .hermes-tab-external:hover{background:#2b2e3c;color:#f0bd71}
 
 /* Settings page stacked (top-bottom) mode. */
 .settings-page-stacked{display:block;max-width:860px;margin:0 auto}

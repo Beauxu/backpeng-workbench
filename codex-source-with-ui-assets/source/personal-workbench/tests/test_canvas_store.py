@@ -7,7 +7,7 @@ import canvas_store as cs
 class CanvasTests(unittest.TestCase):
     def setUp(self):
         self.db=sqlite3.connect(':memory:')
-        self.db.executescript("CREATE TABLE app_settings(key TEXT PRIMARY KEY,value TEXT);CREATE TABLE identities(id INTEGER,module_id TEXT);INSERT INTO identities VALUES(1,'learner'),(2,'learner');")
+        self.db.executescript("CREATE TABLE app_settings(key TEXT PRIMARY KEY,value TEXT);CREATE TABLE identities(id INTEGER,module_id TEXT,weekly_goal INTEGER);INSERT INTO identities VALUES(1,'learner',3),(2,'worker',3);")
     def tearDown(self):self.db.close()
     def test_defaults_and_empty_roundtrip(self):
         for surface in cs.DEFINITIONS:
@@ -16,13 +16,25 @@ class CanvasTests(unittest.TestCase):
         layout,_=cs.load(self.db,'overview','admin');layout['instances']=[]
         cs.save(self.db,'overview',layout,'admin')
         self.assertEqual(cs.load(self.db,'overview','admin')[0]['instances'],[])
-    def test_template_and_independent_identity(self):
-        a,following=cs.load(self.db,'identity:1','admin');self.assertTrue(following)
-        cs.save(self.db,'identity:1',a,'admin')
-        template,_=cs.load(self.db,'identity-template:learner','admin');template['instances']=[]
-        cs.save(self.db,'identity-template:learner',template,'admin')
-        self.assertTrue(cs.load(self.db,'identity:1','admin')[0]['instances'])
-        self.assertEqual(cs.load(self.db,'identity:2','admin')[0]['instances'],[])
+    def test_new_identity_defaults_and_stays_independent(self):
+        a,following=cs.load(self.db,'identity:2','admin')
+        self.assertFalse(following)
+        self.assertEqual([i['type_id'] for i in a['instances']],['identity.tasks'])
+        cs.save(self.db,'identity:2',a,'admin')
+        a['instances'][0]['config']['settings']['weeklyGoal']=7
+        cs.save(self.db,'identity:2',a,'admin')
+        again,_=cs.load(self.db,'identity:2','admin')
+        self.assertEqual(again['instances'][0]['config']['settings']['weeklyGoal'],7)
+        self.assertFalse(cs.load(self.db,'identity:2','admin')[0]['instances'][0].get('legacy'))
+    def test_legacy_weekly_goal_is_injected_into_progress(self):
+        a,_=cs.load(self.db,'identity:2','admin')
+        item=a['instances'][0]
+        item['type_id']='identity.progress'
+        item['config']={'settings':{}}
+        cs.save(self.db,'identity:2',a,'admin')
+        again,_=cs.load(self.db,'identity:2','admin')
+        self.assertEqual(again['instances'][0]['config']['settings']['weeklyGoal'],3)
+
     def test_overlap_and_mobile_validation(self):
         a,_=cs.load(self.db,'overview','admin');a['instances'][1]['mobile']=copy.deepcopy(a['instances'][0]['mobile'])
         with self.assertRaises(ValueError):cs.save(self.db,'overview',a,'admin')

@@ -1,59 +1,63 @@
-import { mountCanvas as mountFlexibleLayout } from '/canvas.js';
+import { mountModuleCanvas } from '/module-canvas.js?v=20261109-ui13';
 
-const DEFAULT_LAYOUT = {
-  version: 2,
-  desktop: {
-    widgets: {
-      summary: {x: 1, y: 1, w: 12, h: 5},
-      tasks: {x: 1, y: 7, w: 8, h: 14},
-      plan: {x: 9, y: 7, w: 4, h: 12}
-    }
-  },
-  mobile: {
-    widgets: {
-      summary: {order: 1, height: null},
-      tasks: {order: 2, height: null},
-      plan: {order: 3, height: null}
-    }
-  }
-};
+function colorValue(value) {
+  if (/^#[0-9a-fA-F]{6}$/.test(value || '')) return value;
+  const palette = {
+    violet: '#e1b36d',
+    blue: '#5799db',
+    green: '#4ca483',
+    amber: '#d3a64d',
+    rose: '#d1848d',
+    orange: '#f99732',
+    sage: '#8ab9a0',
+    sky: '#8aaecb',
+    ink: '#5b5147',
+  };
+  return palette[value] || '#e1b36d';
+}
 
 export default {
   id: 'identity',
   apiVersion: 1,
+
   render(context) {
-    return `<section class="module-frame generic-module" data-module-id="identity">
-      <div class="module-content">${context.renderDefault()}</div>
+    const item = context.identity;
+    const initial = (item.name || '?').trim().slice(0, 1).toUpperCase();
+    return `<section class="module-frame identity-modules-page" data-module-id="identity">
+      <header class="identity-module-head">
+        <span class="identity-module-avatar" data-identity-avatar>${context.escape(initial)}</span>
+        <div class="identity-module-copy">
+          <h1>${context.escape(item.name)}</h1>
+          <p>${item.description ? context.escape(item.description) : '把想做的事，放到这里。'}</p>
+        </div>
+        <button class="button" id="editIdentityBtn">${context.escape(context.locale?.startsWith('en') ? 'Edit' : '编辑')}</button>
+      </header>
+      <div class="identity-module-canvas" data-identity-canvas></div>
     </section>`;
   },
+
   mount(root, context) {
-    const moduleRoot = root.querySelector('.generic-module[data-module-id="identity"]');
-    const content = moduleRoot?.querySelector(':scope > .module-content');
-    const heading = content?.querySelector(':scope > .identity-page-head');
-    const stats = content?.querySelector(':scope > .identity-stats');
-    const detail = content?.querySelector(':scope > .identity-detail-grid');
-    const taskCard = detail?.querySelector(':scope > .identity-tasks-card');
-    const planCard = detail?.querySelector(':scope > .identity-side-card');
-
-    // The generic plugin can wrap alternate/future host content. Only arrange the
-    // known fallback widgets; leave any other registered module markup untouched.
-    if (!moduleRoot || !heading || !stats || !taskCard || !planCard) return () => {};
-
-    return mountFlexibleLayout({
-      moduleRoot,
-      heading,
-      cards: [
-        {key: 'summary', element: stats},
-        {key: 'tasks', element: taskCard},
-        {key: 'plan', element: planCard}
-      ],
-      context,
-      canvasId: 'identity:'+context.identity.id,
-      moduleId: 'identity',
-      endpoint: '/api/layouts/identity',
-      defaults: DEFAULT_LAYOUT,
-      minWidths: {summary: 6, tasks: 4, plan: 3},
-      classPrefix: 'identity'
+    if (!document.querySelector('link[data-module-style="module-canvas"]')) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/module-canvas.css';
+      link.dataset.moduleStyle = 'module-canvas';
+      document.head.appendChild(link);
+    }
+    const host = root.querySelector('[data-identity-canvas]');
+    if (!host) return;
+    const avatar = root.querySelector('[data-identity-avatar]');
+    if (avatar) avatar.style.setProperty('--identity-accent', colorValue(context.identity.color));
+    return mountModuleCanvas({
+      root: host,
+      context: {
+        api: context.api,
+        identity: context.identity,
+        locale: context.locale,
+        escape: context.escape,
+        notify: context.notify,
+      },
+      canvasId: `identity:${Number(context.identity.id)}`,
     });
-  }
+  },
 };

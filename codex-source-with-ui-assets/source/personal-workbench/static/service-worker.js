@@ -4,7 +4,7 @@
 // 职责：① Web Push 通知（原有）② PWA 应用壳离线兜底
 // 缓存策略刻意保守：只缓存壳与静态资源，绝不缓存 API / 反代（/ekko、/openlist、/hermes）。
 
-const SHELL_CACHE = 'wb-shell-v2';
+const SHELL_CACHE = 'wb-shell-v3';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -56,9 +56,29 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // 静态资源：先给缓存（秒开），后台静默更新。
-  // 资源 URL 带 ?v= 版本参数，新版本即为新 URL，不会命中旧缓存。
-  if (/\.(css|js|svg|png|webmanifest|woff2?)$/.test(url.pathname)) {
+  // 代码与样式：网络优先，断网回退缓存。很多模块 import 不带 ?v=，
+  // 缓存优先会让旧模块代码一直粘住，出现「改完没生效」。
+  if (/\.(css|js)$/.test(url.pathname)) {
+    event.respondWith(
+      (async () => {
+        const cached = await caches.match(request);
+        try {
+          const response = await fetch(request);
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then(cache => cache.put(request, copy)).catch(() => undefined);
+          }
+          return response;
+        } catch (_) {
+          return cached || Response.error();
+        }
+      })(),
+    );
+    return;
+  }
+
+  // 图片与字体：缓存优先，后台静默更新。
+  if (/\.(svg|png|webmanifest|woff2?)$/.test(url.pathname)) {
     event.respondWith(
       (async () => {
         const cached = await caches.match(request);

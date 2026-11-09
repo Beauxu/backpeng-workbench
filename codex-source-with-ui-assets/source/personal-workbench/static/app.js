@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261109-ui5';
+  const ASSET_VERSION = '20261109-ui13';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -116,13 +116,13 @@
     }
   };
 
-  Object.assign(L['zh-CN'], {authLocked:'登录失败次数过多，此 IP 已封锁 {minutes} 分钟。'});
-  Object.assign(L.en, {authLocked:'Too many failed attempts. This IP is blocked for {minutes} minutes.'});
-  Object.assign(L.ja, {authLocked:'ログイン失敗が多すぎます。この IP は {minutes} 分間ブロックされています。'});
-  Object.assign(L.ko, {authLocked:'로그인 실패 횟수가 너무 많습니다. 이 IP는 {minutes}분 동안 차단됩니다.'});
-  Object.assign(L.fr, {authLocked:'Trop de tentatives échouées. Cette adresse IP est bloquée pendant {minutes} minutes.'});
-  Object.assign(L.es, {authLocked:'Demasiados intentos fallidos. Esta IP está bloqueada durante {minutes} minutos.'});
-  Object.assign(L.de, {authLocked:'Zu viele fehlgeschlagene Anmeldeversuche. Diese IP ist {minutes} Minuten gesperrt.'});
+  Object.assign(L['zh-CN'], {authLocked:'登录失败次数过多，此 IP 已封锁 {minutes} 分钟。', confirmTitle:'请确认', confirm:'确认'});
+  Object.assign(L.en, {authLocked:'Too many failed attempts. This IP is blocked for {minutes} minutes.', confirmTitle:'Please confirm', confirm:'Confirm'});
+  Object.assign(L.ja, {authLocked:'ログイン失敗が多すぎます。この IP は {minutes} 分間ブロックされています。', confirmTitle:'確認', confirm:'実行'});
+  Object.assign(L.ko, {authLocked:'로그인 실패 횟수가 너무 많습니다. 이 IP는 {minutes}분 동안 차단됩니다.', confirmTitle:'확인', confirm:'확인'});
+  Object.assign(L.fr, {authLocked:'Trop de tentatives échouées. Cette adresse IP est bloquée pendant {minutes} minutes.', confirmTitle:'Confirmation', confirm:'Confirmer'});
+  Object.assign(L.es, {authLocked:'Demasiados intentos fallidos. Esta IP está bloqueada durante {minutes} minutos.', confirmTitle:'Confirma', confirm:'Confirmar'});
+  Object.assign(L.de, {authLocked:'Zu viele fehlgeschlagene Anmeldeversuche. Diese IP ist {minutes} Minuten gesperrt.', confirmTitle:'Bestätigen', confirm:'Bestätigen'});
 
   // Settings page + AI pane tabs copy (S5/S6).
   Object.assign(L['zh-CN'], {settingsCatGeneral:'通用',settingsCatAppearance:'外观',settingsCatStorage:'存储与网盘',settingsCatAccount:'账号与设备',settingsCatNotifications:'通知',settingsCatAbout:'关于',themeTitle:'主题',themeAuto:'自动·橙金',themeLight:'浅色·橙金',themeNight:'黑夜·橙金',themeToggleAuto:'自动（跟随系统）',themeToggleToLight:'切换浅色模式',themeToggleToNight:'切换黑夜模式',storageStatus:'服务状态',storageChecking:'检测中…',storageCheckingCopy:'正在探测网盘服务是否可用。',storageUp:'已就绪',storageUpCopy:'网盘服务运行中，可以直接打开管理。',storageDown:'未就绪',storageDownCopy:'网盘服务未启动，入口暂时隐藏。',accountUser:'用户名',accountRole:'角色',roleAdmin:'管理员',roleMember:'普通账号',accountDevice:'当前设备',accountDevicesBtn:'账号与设备',accountDevicesSub:'查看已信任的浏览器并撤销不再使用的设备。',settingsNotificationsSub:'事件通知会收进顶栏铃铛抽屉；后台推送需要在本设备单独订阅。',settingsPushTitle:'后台推送',settingsPushOn:'已开启',settingsPushOff:'未开启',settingsPushUnsupported:'不支持',settingsPushDenied:'权限被拒',aboutBrand:'品牌',aboutVersion:'版本',aboutRuntime:'运行时',aboutRuntimeValue:'自托管在你自己的设备上，数据保存在本地。',hermesTabChat:'AI 对话',hermesTabControl:'动作与审批'});
@@ -166,18 +166,19 @@
     lock:'<rect height="11" rx="2" ry="2" width="18" x="3" y="11"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>',
     sun:'<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>',
     monitor:'<rect height="14" rx="2" width="20" x="2" y="3"></rect><path d="M8 21h8m-4-4v4"></path>',
+    external:'<path d="M15 3h6v6"></path><path d="M10 14L21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>',
   };
   const state = {data:null, modules:[], moduleImplementations:{}, route:{kind:'overview'}, hermesContext:{kind:'overview',identityId:null}, hermesFrameContextKey:'', hermesFrameURL:'', hermesRequestSeq:0, hermesLoading:false, query:'', taskFilter:'all', showAllTasks:false, identityFilter:'open', identityShowAll:false, aiConfig:null, aiText:'', aiIsRemote:false, aiChatQuestion:'', aiChatAnswer:'', aiChatSources:[], aiChatError:'', aiChatLoading:false, aiPilotLoading:false,  aiPilotAnswer:'',  aiPilotSources:[], aiPilotTimings:null, aiPilotError:'', aiAgentQuestion:'', aiAgentAnswer:'', aiAgentTools:[], aiAgentToolEvents:[], aiAgentError:'', aiAgentLoading:false, aiAgentRequestId:0, isLoading:false, activeModule:null, activeModuleContext:null, activeModuleCleanup:null, moduleAbortController:null, notifications:[], unreadNotifications:0, push:{supported:false,active:false,busy:false}};
   const HERMES_CONTEXT_TIMEOUT_MS = 15000;
   const HERMES_FRAME_TIMEOUT_MS = 30000;
   const HERMES_PANE_COPY = {
-    'zh-CN':{loading:'正在打开 AI 会话…',failed:'无法打开 AI 会话。',contextTimeout:'连接会话服务超时。',frameTimeout:'AI 页面加载超时。',frameFailed:'AI 页面加载失败。',retry:'重试'},
-    en:{loading:'Opening AI conversation…',failed:'Could not open the AI conversation.',contextTimeout:'The conversation service timed out.',frameTimeout:'The AI page took too long to load.',frameFailed:'The AI page failed to load.',retry:'Retry'},
-    ja:{loading:'AI 会話を開いています…',failed:'AI 会話を開けませんでした。',contextTimeout:'会話サービスがタイムアウトしました。',frameTimeout:'AI ページの読み込みがタイムアウトしました。',frameFailed:'AI ページを読み込めませんでした。',retry:'再試行'},
-    ko:{loading:'AI 대화를 여는 중…',failed:'AI 대화를 열 수 없습니다.',contextTimeout:'대화 서비스 시간이 초과되었습니다.',frameTimeout:'AI 페이지 로드 시간이 초과되었습니다.',frameFailed:'AI 페이지를 불러오지 못했습니다.',retry:'다시 시도'},
-    fr:{loading:'Ouverture de la conversation IA…',failed:'Impossible d’ouvrir cette conversation IA.',contextTimeout:'Le service de conversation a expiré.',frameTimeout:'Le chargement de la page IA a expiré.',frameFailed:'La page IA n’a pas pu être chargée.',retry:'Réessayer'},
-    es:{loading:'Abriendo la conversación de IA…',failed:'No se pudo abrir la conversación de IA.',contextTimeout:'Se agotó el tiempo del servicio de conversación.',frameTimeout:'Se agotó el tiempo de carga de la página de IA.',frameFailed:'No se pudo cargar la página de IA.',retry:'Reintentar'},
-    de:{loading:'KI-Unterhaltung wird geöffnet…',failed:'Die KI-Unterhaltung konnte nicht geöffnet werden.',contextTimeout:'Zeitüberschreitung beim Unterhaltungsdienst.',frameTimeout:'Zeitüberschreitung beim Laden der KI-Seite.',frameFailed:'Die KI-Seite konnte nicht geladen werden.',retry:'Erneut versuchen'}
+    'zh-CN':{loading:'正在打开 AI 会话…',failed:'无法打开 AI 会话。',contextTimeout:'连接会话服务超时。',frameTimeout:'AI 页面加载超时。',frameFailed:'AI 页面加载失败。',retry:'重试',openExternal:'在新标签页打开 Ekko'},
+    en:{loading:'Opening AI conversation…',failed:'Could not open the AI conversation.',contextTimeout:'The conversation service timed out.',frameTimeout:'The AI page took too long to load.',frameFailed:'The AI page failed to load.',retry:'Retry',openExternal:'Open Ekko in a new tab'},
+    ja:{loading:'AI 会話を開いています…',failed:'AI 会話を開けませんでした。',contextTimeout:'会話サービスがタイムアウトしました。',frameTimeout:'AI ページの読み込みがタイムアウトしました。',frameFailed:'AI ページを読み込めませんでした。',retry:'再試行',openExternal:'Ekko を新しいタブで開く'},
+    ko:{loading:'AI 대화를 여는 중…',failed:'AI 대화를 열 수 없습니다.',contextTimeout:'대화 서비스 시간이 초과되었습니다.',frameTimeout:'AI 페이지 로드 시간이 초과되었습니다.',frameFailed:'AI 페이지를 불러오지 못했습니다.',retry:'다시 시도',openExternal:'새 탭에서 Ekko 열기'},
+    fr:{loading:'Ouverture de la conversation IA…',failed:'Impossible d’ouvrir cette conversation IA.',contextTimeout:'Le service de conversation a expiré.',frameTimeout:'Le chargement de la page IA a expiré.',frameFailed:'La page IA n’a pas pu être chargée.',retry:'Réessayer',openExternal:'Ouvrir Ekko dans un nouvel onglet'},
+    es:{loading:'Abriendo la conversación de IA…',failed:'No se pudo abrir la conversación de IA.',contextTimeout:'Se agotó el tiempo del servicio de conversación.',frameTimeout:'Se agotó el tiempo de carga de la página de IA.',frameFailed:'No se pudo cargar la página de IA.',retry:'Reintentar',openExternal:'Abrir Ekko en una pestaña nueva'},
+    de:{loading:'KI-Unterhaltung wird geöffnet…',failed:'Die KI-Unterhaltung konnte nicht geöffnet werden.',contextTimeout:'Zeitüberschreitung beim Unterhaltungsdienst.',frameTimeout:'Zeitüberschreitung beim Laden der KI-Seite.',frameFailed:'Die KI-Seite konnte nicht geladen werden.',retry:'Erneut versuchen',openExternal:'Ekko in neuem Tab öffnen'}
   };
   const hermesPaneText = key => (HERMES_PANE_COPY[state.data?.language] || HERMES_PANE_COPY.en)[key];
   const HERMES_UI_DIAGNOSTIC_EVENTS = new Set(['context_timeout','context_client_error','iframe_src_assigned','iframe_load','iframe_error','iframe_mismatch','iframe_timeout','retry','leave']);
@@ -420,6 +421,8 @@
     $('#sidebarCaption').textContent=t('appTagline');
     const admin=state.user?.role==='admin';
     $('#hermesNav').hidden=!admin;$('#mobileAiNav').hidden=!admin;
+    const externalBtn=$('#hermesOpenExternal');
+    if(externalBtn){const externalLabel=hermesPaneText('openExternal');externalBtn.hidden=!admin;externalBtn.title=externalLabel;externalBtn.setAttribute('aria-label',externalLabel);}
     $$('[data-open-openlist]').forEach(el=>el.hidden=!admin);
     const toolboxLabel=TOOLBOX_LABELS[state.data.language]||TOOLBOX_LABELS['zh-CN'];
     $('#toolboxNavLabel').textContent=toolboxLabel; $('#toolboxNav').setAttribute('aria-label',toolboxLabel);
@@ -751,7 +754,7 @@
       const item=identity(state.route.id); if (!item) {state.route={kind:'overview'}; main.innerHTML=renderOverview();}
       else {
         const fallback=()=>renderIdentity(item);
-        const moduleId=state.modules.some(x=>x.id===item.module_id)?item.module_id:'identity';
+        const moduleId='identity';
         const plugin=state.moduleImplementations[moduleId]||state.moduleImplementations.identity;
         const meta=state.modules.find(x=>x.id===moduleId);
         const moduleController=new AbortController();
@@ -1082,6 +1085,23 @@
   $('#modalRoot').addEventListener('click',e=>{
     if(e.target.closest('[data-modal-close]')||e.target.matches('[data-modal-backdrop]'))closeModal();
   });
+  function confirmAction(message, confirmLabel, options={}) {
+    return new Promise(resolve => {
+      const danger=Boolean(options.danger);
+      const layer=document.createElement('div');
+      layer.className='confirm-layer';
+      layer.innerHTML=`<div class="modal-backdrop" id="confirmBackdrop"><section class="modal-card confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle"><div class="modal-header"><div><h2 id="confirmTitle">${esc(options.title||t('confirmTitle'))}</h2><p>${esc(message)}</p></div></div><div class="modal-footer"><button type="button" class="button" id="confirmCancel">${esc(t('cancel'))}</button><button type="button" class="button${danger?' danger':' primary'}" id="confirmOk">${esc(confirmLabel||t('confirm'))}</button></div></section></div>`;
+      document.body.appendChild(layer);
+      let settled=false;
+      const done=value=>{ if(settled)return; settled=true; document.removeEventListener('keydown',onKey); layer.remove(); resolve(value); };
+      const onKey=event=>{ if(event.key==='Escape')done(false); };
+      document.addEventListener('keydown',onKey);
+      layer.querySelector('#confirmCancel').addEventListener('click',()=>done(false));
+      layer.querySelector('#confirmOk').addEventListener('click',()=>done(true));
+      layer.querySelector('#confirmBackdrop').addEventListener('click',event=>{ if(event.target.id==='confirmBackdrop')done(false); });
+      layer.querySelector('#confirmOk').focus();
+    });
+  }
   // ---- Natural-language quick add: "明天下午三点 交周报 #工作者" ----
   const CN_NUMBER = {'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'十一':11,'十二':12};
   function quickAddParse(text) {
@@ -1260,11 +1280,8 @@
       } catch(error) {toast(error.message,'error');return;}
     }
     const editing=Boolean(item);
-    const selectedModule=item?.module_id||'identity';
     let selectedColor=identityColorValue(item);
-    const identityCopy=key=>identityTerm({module_id:selectedModule},key);
-    const moduleOptions=state.modules.map(module=>`<option value="${esc(module.id)}" ${module.id===selectedModule?'selected':''}>${esc(moduleName(module.id))} · ${esc(module.version)}</option>`).join('');
-    openModal(`<div class="modal-header"><div><h2>${esc(editing?t('editIdentity'):t('newIdentity'))}</h2><p>${esc(t('identityDetails'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="identityForm"><div class="form-field"><label class="field-label" for="identityNameInput">${esc(t('identityName'))}</label><input id="identityNameInput" name="name" class="text-input" maxlength="40" required value="${esc(item?.name||'')}" placeholder="${esc(t('identityRequired'))}"></div><div class="form-field"><label class="field-label" for="identityModuleInput">${esc(moduleUi().field)}</label><select id="identityModuleInput" name="module_id" class="select-input">${moduleOptions}</select></div><div class="form-field"><label class="field-label">身份颜色</label><div class="identity-color-picker" id="identityColorPicker"><div class="identity-swatches">${IDENTITY_PRESETS.map(name=>`<button type="button" class="identity-swatch identity-swatch-${name}${selectedColor===name?' selected':''}" data-swatch="${name}" aria-label="${name}" ${selectedColor===name?'aria-pressed="true"':''}></button>`).join('')}<label class="identity-swatch identity-swatch-custom${selectedColor.startsWith('#')?' selected':''}" title="${esc(t('customColor'))}"><input type="color" id="identityColorInput" value="${selectedColor.startsWith('#')?selectedColor:'#e1b36d'}"></label></div><div class="field-hint">${esc(t('identityColorHint'))}</div></div></div><div class="form-field"><label class="field-label" for="identityDescInput">${esc(t('description'))}</label><textarea id="identityDescInput" name="description" class="textarea-input" maxlength="160">${esc(item?.description||'')}</textarea></div><div class="form-field"><label class="field-label" id="identityWeeklyGoalLabel" for="identityGoalInput">${esc(identityCopy('weeklyGoal'))}</label><input id="identityGoalInput" name="weekly_goal" type="number" class="text-input" min="1" max="50" value="${Number(item?.weekly_goal)||3}"><div class="field-hint" id="identityWeeklyGoalHint">${esc(identityCopy('weeklyGoalHint'))}</div></div><p class="form-error" id="identityFormError"></p><div class="modal-footer split">${editing?`<button type="button" class="button danger" id="deleteIdentityBtn">${icon('trash')}${esc(t('delete'))}</button>`:''}<div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></div></form>`,true);
+    openModal(`<div class="modal-header"><div><h2>${esc(editing?t('editIdentity'):t('newIdentity'))}</h2><p>${esc(t('identityDetails'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="identityForm"><div class="form-field"><label class="field-label" for="identityNameInput">${esc(t('identityName'))}</label><input id="identityNameInput" name="name" class="text-input" maxlength="40" required value="${esc(item?.name||'')}" placeholder="${esc(t('identityRequired'))}"></div><div class="form-field"><label class="field-label">身份颜色</label><div class="identity-color-picker" id="identityColorPicker"><div class="identity-swatches">${IDENTITY_PRESETS.map(name=>`<button type="button" class="identity-swatch identity-swatch-${name}${selectedColor===name?' selected':''}" data-swatch="${name}" aria-label="${name}" ${selectedColor===name?'aria-pressed="true"':''}></button>`).join('')}<label class="identity-swatch identity-swatch-custom${selectedColor.startsWith('#')?' selected':''}" title="${esc(t('customColor'))}"><input type="color" id="identityColorInput" value="${selectedColor.startsWith('#')?selectedColor:'#e1b36d'}"></label></div><div class="field-hint">${esc(t('identityColorHint'))}</div></div></div><div class="form-field"><label class="field-label" for="identityDescInput">${esc(t('description'))}</label><textarea id="identityDescInput" name="description" class="textarea-input" maxlength="160">${esc(item?.description||'')}</textarea></div><p class="form-error" id="identityFormError"></p><div class="modal-footer split">${editing?`<button type="button" class="button danger" id="deleteIdentityBtn">${icon('trash')}${esc(t('delete'))}</button>`:''}<div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></div></form>`,true);
     $('#identityColorPicker').addEventListener('click',e=>{
       const swatch=e.target.closest('[data-swatch]'); if(!swatch)return;
       selectedColor=swatch.dataset.swatch;
@@ -1284,15 +1301,11 @@
         el.removeAttribute('aria-pressed');
       });
     });
-    $('#identityModuleInput').addEventListener('change',e=>{
-      const copy=key=>identityTerm({module_id:e.target.value},key);
-      $('#identityWeeklyGoalLabel').textContent=copy('weeklyGoal'); $('#identityWeeklyGoalHint').textContent=copy('weeklyGoalHint');
-    });
     $('#identityNameInput').focus();
     $('#identityForm').addEventListener('submit',async e=>{
       e.preventDefault();const name=$('#identityNameInput').value.trim();if(!name){$('#identityFormError').textContent=t('identityRequired');return;}
       const submit=e.submitter;submit.disabled=true;
-      const payload={name,description:$('#identityDescInput').value.trim(),weekly_goal:Number($('#identityGoalInput').value)||3,module_id:$('#identityModuleInput').value,color:selectedColor};
+      const payload={name,description:$('#identityDescInput').value.trim(),color:selectedColor};
       try{
         if(editing){await api(`/api/identities/${item.id}`,'PUT',payload);toast(t('identityUpdated'),'success');}
         else {const result=await api('/api/identities','POST',payload);state.route={kind:'identity',id:result.identity.id};toast(t('identityCreated'),'success');}
@@ -1300,7 +1313,7 @@
       }catch(err){$('#identityFormError').textContent=err.message;submit.disabled=false;}
     });
     if(editing) $('#deleteIdentityBtn').addEventListener('click',async()=>{
-      if(!confirm(t('identityDeleteConfirm')))return;
+      if(!await confirmAction(t('identityDeleteConfirm'),t('delete'),{danger:true}))return;
       try{await api(`/api/identities/${item.id}`,'DELETE');state.route={kind:'overview'};closeModal();await reloadData();toast(t('identityDeleted'),'success');}
       catch(e){$('#identityFormError').textContent=e.message;}
     });
@@ -1747,7 +1760,7 @@
   async function deleteTask(id) {
     const task=taskById(id); const item=task?identity(task.identity_id):null;
     const message=IDENTITY_DELETE_COPY[state.data?.language||'zh-CN']?.[item?.module_id]||t('taskDeleteConfirm');
-    if(!confirm(message))return;
+    if(!await confirmAction(message,t('delete'),{danger:true}))return;
     try{await api(`/api/tasks/${id}`,'DELETE');state.data.tasks=state.data.tasks.filter(x=>Number(x.id)!==Number(id));renderTaskViews();toast(identityAction(item,'deleted',t('taskDeleted')),'success');}
     catch(err){toast(err.message,'error');}
   }

@@ -13,20 +13,20 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="工作台">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="/design-tokens.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/app.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/base.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/components.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/modules.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/canvas.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/notifications.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/toolbox.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/mobile.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/control.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/trusted-login.css?v=20261109-ui5">
-  <link rel="stylesheet" href="/module-shell.css?v=20261109-ui5">
+  <link rel="stylesheet" href="/design-tokens.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/app.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/base.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/components.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/modules.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/canvas.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/notifications.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/toolbox.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/mobile.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/control.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/trusted-login.css?v=20261109-ui13">
+  <link rel="stylesheet" href="/module-shell.css?v=20261109-ui13">
   <script src="/ui-diagnostics.js" defer></script>
-  <script src="/app.js?v=20261109-ui5" defer></script>
+  <script src="/app.js?v=20261109-ui13" defer></script>
 </head>
 <body>
   <div id="authScreen" class="auth-screen" hidden>
@@ -114,6 +114,7 @@
         <div class="hermes-tabs" id="hermesTabs" role="tablist" aria-label="AI">
           <button type="button" class="hermes-tab active" id="hermesTabChat" role="tab" aria-selected="true" data-hermes-tab="chat"><span data-i18n="hermesTabChat">AI 对话</span></button>
           <button type="button" class="hermes-tab" id="hermesTabControl" role="tab" aria-selected="false" data-hermes-tab="control"><span data-i18n="hermesTabControl">动作与审批</span><span class="tab-dot" id="hermesTabDot" hidden></span></button>
+          <a class="hermes-tab-external" id="hermesOpenExternal" href="/ekko/?from=workbench" target="_blank" rel="noopener" hidden aria-label="在新标签页打开 Ekko" title="在新标签页打开 Ekko"><span data-icon="external"></span></a>
         </div>
         <p id="hermesFrameStatus" class="hermes-frame-status" role="status" aria-live="polite"><span id="hermesFrameStatusText">正在打开 Ekko Studio…</span><button type="button" id="hermesFrameRetry" class="hermes-frame-retry" hidden>重试</button></p>
         <iframe id="hermesFrame" class="hermes-frame" title="Ekko Studio" allow="microphone" referrerpolicy="no-referrer" hidden></iframe>

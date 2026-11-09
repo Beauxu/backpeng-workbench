@@ -1,0 +1,573 @@
+import { applyModuleConfigStyles, normalizeModuleConfig } from '/layout.js';
+import { openModuleSettingsDialog } from '/module-settings.js';
+
+const MODULE_STYLE_CACHE = new Set();
+const ASSET_VERSION = '20261109-ui13';
+const withVersion = url => `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`;
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value ?? null));
+}
+
+function configOf(value) {
+  const appearance = normalizeModuleConfig(value || {});
+  if (value && typeof value.settings === 'object' && value.settings !== null) {
+    appearance.settings = clone(value.settings);
+  }
+  return appearance;
+}
+
+function instanceId() {
+  return `w_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function confirmAction(message, confirmLabel = '确定') {
+  return new Promise((resolve) => {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'ms-backdrop mc-confirm';
+    const dialog = document.createElement('div');
+    dialog.className = 'ms-dialog';
+    dialog.setAttribute('role', 'alertdialog');
+    dialog.setAttribute('aria-modal', 'true');
+    const body = document.createElement('div');
+    body.className = 'mc-confirm-body';
+    const text = document.createElement('p');
+    text.textContent = message;
+    const actions = document.createElement('div');
+    actions.className = 'mc-confirm-actions';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'ms-secondary';
+    cancel.textContent = '取消';
+    const ok = document.createElement('button');
+    ok.type = 'button';
+    ok.className = 'ms-primary';
+    ok.textContent = confirmLabel;
+    actions.append(cancel, ok);
+    body.append(text, actions);
+    dialog.append(body);
+    backdrop.append(dialog);
+
+    const close = (value) => {
+      document.removeEventListener('keydown', onKey);
+      backdrop.remove();
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') close(false);
+      if (event.key === 'Enter') close(true);
+    };
+    cancel.addEventListener('click', () => close(false));
+    ok.addEventListener('click', () => close(true));
+    backdrop.addEventListener('click', (event) => { if (event.target === backdrop) close(false); });
+    document.addEventListener('keydown', onKey);
+    document.body.append(backdrop);
+    ok.focus();
+  });
+}
+
+function profile() {
+  return matchMedia('(max-width: 760px)').matches ? 'mobile' : 'desktop';
+}
+
+export function mountModuleCanvas({ root, context, canvasId }) {
+  const api = context.api;
+  const escape = context.escape || ((value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])));
+  const identityId = Number(context.identity.id);
+  const endpoint = `/api/canvases/${encodeURIComponent(canvasId)}`;
+
+  root.innerHTML = `
+    <div class="module-canvas-bar">
+      <div class="module-canvas-actions">
+        <button class="canvas-button" type="button" data-mc-add>＋ 添加模块</button>
+        <button class="canvas-button" type="button" data-mc-edit>调整布局</button>
+        <button class="canvas-button canvas-button-quiet" type="button" data-mc-reset>恢复默认</button>
+      </div>
+      <span class="module-canvas-status" data-mc-status></span>
+    </div>
+    <div class="module-canvas-grid" data-mc-grid></div>
+    <div class="module-canvas-empty" data-mc-empty hidden>
+      <div class="module-canvas-empty-inner">
+        <span class="module-canvas-empty-icon">＋</span>
+        <h3>这个身份还是空的</h3>
+        <p>添加待办、习惯或周进度，按你喜欢的方式摆放。</p>
+        <button class="canvas-button" type="button" data-mc-empty-add>添加第一个模块</button>
+      </div>
+    </div>`;
+
+  const toolbar = root.querySelector('.module-canvas-bar');
+  const grid = root.querySelector('[data-mc-grid]');
+  if (grid) grid.dataset.mcVersion = ASSET_VERSION;
+  const status = root.querySelector('[data-mc-status]');
+  const empty = root.querySelector('[data-mc-empty]');
+
+  let layout = null;
+  let savedLayout = null;
+  let defs = new Map();
+  let editing = false;
+  let disposed = false;
+  let busy = false;
+  let queuedSave = null;
+  let gestureCancel = null;
+  let nodes = new Map();
+
+  function setStatus(message, isError = false) {
+    status.textContent = message || '';
+    status.classList.toggle('is-error', Boolean(isError));
+    if (message) {
+      clearTimeout(setStatus.timer);
+      setStatus.timer = setTimeout(() => { if (!disposed) status.textContent = ''; }, 3600);
+    }
+  }
+
+  function definitionFor(typeId) {
+    return defs.get(typeId);
+  }
+
+  async function ensureStyle(definition) {
+    if (!definition?.style || MODULE_STYLE_CACHE.has(definition.style)) return;
+    MODULE_STYLE_CACHE.add(definition.style);
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = withVersion(definition.style);
+    document.head.appendChild(link);
+  }
+
+  function tileHtml(item, definition) {
+    return `<div class="module-tile-controls">
+        <button class="module-drag-handle" type="button" data-mc-drag title="拖动">⠿</button>
+        <span class="module-tile-name">${escape(item.config?.label || definition?.name || '模块')}</span>
+        <button class="module-tile-button" type="button" data-mc-settings title="设置">⚙</button>
+        <button class="module-tile-button" type="button" data-mc-remove title="移除">×</button>
+      </div>
+      <div class="module-tile-content" data-mc-content></div>
+      <button class="module-resize-handle" type="button" data-mc-resize title="调整尺寸" aria-label="调整尺寸"></button>`;
+  }
+
+  function ensureTile(item) {
+    let node = nodes.get(item.instance_id);
+    if (node) return node;
+    const definition = definitionFor(item.type_id);
+    const tile = document.createElement('section');
+    tile.className = 'module-tile';
+    tile.dataset.instanceId = item.instance_id;
+    tile.innerHTML = tileHtml(item, definition);
+    grid.appendChild(tile);
+    node = { item, tile, definition, cleanup: null, plugin: null, element: null, loading: false };
+    nodes.set(item.instance_id, node);
+    return node;
+  }
+
+  async function mountContent(node) {
+    if (node.loading || node.element) return;
+    node.loading = true;
+    const content = node.tile.querySelector('[data-mc-content]');
+    try {
+      await ensureStyle(node.definition);
+      if (definitionFor(node.item.type_id)?.entry) {
+        const module = await import(withVersion(node.definition.entry));
+        const plugin = module.default || module;
+        const ctx = {
+          api,
+          identity: context.identity,
+          instance: node.item,
+          config: node.item.config,
+          settings: node.item.config?.settings || {},
+          locale: context.locale || 'zh-CN',
+          escape,
+          toast: context.notify,
+          updateSettings: (patch) => updateSettings(node.item.instance_id, patch),
+        };
+        const element = plugin.render ? plugin.render(ctx) : null;
+        if (element) {
+          content.replaceChildren(element);
+          node.element = element;
+        }
+        node.plugin = plugin;
+        const mounted = plugin.mount ? plugin.mount(element, ctx) : null;
+        node.cleanup = typeof mounted === 'function' ? mounted : mounted?.destroy;
+        if (typeof mounted === 'object' && mounted) {
+          if (typeof mounted.destroy === 'function') node.cleanup = () => mounted.destroy();
+          if (typeof mounted.setEditing === 'function') node.setEditing = mounted.setEditing;
+        }
+        if (node.setEditing) node.setEditing(editing);
+      } else {
+        content.innerHTML = `<div class="module-unsupported"><p>这个模块是旧版固定卡片，不能单独渲染。</p><button type="button" class="canvas-button" data-mc-legacy-remove>移除并换新模块</button></div>`;
+        content.querySelector('[data-mc-legacy-remove]').addEventListener('click', () => removeInstance(node.item.instance_id));
+      }
+    } catch (error) {
+      content.innerHTML = `<div class="module-unsupported"><p>模块加载失败：${escape(error.message || '未知错误')}</p></div>`;
+    } finally {
+      node.loading = false;
+    }
+  }
+
+  function destroyNode(node) {
+    try { node.cleanup?.(); } catch {}
+    node.plugin?.destroy?.();
+    node.tile.remove();
+    nodes.delete(node.item.instance_id);
+  }
+
+  function visible(item) {
+    const p = profile();
+    if (p === 'mobile' && item.config?.hiddenMobile) return false;
+    if (p === 'desktop' && item.config?.hiddenDesktop) return false;
+    return true;
+  }
+
+  function render() {
+    if (!layout) return;
+    const p = profile();
+    for (const item of layout.instances) {
+      const node = ensureTile(item);
+      node.definition = definitionFor(item.type_id);
+      node.item = item;
+      applyModuleConfigStyles(node.tile, item.config || {});
+      const geo = item[p];
+      node.tile.style.gridColumn = `${geo.x} / span ${geo.w}`;
+      node.tile.style.gridRow = `${geo.y} / span ${geo.h}`;
+      node.tile.style.zIndex = String(geo.z || 0);
+      node.tile.hidden = !visible(item);
+      node.tile.classList.toggle('is-editing', editing);
+      node.tile.classList.toggle('is-locked', Boolean(item.config?.locked));
+      const name = node.tile.querySelector('.module-tile-name');
+      if (name) name.textContent = item.config?.label || node.definition?.name || '模块';
+    }
+    for (const [id, node] of [...nodes]) {
+      if (!layout.instances.some((item) => item.instance_id === id)) destroyNode(node);
+    }
+    for (const item of layout.instances) {
+      const node = nodes.get(item.instance_id);
+      if (node && !node.element && !node.loading) mountContent(node);
+    }
+    const count = layout.instances.filter(visible).length;
+    empty.hidden = count > 0;
+    grid.hidden = count === 0;
+    grid.classList.toggle('is-editing', editing);
+    root.classList.toggle('is-editing', editing);
+    root.querySelector('[data-mc-edit]').textContent = editing ? '完成调整' : '调整布局';
+  }
+
+  function nearest(item, candidate, p) {
+    let best = null;
+    let bestDistance = Infinity;
+    for (let y = 1; y <= 150; y += 1) {
+      for (let x = 1; x <= 13 - candidate.w; x += 1) {
+        const geo = { ...candidate, x, y };
+        if (!free(item, geo, p)) continue;
+        const distance = Math.abs(x - candidate.x) + Math.abs(y - candidate.y);
+        if (distance < bestDistance) { best = geo; bestDistance = distance; }
+      }
+      if (best && y > candidate.y + 3) break;
+    }
+    return best;
+  }
+
+  function free(item, geo, p) {
+    return !layout.instances.some((other) => other.instance_id !== item.instance_id && visible(other) && other[p] &&
+      geo.x < other[p].x + other[p].w && other[p].x < geo.x + geo.w && geo.y < other[p].y + other[p].h && other[p].y < geo.y + geo.h);
+  }
+
+  async function persist(message) {
+    if (busy) { queuedSave = message || queuedSave || '已保存'; return; }
+    busy = true;
+    setStatus('正在保存…');
+    try {
+      const sent = JSON.stringify(layout);
+      const result = await api(endpoint, 'PUT', { layout });
+      const changedWhileSaving = JSON.stringify(layout) !== sent;
+      const returned = result.layout;
+      savedLayout = clone(returned);
+      for (const item of returned.instances) item.config = configOf(item.config);
+      // Do not clobber edits made while the request was in flight; the queued
+      // save below will send the newer layout.
+      if (!changedWhileSaving) layout = returned;
+      setStatus(message || '已保存');
+      render();
+    } catch (error) {
+      if (savedLayout) {
+        layout = clone(savedLayout);
+        for (const item of layout.instances) item.config = configOf(item.config);
+        render();
+      }
+      setStatus(error.message || '保存失败', true);
+    } finally {
+      busy = false;
+      if (queuedSave && !disposed) {
+        const next = queuedSave;
+        queuedSave = null;
+        persist(next);
+      }
+    }
+  }
+
+  async function addDefinition(definition) {
+    if (!definition || definition.legacy || !definition.entry) {
+      setStatus('这个模块不支持直接添加。', true);
+      return;
+    }
+    if (!definition.multiple && layout.instances.some((item) => item.type_id === definition.type_id)) {
+      setStatus('这个模块只能添加一个。', true);
+      return;
+    }
+    const p = profile();
+    const w = Math.max(1, Math.min(12, definition.width || 6));
+    const h = Math.max(3, Math.min(40, definition.height || 10));
+    const item = {
+      instance_id: instanceId(),
+      type_id: definition.type_id,
+      config: { settings: clone(definition.settings_defaults || {}) },
+      desktop: { x: 1, y: 1, w, h, z: 0 },
+      mobile: { x: 1, y: 1, w: 12, h, z: 0 },
+    };
+    const placed = nearest(item, { ...item[p], x: 1, y: 1 }, p);
+    item[p] = placed || { ...item[p], y: 1 };
+    if (p === 'desktop') {
+      const mobileBottom = layout.instances.reduce((bottom, other) => Math.max(bottom, (other.mobile?.y || 1) + (other.mobile?.h || 0)), 1);
+      item.mobile = { x: 1, y: mobileBottom, w: 12, h, z: 0 };
+    }
+    layout.instances.push(item);
+    // Persist before mounting: modules such as habits read their instance from
+    // the server on mount, so an early render would race the save request.
+    await persist('已添加');
+  }
+
+  function picker() {
+    const cards = [...defs.values()].filter((definition) => definition.entry && !definition.legacy);
+    const uid = `mc-picker-${Date.now()}`;
+    const dialog = document.createElement('div');
+    dialog.className = 'canvas-picker mc-picker';
+    dialog.id = uid;
+    dialog.innerHTML = `<div class="canvas-picker-card">
+      <header><h3>添加模块</h3><button type="button" class="module-tile-button" data-picker-close>×</button></header>
+      <div class="mc-picker-list">${cards.map((definition) => {
+        const used = !definition.multiple && layout.instances.some((item) => item.type_id === definition.type_id);
+        return `<button type="button" class="mc-picker-item" data-add="${escape(definition.type_id)}" ${used ? 'disabled' : ''}>
+          <span class="mc-picker-icon">${escape((definition.name || '?').slice(0, 1))}</span>
+          <span class="mc-picker-copy"><strong>${escape(definition.name)}</strong><small>${escape(definition.description || '')}</small></span>
+          <span class="mc-picker-action">${used ? '已添加' : '添加'}</span>
+        </button>`;
+      }).join('') || '<p class="module-empty">没有可用的模块。</p>'}</div>
+    </div>`;
+    root.appendChild(dialog);
+    const close = () => dialog.remove();
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog || event.target.closest('[data-picker-close]')) close();
+      const button = event.target.closest('[data-add]');
+      if (button && !button.disabled) {
+        addDefinition(definitionFor(button.dataset.add));
+        close();
+      }
+    });
+    return close;
+  }
+
+  async function removeInstance(id) {
+    const node = nodes.get(id);
+    if (!node) return;
+    const label = node.item.config?.label || node.definition?.name || '这个模块';
+    if (!await confirmAction(`移除「${label}」？数据会保留，但重新添加同一模块不会自动恢复。`, '移除')) return;
+    destroyNode(node);
+    layout.instances = layout.instances.filter((item) => item.instance_id !== id);
+    render();
+    persist('已移除');
+  }
+
+  function openSettings(id) {
+    const node = nodes.get(id);
+    if (!node) return;
+    const original = clone(node.item.config);
+    const definition = node.definition;
+    openModuleSettingsDialog({
+      config: node.item.config,
+      definition,
+      escape,
+      onApply: (appearance) => {
+        node.item.config = { ...node.item.config, ...appearance };
+        applyModuleConfigStyles(node.tile, node.item.config);
+      },
+      onSave: (config) => {
+        node.item.config = configOf(config);
+        applyModuleConfigStyles(node.tile, node.item.config);
+        remount(node);
+        persist('设置已保存');
+      },
+      onCancel: () => {
+        node.item.config = original;
+        applyModuleConfigStyles(node.tile, node.item.config);
+      },
+    });
+  }
+
+  function remount(node) {
+    const content = node.tile.querySelector('[data-mc-content]');
+    try { node.cleanup?.(); } catch {}
+    node.plugin?.destroy?.();
+    node.element = null;
+    node.cleanup = null;
+    node.plugin = null;
+    node.setEditing = null;
+    content.replaceChildren();
+    mountContent(node);
+  }
+
+  function updateSettings(id, patch) {
+    const node = nodes.get(id);
+    if (!node) return;
+    if (!node.item.config.settings) node.item.config.settings = {};
+    Object.assign(node.item.config.settings, patch || {});
+    persist('已更新');
+    // The module already reflects the new order locally; avoid remounting mid-gesture.
+    node.plugin?.update?.(node.element, { ...node.item, settings: node.item.config.settings });
+  }
+
+  function beginGesture(event) {
+    const handle = event.target.closest('[data-mc-drag],[data-mc-resize]');
+    if (!handle || !editing || busy || event.button !== 0) return;
+    const tile = handle.closest('[data-instance-id]');
+    const item = layout.instances.find((entry) => entry.instance_id === tile.dataset.instanceId);
+    if (!item || item.config?.locked) return;
+    if (handle.hasAttribute('data-mc-resize') && item.config?.lockedSize) return;
+    event.preventDefault();
+    const p = profile();
+    const initial = clone(item[p]);
+    const x = event.clientX;
+    const y = event.clientY;
+    const resize = handle.hasAttribute('data-mc-resize');
+    const pid = event.pointerId;
+    const css = getComputedStyle(grid);
+    const gap = parseFloat(css.columnGap) || 12;
+    const pitch = (grid.clientWidth + gap) / 12;
+    const rowPitch = (parseFloat(css.gridAutoRows) || 34) + (parseFloat(css.rowGap) || 12);
+    const move = (moveEvent) => {
+      if (moveEvent.pointerId !== pid) return;
+      const dx = Math.round((moveEvent.clientX - x) / pitch);
+      const dy = Math.round((moveEvent.clientY - y) / rowPitch);
+      let candidate;
+      if (resize) {
+        candidate = { ...initial, w: Math.max(1, Math.min(13 - initial.x, initial.w + dx)), h: Math.max(3, Math.min(40, 181 - initial.y, initial.h + dy)) };
+        if (!free(item, candidate, p)) return;
+      } else {
+        candidate = nearest(item, { ...initial, x: initial.x + dx, y: initial.y + dy }, p);
+      }
+      if (candidate) { item[p] = candidate; render(); }
+    };
+    const end = (endEvent) => {
+      if (endEvent && endEvent.pointerId !== pid) return;
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', end);
+      document.removeEventListener('pointercancel', cancel);
+      gestureCancel = null;
+      if (!disposed && JSON.stringify(initial) !== JSON.stringify(item[p])) persist();
+    };
+    const cancel = (cancelEvent) => {
+      if (cancelEvent && cancelEvent.pointerId !== pid) return;
+      item[p] = initial;
+      end(cancelEvent);
+      render();
+    };
+    gestureCancel = () => cancel();
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', cancel);
+  }
+
+  async function action(event) {
+    if (event.target.closest('[data-mc-add]') || event.target.closest('[data-mc-empty-add]')) { picker(); return; }
+    if (event.target.closest('[data-mc-edit]')) {
+      editing = !editing;
+      for (const node of nodes.values()) node.setEditing?.(editing);
+      render();
+      return;
+    }
+    if (event.target.closest('[data-mc-reset]')) {
+      if (!await confirmAction('恢复默认只会重置这张画布的模块位置和配置，不会删除习惯打卡等数据。继续？', '恢复默认')) return;
+      reset();
+      return;
+    }
+    const settingsButton = event.target.closest('[data-mc-settings]');
+    if (settingsButton) {
+      try { openSettings(settingsButton.closest('[data-instance-id]').dataset.instanceId); }
+      catch (error) { console.error('Module settings failed:', error); setStatus(`设置打开失败：${error.message || '未知错误'}`, true); }
+      return;
+    }
+    const removeButton = event.target.closest('[data-mc-remove]');
+    if (removeButton) { removeInstance(removeButton.closest('[data-instance-id]').dataset.instanceId); return; }
+  }
+
+  async function reset() {
+    try {
+      const result = await api(endpoint, 'PUT', { reset: true });
+      for (const node of [...nodes.values()]) destroyNode(node);
+      layout = result.layout;
+      savedLayout = clone(layout);
+      for (const item of layout.instances) item.config = configOf(item.config);
+      render();
+      setStatus('已恢复默认');
+    } catch (error) {
+      setStatus(error.message || '恢复失败', true);
+    }
+  }
+
+  grid.addEventListener('pointerdown', beginGesture);
+  grid.addEventListener('keydown', (event) => {
+    if (!editing || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    const handle = event.target.closest('[data-mc-drag],[data-mc-resize]');
+    if (!handle) return;
+    const item = layout.instances.find((entry) => entry.instance_id === handle.closest('[data-instance-id]').dataset.instanceId);
+    if (!item) return;
+    const p = profile();
+    const old = item[p];
+    const step = event.shiftKey ? 3 : 1;
+    const dx = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0;
+    const dy = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0;
+    const candidate = handle.hasAttribute('data-mc-resize')
+      ? { ...old, w: Math.max(1, Math.min(13 - old.x, old.w + dx)), h: Math.max(3, Math.min(40, 181 - old.y, old.h + dy)) }
+      : nearest(item, { ...old, x: old.x + dx, y: old.y + dy }, p);
+    event.preventDefault();
+    if (candidate && (handle.hasAttribute('data-mc-resize') ? free(item, candidate, p) : true)) {
+      item[p] = candidate;
+      render();
+      persist();
+    }
+  });
+  toolbar.addEventListener('click', action);
+  grid.addEventListener('click', action);
+  empty.addEventListener('click', action);
+
+  async function load() {
+    setStatus('正在读取布局…');
+    try {
+      const result = await api(endpoint);
+      if (disposed) return;
+      layout = result.layout;
+      defs = new Map((result.widgets || []).map((definition) => [definition.type_id, definition]));
+      for (const item of layout.instances) item.config = configOf(item.config);
+      savedLayout = clone(layout);
+      setStatus('');
+      render();
+    } catch (error) {
+      setStatus(error.message || '布局读取失败', true);
+    }
+  }
+
+  const media = matchMedia('(max-width: 760px)');
+  const onProfile = () => { gestureCancel?.(); render(); };
+  media.addEventListener('change', onProfile);
+  load();
+
+  return () => {
+    disposed = true;
+    gestureCancel?.();
+    media.removeEventListener('change', onProfile);
+    toolbar.removeEventListener('click', action);
+    grid.removeEventListener('click', action);
+    grid.removeEventListener('pointerdown', beginGesture);
+    for (const node of nodes.values()) {
+      try { node.cleanup?.(); } catch {}
+      node.plugin?.destroy?.();
+    }
+    nodes = new Map();
+  };
+}

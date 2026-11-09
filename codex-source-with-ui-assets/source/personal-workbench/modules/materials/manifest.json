@@ -1,0 +1,17 @@
+{
+  "id": "materials",
+  "name": "课程资料",
+  "version": "1.0.0",
+  "description": "浏览挂载的百度网盘，预览视频、PDF 和文本，并把常用文件加入快捷访问。",
+  "kind": "card",
+  "api_version": 2,
+  "surface": ["identity"],
+  "multiple": true,
+  "default_size": {"w": 7, "h": 14},
+  "entry": "module.js",
+  "style": "module.css",
+  "settings": [
+    {"key": "title", "type": "text", "label": "标题", "maxlength": 40, "default": "课程资料"}
+  ],
+  "views": []
+}

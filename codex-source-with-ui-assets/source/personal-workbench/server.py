@@ -441,12 +441,17 @@ def discover_modules() -> list[dict]:
                 continue
             if style and (not style.endswith(".css") or Path(style).name != style or not (manifest_path.parent / style).is_file()):
                 continue
+            version = str(manifest.get("version", "0.0.0"))[:40]
+            cache_key = urllib.parse.quote(version, safe="")
             found.append({"id": module_id, "name": str(manifest.get("name", module_id))[:80],
-                          "version": str(manifest.get("version", "0.0.0"))[:40],
+                          "version": version,
                           "description": str(manifest.get("description", ""))[:240],
                           "api_version": int(manifest.get("api_version", 1)),
-                          "entry": f"/modules/{module_id}/{entry}",
-                          "style": f"/modules/{module_id}/{style}" if style else ""})
+                          "kind": str(manifest.get("kind", "page"))[:20],
+                          "multiple": bool(manifest.get("multiple")),
+                          "surface": manifest.get("surface") if isinstance(manifest.get("surface"), list) else [],
+                          "entry": f"/modules/{module_id}/{entry}?v={cache_key}",
+                          "style": f"/modules/{module_id}/{style}?v={cache_key}" if style else ""})
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
     return sorted(found, key=lambda item: ({"learner": 0, "worker": 1, "identity": 2}.get(item["id"], 3), item["id"]))
@@ -455,6 +460,57 @@ def discover_modules() -> list[dict]:
 def layout_storage_ids() -> set[str]:
     """Return registered module layouts plus the host overview layout."""
     return {module["id"] for module in discover_modules()} | {"overview"}
+
+
+def _habit_scheduled(day: date, schedule: dict) -> bool:
+    days = schedule.get("days") if isinstance(schedule, dict) else None
+    if not isinstance(days, list) or not days:
+        days = [1, 2, 3, 4, 5, 6, 7]
+    return day.isoweekday() in {int(value) for value in days if type(value) is int and 1 <= value <= 7}
+
+
+def habit_stats(logs: dict, schedule: dict, today: date) -> dict:
+    """Current streak, best streak, 30-day rate for one habit instance."""
+    completed = {key for key, entry in logs.items() if isinstance(entry, dict) and entry.get("value")}
+    # A streak survives until today ends: if today is not done yet, start from
+    # yesterday so the number does not collapse at midnight.
+    cursor = today
+    if not (_habit_scheduled(today, schedule) and today.isoformat() in completed):
+        cursor = today - timedelta(days=1)
+    current = 0
+    guard = 0
+    while guard < 3660 and cursor >= today - timedelta(days=3660):
+        if _habit_scheduled(cursor, schedule):
+            if cursor.isoformat() in completed:
+                current += 1
+            else:
+                break
+        cursor -= timedelta(days=1)
+        guard += 1
+
+    start = min((date.fromisoformat(value) for value in completed), default=today) - timedelta(days=7)
+    best = run = 0
+    scan = start
+    while scan <= today:
+        if _habit_scheduled(scan, schedule):
+            if scan.isoformat() in completed:
+                run += 1
+                best = max(best, run)
+            else:
+                run = 0
+        scan += timedelta(days=1)
+
+    window = [today - timedelta(days=offset) for offset in range(30)]
+    expected = sum(1 for day in window if _habit_scheduled(day, schedule))
+    done = sum(1 for day in window if _habit_scheduled(day, schedule) and day.isoformat() in completed)
+    return {
+        "current": current,
+        "best": max(best, current),
+        "total": len(completed),
+        "rate30": round(done * 100 / expected) if expected else 0,
+        "expected30": expected,
+        "done30": done,
+    }
 
 
 def initialize_db() -> None:
@@ -620,6 +676,18 @@ def initialize_db() -> None:
                 created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS habit_logs (
+                identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+                instance_id TEXT NOT NULL,
+                log_date TEXT NOT NULL,
+                value INTEGER NOT NULL DEFAULT 1,
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (identity_id, instance_id, log_date)
+            );
+            CREATE INDEX IF NOT EXISTS idx_habit_logs_instance
+                ON habit_logs(identity_id, instance_id, log_date);
         """)
         identity_columns = {row[1] for row in conn.execute("PRAGMA table_info(identities)")}
         if "module_id" not in identity_columns:
@@ -1506,6 +1574,19 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/learner/material-cache":
                 self.get_learner_material_cache()
                 return
+            if path.startswith('/api/identities/') and '/habits/' in path:
+                try:
+                    parts = path.strip('/').split('/')
+                    # api / identities / <id> / habits / <instance_id>
+                    if len(parts) != 5:
+                        raise ValueError
+                    identity_id = int(parts[2])
+                    instance_id = urllib.parse.unquote(parts[4])
+                except (TypeError, ValueError):
+                    self.send_error_json(400, "Invalid habit module.")
+                    return
+                self.get_habit_logs(identity_id, instance_id)
+                return
             if path.startswith('/api/canvases/') or path == '/api/widgets/catalog':
                 try:
                     canvas_id = urllib.parse.unquote(path[len('/api/canvases/'):]) if path.startswith('/api/canvases/') else urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('surface', ['overview'])[0]
@@ -1572,8 +1653,11 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.serve_static("index.html")
             return
-        if path in ("/app.css", "/app.js", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/layout.js", "/manifest.webmanifest", "/mobile.css", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
+        if path in ("/app.css", "/app.js", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/layout.js", "/manifest.webmanifest", "/mobile.css", "/module-canvas.css", "/module-canvas.js", "/module-settings.js", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
             self.serve_static(path.lstrip("/"))
+            return
+        if path.startswith("/modules/"):
+            self.serve_module(path)
             return
         module_assets = {asset for module in discover_modules() for asset in (module["entry"], module["style"]) if asset}
         module_file = path if path in module_assets else None
@@ -1606,10 +1690,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
 
     def serve_module(self, url_path: str):
         parts = url_path.strip("/").split("/")
-        if len(parts) != 3 or parts[0] != "modules":
+        if len(parts) < 3 or parts[0] != "modules":
             self.send_error(404)
             return
-        file_path = (MODULES_DIR / parts[1] / parts[2]).resolve()
+        file_path = MODULES_DIR.joinpath(*parts[1:]).resolve()
         if not file_path.is_relative_to(MODULES_DIR.resolve()) or not file_path.is_file():
             self.send_error(404)
             return
@@ -1726,7 +1810,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         if path == '/api/ui-diagnostics':
             if os.environ.get('WORKBENCH_UI_DIAGNOSTICS') != '1':
-                self.send_error_json(404, 'Not found'); return
+                # The frontend always loads ui-diagnostics.js; a 404 here only
+                # creates console noise. Accept and ignore when disabled.
+                self.send_json(200, {'ok': False, 'disabled': True}); return
             if not allow_pair_request('ui:' + str(self._auth_user['id']), '/poll'):
                 self.send_error_json(429, 'Too many diagnostic events'); return
             # Bounded enums/numbers only: never persist user content or secrets.
@@ -1734,7 +1820,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 'kind': {'click', 'error', 'rejection'},
                 'name': {'Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'SecurityError', 'AbortError'},
                 'target': {'settingsNav','topSettings','mobileSettings','searchNav','mobileSearch','quickAddBtn','mobileAddBtn','addIdentityBtn','topNotifications','notificationsNav','trustedCurrentDevice','mainContent'},
-                'file': {'app.js','trusted-login.js','layout.js','toolbox.js','module.js'},
+                'file': {'app.js','trusted-login.js','layout.js','module-canvas.js','module-settings.js','toolbox.js','module.js'},
                 'viewport': {'mobile','desktop'},
             }
             event = {k: v for k, v in data.items() if k in enums and isinstance(v, str) and v in enums[k]}
@@ -1912,6 +1998,18 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(400, str(exc))
                 return
             self.send_json(200, {"ok": True})
+        elif path.startswith('/api/identities/') and '/habits/' in path and path.endswith('/check'):
+            try:
+                parts = path.strip('/').split('/')
+                # api / identities / <id> / habits / <instance_id> / check
+                if len(parts) != 6:
+                    raise ValueError
+                identity_id = int(parts[2])
+                instance_id = urllib.parse.unquote(parts[4])
+            except (TypeError, ValueError):
+                self.send_error_json(400, "Invalid habit module.")
+                return
+            self.check_habit(identity_id, instance_id, data)
         elif path.startswith('/api/canvases/'):
             try:
                 canvas_id = urllib.parse.unquote(path[len('/api/canvases/'):])
@@ -1919,7 +2017,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     canvas_store.surface_for(conn, canvas_id)
                     if data.get('reset') is True:
                         surface = canvas_store.surface_for(conn, canvas_id)
-                        layout = canvas_store.save(conn, canvas_id, canvas_store.default_layout(canvas_id, surface, self._auth_user['role']), self._auth_user['role'])
+                        layout = canvas_store.save(conn, canvas_id, canvas_store.default_for_canvas(conn, canvas_id, surface, self._auth_user['role']), self._auth_user['role'])
                         following = False
                     elif data.get('follow_template') is True:
                         if not canvas_id.startswith('identity:'):
@@ -2008,6 +2106,30 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(404, str(exc))
                 return
             self.send_json(200, {"ok": True})
+        elif path.startswith('/api/identities/') and '/habits/' in path:
+            try:
+                parts = path.strip('/').split('/')
+                if len(parts) != 5:
+                    raise ValueError
+                identity_id = int(parts[2])
+                instance_id = urllib.parse.unquote(parts[4])
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                log_date = date.fromisoformat((query.get('date') or [date.today().isoformat()])[0])
+            except (TypeError, ValueError):
+                self.send_error_json(400, "Invalid habit module or date.")
+                return
+            try:
+                with db_connect() as conn:
+                    item = self._habit_instance(conn, identity_id, instance_id)
+                    conn.execute(
+                        "DELETE FROM habit_logs WHERE identity_id=? AND instance_id=? AND log_date=?",
+                        (identity_id, instance_id, log_date.isoformat()),
+                    )
+                    payload = self._habit_payload(conn, identity_id, item, log_date - timedelta(days=365), log_date)
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+            self.send_json(200, payload)
         elif path.startswith("/api/identities/"):
             try:
                 identity_id = int(path.rsplit("/", 1)[1])
@@ -2609,6 +2731,78 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         with db_connect() as conn:
             cur = conn.execute("UPDATE identities SET " + ",".join(f"{k}=?" for k in allowed) + " WHERE id=?", (*allowed.values(), identity_id))
         self.send_json(200 if cur.rowcount else 404, {"ok": bool(cur.rowcount)})
+
+    def _habit_instance(self, conn, identity_id: int, instance_id: str) -> dict:
+        if not conn.execute("SELECT 1 FROM identities WHERE id=?", (identity_id,)).fetchone():
+            raise LookupError("Identity not found.")
+        item = canvas_store.find_instance(conn, identity_id, instance_id)
+        if not item or item.get("type_id") != "identity.habits":
+            raise LookupError("Habit module not found.")
+        return item
+
+    def _habit_payload(self, conn, identity_id: int, item: dict, start: date, end: date) -> dict:
+        rows = conn.execute(
+            "SELECT log_date,value,note FROM habit_logs WHERE identity_id=? AND instance_id=? AND log_date>=? AND log_date<=? ORDER BY log_date",
+            (identity_id, item["instance_id"], start.isoformat(), end.isoformat()),
+        ).fetchall()
+        logs = {row["log_date"]: {"value": int(row["value"]), "note": row["note"]} for row in rows}
+        schedule = (item.get("config", {}).get("settings") or {}).get("schedule") or {"kind": "daily", "days": [1, 2, 3, 4, 5, 6, 7]}
+        return {"logs": logs, "stats": habit_stats(logs, schedule, date.today()), "today": date.today().isoformat()}
+
+    def get_habit_logs(self, identity_id: int, instance_id: str):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            end = date.fromisoformat((query.get("to") or [date.today().isoformat()])[0])
+            start = date.fromisoformat((query.get("from") or [(date.today() - timedelta(days=365)).isoformat()])[0])
+        except ValueError:
+            self.send_error_json(400, "Invalid date.")
+            return
+        if start > end:
+            self.send_error_json(400, "Invalid date range.")
+            return
+        if (end - start).days > 730:
+            start = end - timedelta(days=730)
+        try:
+            with db_connect() as conn:
+                item = self._habit_instance(conn, identity_id, instance_id)
+                payload = self._habit_payload(conn, identity_id, item, start, end)
+        except LookupError as exc:
+            self.send_error_json(404, str(exc))
+            return
+        self.send_json(200, payload)
+
+    def check_habit(self, identity_id: int, instance_id: str, data: dict):
+        raw_date = str(data.get("date") or date.today().isoformat())
+        try:
+            log_date = date.fromisoformat(raw_date)
+        except ValueError:
+            self.send_error_json(400, "Invalid date.")
+            return
+        if log_date > date.today():
+            self.send_error_json(400, "Cannot check in a future date.")
+            return
+        value = 1 if data.get("value", True) else 0
+        note = str(data.get("note") or "")[:500]
+        try:
+            with db_connect() as conn:
+                item = self._habit_instance(conn, identity_id, instance_id)
+                if value:
+                    now = utc_now()
+                    conn.execute(
+                        "INSERT INTO habit_logs(identity_id,instance_id,log_date,value,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?) "
+                        "ON CONFLICT(identity_id,instance_id,log_date) DO UPDATE SET value=excluded.value,note=excluded.note,updated_at=excluded.updated_at",
+                        (identity_id, instance_id, log_date.isoformat(), 1, note, now, now),
+                    )
+                else:
+                    conn.execute(
+                        "DELETE FROM habit_logs WHERE identity_id=? AND instance_id=? AND log_date=?",
+                        (identity_id, instance_id, log_date.isoformat()),
+                    )
+                payload = self._habit_payload(conn, identity_id, item, log_date - timedelta(days=365), log_date)
+        except LookupError as exc:
+            self.send_error_json(404, str(exc))
+            return
+        self.send_json(200, payload)
 
     def create_task(self, data: dict):
         with db_connect() as conn:

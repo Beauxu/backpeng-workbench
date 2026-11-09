@@ -1,0 +1,246 @@
+.module-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  padding: 2px;
+}
+
+.module-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.module-card-title {
+  margin: 0;
+  color: var(--text, #2a2119);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.module-card-sub {
+  margin: 4px 0 0;
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.module-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted, #8b7e6d);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.module-icon-button:hover {
+  background: var(--hover, rgba(249, 151, 50, .09));
+  color: var(--text, #2a2119);
+}
+
+.task-progress {
+  display: grid;
+  gap: 7px;
+  padding: 12px 13px;
+  border: 1px solid var(--line, #ece2d2);
+  border-radius: 12px;
+  background: var(--panel-soft, rgba(249, 151, 50, .06));
+}
+
+.task-progress-top,
+.task-progress-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+}
+
+.task-progress-top strong {
+  color: var(--text, #2a2119);
+  font-size: 14px;
+}
+
+.task-progress-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line, #e6dccb);
+}
+
+.task-progress-track span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent, #f99732);
+  transition: width .25s ease;
+}
+
+.task-filter-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filter-pill {
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.filter-pill.active {
+  border-color: var(--line, #e6dccb);
+  background: var(--panel-soft, rgba(249, 151, 50, .08));
+  color: var(--text, #2a2119);
+}
+
+.module-task-list {
+  display: grid;
+  gap: 6px;
+  overflow: auto;
+  min-height: 48px;
+  max-height: 320px;
+  padding-right: 2px;
+}
+
+.module-task-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border-radius: 9px;
+}
+
+.module-task-row:hover {
+  background: var(--hover, rgba(249, 151, 50, .06));
+}
+
+.task-check {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  flex: none;
+  border: 1.5px solid var(--line-strong, #d8c9b2);
+  border-radius: 7px;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.task-check.checked {
+  border-color: var(--accent, #f99732);
+  background: var(--accent, #f99732);
+}
+
+.module-task-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.module-task-title {
+  overflow: hidden;
+  color: var(--text, #2a2119);
+  font-size: 14px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.module-task-row.is-done .module-task-title {
+  color: var(--muted, #8b7e6d);
+  text-decoration: line-through;
+}
+
+.module-task-due {
+  color: var(--muted, #8b7e6d);
+  font-size: 11px;
+}
+
+.module-task-due.is-late {
+  color: var(--danger, #c65a45);
+}
+
+.module-task-remove {
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+}
+
+.module-task-row:hover .module-task-remove,
+.module-task-row:focus-within .module-task-remove {
+  opacity: 1;
+}
+
+.module-task-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px auto;
+  gap: 7px;
+  margin-top: auto;
+}
+
+.module-input {
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 10px;
+  background: var(--input-bg, #fffdf9);
+  color: var(--text, #2a2119);
+  font-size: 14px;
+}
+
+.module-primary-button {
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent, #f99732);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.module-empty,
+.module-hint {
+  margin: 0;
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-width: 760px) {
+  .module-task-add {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .module-date {
+    display: none;
+  }
+  .module-input {
+    font-size: 16px;
+  }
+  .module-task-remove {
+    opacity: 1;
+  }
+}

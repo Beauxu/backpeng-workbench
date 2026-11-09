@@ -24,6 +24,8 @@ export function normalizeModuleConfig(value) {
   if (typeof value.opacity === 'number' && value.opacity >= 0.55 && value.opacity <= 1) out.opacity = value.opacity;
   if (value.locked === true) out.locked = true;
   if (value.lockedSize === true) out.lockedSize = true;
+  if (value.hiddenDesktop === true) out.hiddenDesktop = true;
+  if (value.hiddenMobile === true) out.hiddenMobile = true;
   if (out.variant === MODULE_CONFIG_DEFAULTS.variant) delete out.variant;
   if (out.accent === MODULE_CONFIG_DEFAULTS.accent) delete out.accent;
   if (out.background === MODULE_CONFIG_DEFAULTS.background) delete out.background;

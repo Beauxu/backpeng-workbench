@@ -1,0 +1,19 @@
+{
+  "id": "progress",
+  "name": "周进度",
+  "version": "2.0.0",
+  "description": "本周完成数与周目标",
+  "kind": "card",
+  "api_version": 2,
+  "surface": ["identity"],
+  "multiple": true,
+  "default_size": {"w": 4, "h": 8},
+  "entry": "module.js",
+  "style": "module.css",
+  "settings": [
+    {"key": "title", "type": "text", "label": "标题", "maxlength": 40, "default": "本周进度"},
+    {"key": "weeklyGoal", "type": "number", "label": "每周目标（完成数）", "min": 1, "max": 50, "default": 3},
+    {"key": "showRemaining", "type": "checkbox", "label": "显示剩余", "default": true}
+  ],
+  "views": []
+}

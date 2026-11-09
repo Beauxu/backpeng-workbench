@@ -1,0 +1,22 @@
+{
+  "id": "tasks",
+  "name": "待办",
+  "version": "2.0.0",
+  "description": "任务清单、周目标与完成进度",
+  "kind": "card",
+  "api_version": 2,
+  "surface": ["identity"],
+  "multiple": true,
+  "default_size": {"w": 8, "h": 14},
+  "entry": "module.js",
+  "style": "module.css",
+  "settings": [
+    {"key": "showCompleted", "type": "checkbox", "label": "显示已完成任务", "default": false},
+    {"key": "showProgress", "type": "checkbox", "label": "显示周目标进度", "default": true},
+    {"key": "weeklyGoal", "type": "number", "label": "每周目标（完成数）", "min": 1, "max": 50, "default": 3}
+  ],
+  "views": [
+    {"key": "progress", "name": "周目标进度"},
+    {"key": "list", "name": "任务清单"}
+  ]
+}
