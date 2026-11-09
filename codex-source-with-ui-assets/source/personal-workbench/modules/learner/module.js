@@ -195,6 +195,7 @@ function buildPath(parent, name) {
 function mountLearnerMilestones(root, context) {
   const panel = root.querySelector('[data-learner-milestones]');
   if (!panel) return () => {};
+  if (!panel) return () => {};
   const copy = copyFor(context.locale);
   const planSelect = panel.querySelector('[data-milestone-plan]');
   const examInput = panel.querySelector('[data-milestone-exam]');
@@ -463,19 +464,6 @@ export default {
           <div class="learner-materials-preview" data-material-preview hidden></div>
         </section>
       </div>
-      <section class="card learner-milestones" data-learner-milestones aria-labelledby="learnerMilestonesTitle">
-        <div class="learner-milestones-heading"><div><span class="learner-milestones-icon" aria-hidden="true">✦</span><div><h2 id="learnerMilestonesTitle">${context.escape(copy.milestonesTitle)}</h2><p>${context.escape(copy.milestonesIntro)}</p></div></div><button class="button" type="button" data-milestone-action="manual-add">${context.escape(copy.manualAdd)}</button></div>
-        <form class="learner-milestone-target" data-milestone-form>
-          <label class="learner-milestone-field"><span>${context.escape(copy.selectExisting)}</span><select class="select-input" data-milestone-plan><option value="">${context.escape(copy.newPlan)}</option></select></label>
-          <label class="learner-milestone-field"><span>${context.escape(copy.examLabel)}</span><input class="text-input" data-milestone-exam maxlength="120" required placeholder="${context.escape(copy.examPlaceholder)}"></label>
-          <label class="learner-milestone-field"><span>${context.escape(copy.sessionLabel)}</span><input class="text-input" data-milestone-session maxlength="60" required placeholder="${context.escape(copy.sessionPlaceholder)}"></label>
-          <button class="button primary" type="submit" data-milestone-action="research">${context.escape(copy.research)}</button>
-        </form>
-        <p class="learner-milestone-question">${context.escape(copy.askTarget)}</p>
-        <p class="learner-milestone-status" data-milestone-status role="status" aria-live="polite"></p>
-        <section class="learner-milestone-review" data-milestone-review hidden aria-label="${context.escape(copy.candidateIntro)}"><p class="learner-milestone-section-hint">${context.escape(copy.candidateIntro)}</p><div data-milestone-candidates></div></section>
-        <section class="learner-milestone-saved"><h3>${context.escape(copy.savedTitle)}</h3><div data-milestone-list><p class="learner-milestone-empty">${context.escape(copy.noSaved)}</p></div></section>
-      </section>
     </section>`;
   },
   mount(root, context) {
@@ -489,8 +477,7 @@ export default {
       ['progress', content?.querySelector('.learner-progress-card')],
       ['arrangements', content?.querySelector('.learner-arrangements-card')],
       ['shortcuts', content?.querySelector('[data-learner-shortcuts]')],
-      ['materials', panel],
-      ['milestones', root.querySelector('[data-learner-milestones]')]
+      ['materials', panel]
     ];
     if (!moduleRoot || !content || !head || cards.some(([, card]) => !card)) { milestoneCleanup(); return; }
     let disposed = false;

@@ -26,7 +26,7 @@ DEFINITIONS = {
     'overview': [('openlist','网盘管理',12,3),('ai-search','总览 AI',12,7),('tasks','待处理事项',7,11),('plans','身份计划',5,11)],
     'identity': [('summary','身份概况',12,5),('tasks','待办事项',8,14),('plan','身份计划',4,12)],
     'worker': [('summary','身份概况',12,5),('tasks','待办事项',8,14),('plan','身份计划',4,12)],
-    'learner': [('progress','学习进度',6,5),('arrangements','学习安排',6,8),('shortcuts','快捷访问',6,7),('materials','课程资料',6,10),('milestones','重要节点',12,12)],
+    'learner': [('progress','学习进度',6,5),('arrangements','学习安排',6,8),('shortcuts','快捷访问',6,7),('materials','课程资料',6,10)],
     'toolbox': [('collaboration','设备协作',12,7)],
     'tool-device': [('devices','设备与接收者',6,12),('send','发送内容',6,12),('history','收件箱与发送记录',12,12)],
 }
@@ -58,7 +58,7 @@ def intersects(a,b):
     return a['x']<b['x']+b['w'] and b['x']<a['x']+a['w'] and a['y']<b['y']+b['h'] and b['y']<a['y']+a['h']
 
 
-def validate(value, canvas_id, surface, role):
+def validate(value, canvas_id, surface, role, strict=True):
     if not isinstance(value,dict) or value.get('version') != 3 or isinstance(value.get('version'),bool):
         raise ValueError('需要 v3 画布。')
     canvas=value.get('canvas',{})
@@ -73,7 +73,11 @@ def validate(value, canvas_id, surface, role):
         iid=item.get('instance_id'); tid=item.get('type_id')
         if not isinstance(iid,str) or not iid or len(iid)>80 or not iid.replace('_','').replace('-','').isalnum() or iid in ids:
             raise ValueError('模块实例标识无效或重复。')
-        if tid not in allowed or tid in types: raise ValueError('模块不可用、无权访问或不允许重复。')
+        if tid not in allowed or tid in types:
+            # Stored layouts may reference widgets that were removed from the
+            # catalog later; drop them on read, reject them on write.
+            if strict: raise ValueError('模块不可用、无权访问或不允许重复。')
+            continue
         config=item.get('config',{})
         if not isinstance(config,dict) or len(config)>32 or len(json.dumps(config,ensure_ascii=False))>8192:
             raise ValueError('模块配置无效。')
@@ -144,7 +148,7 @@ def _read(db,key):
 def load(db,canvas_id,role):
     surface=surface_for(db,canvas_id)
     saved=_read(db,'canvas:'+canvas_id)
-    if saved is not None: return validate(saved,canvas_id,surface,role), False
+    if saved is not None: return validate(saved,canvas_id,surface,role,strict=False), False
     if canvas_id.startswith('identity:'):
         template,_=load(db,'identity-template:'+surface,role)
         result=copy.deepcopy(template); result['canvas']['id']=canvas_id

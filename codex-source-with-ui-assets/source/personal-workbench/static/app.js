@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261109-ui3';
+  const ASSET_VERSION = '20261109-ui5';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -157,6 +157,7 @@
     refresh:'<path d="M3 12a9 9 0 0 1 9-9a9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5m5 4a9 9 0 0 1-9 9a9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path>',
     search:'<path d="m21 21l-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle>',
     settings:'<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0a2.34 2.34 0 0 0 3.319 1.915a2.34 2.34 0 0 1 2.33 4.033a2.34 2.34 0 0 0 0 3.831a2.34 2.34 0 0 1-2.33 4.033a2.34 2.34 0 0 0-3.319 1.915a2.34 2.34 0 0 1-4.659 0a2.34 2.34 0 0 0-3.32-1.915a2.34 2.34 0 0 1-2.33-4.033a2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle>',
+    sunmoon:'<path d="M12 2v2m2.837 12.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4m7-3l-1.256 1.256M20 12h2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
     ai:'<path d="M12 8V4H8"></path><rect height="12" rx="2" width="16" x="4" y="8"></rect><path d="M2 14h2m16 0h2m-7-1v2m-6-2v2"></path>',
     trash:'<path d="M10 11v6m4-6v6m5-11v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
     user:'<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle>',
@@ -682,20 +683,16 @@
   }
   async function mountOverviewLayout(root, generation) {
     const heading=root.querySelector('.hero');
-    const openlist=root.querySelector('.openlist-card');
-    const card=root.querySelector('.ai-card');
     const overviewGrid=root.querySelector('.overview-grid');
     const otherCards=[...overviewGrid?.querySelectorAll(':scope > .section-card')||[]];
-    if(!heading||!card||otherCards.length!==2) return;
+    if(!heading||otherCards.length!==2) return;
     try {
       const {mountFlexibleLayout}=await import(`/layout.js?v=${ASSET_VERSION}`);
-      if(generation!==overviewLayoutGeneration||state.route.kind!=='overview'||state.query.trim()||!root.contains(card)) return;
+      if(generation!==overviewLayoutGeneration||state.route.kind!=='overview'||state.query.trim()||!root.contains(otherCards[0])) return;
       overviewLayoutCleanup=mountFlexibleLayout({
         moduleRoot:root,
         heading,
         cards:[
-          ...(openlist?[{key:'openlist',element:openlist}]:[]),
-          {key:'ai-search',element:card},
           {key:'tasks',element:otherCards[0]},
           {key:'plans',element:otherCards[1]}
         ],
@@ -708,17 +705,13 @@
           desktop:{widgets:{
             tasks:{x:1,y:1,w:7,h:12},
             plans:{x:8,y:1,w:5,h:12},
-            'ai-search':{x:1,y:13,w:12,h:6},
-            ...(openlist?{openlist:{x:1,y:19,w:12,h:3}}:{})
           }},
           mobile:{widgets:{
             tasks:{order:1,height:null},
-            'ai-search':{order:2,height:null},
-            plans:{order:3,height:null},
-            ...(openlist?{openlist:{order:4,height:null}}:{})
+            plans:{order:2,height:null}
           }}
         },
-        minWidths:{'ai-search':4,tasks:7,plans:5},
+        minWidths:{tasks:7,plans:5},
         classPrefix:'overview'
       });
     } catch(error) {
@@ -790,8 +783,6 @@
     else main.innerHTML=renderOverview();
     $('#globalSearchInput').value=state.query;
     if(state.user?.role!=='admin'){$$('[data-open-openlist],#aiAgentPilot').forEach(el=>el.hidden=true);}
-    const chatForm=$('#aiChatForm');
-    if(chatForm){const submit=chatForm.querySelector('button[type="submit"]');submit.disabled=state.aiChatLoading;submit.textContent=ac(state.aiChatLoading?'asking':'ask');$('#aiChatInput',chatForm).disabled=state.aiChatLoading;}
     if(state.route.kind==='overview'&&!state.query.trim()) {
       mountOverviewLayout(main,layoutGeneration);
     }
@@ -843,13 +834,9 @@
     const open=state.data.tasks.filter(x=>!x.done).sort((a,b)=>(a.due_at||'9999').localeCompare(b.due_at||'9999'));
     const filtered=state.taskFilter==='all'?open:open.filter(x=>String(x.identity_id)===state.taskFilter);
     const display=state.showAllTasks?filtered:filtered.slice(0,6);
-    const connected=Boolean(state.aiConfig?.configured);
-    const summary=state.aiText||localSummary();
 	    const filters=[{id:'all',label:t('all'),count:open.length},...state.data.identities.map(x=>({id:String(x.id),label:x.name,count:open.filter(y=>Number(y.identity_id)===Number(x.id)).length}))];
     return `<section class="hero"><div class="hero-copy"><h1>${esc(t('overview'))}</h1><p>${esc(t('overviewSubtitle'))}</p></div><div class="hero-aside"><div class="hero-motto">${esc(t('greeting'))}<br><span class="hero-divider-mark">—</span></div>${heroArt()}</div></section>
-      <button type="button" class="card openlist-card" data-open-openlist><span class="openlist-card-icon">${icon('cloud')}</span><span class="openlist-card-copy"><strong>${esc(openlistCopy('title'))}</strong><span>${esc(openlistCopy('description'))}</span></span><span class="openlist-card-action">${esc(openlistCopy('action'))} ${icon('arrow')}</span></button>
       <div class="overview-grid">
-	      <section class="card ai-card"><div class="ai-symbol">${icon('ai')}</div><div class="ai-body"><div class="ai-card-head"><h2>${esc(t('aiOverview'))}</h2><span class="ai-status ${connected?'connected':''}">${esc(connected?t('aiConfigured'):t('aiLocal'))}</span></div><p class="ai-description">${esc(t('aiAggregated'))}</p><p class="ai-summary" id="aiSummaryText">${esc(summary)}</p><div class="ai-agent-pilot" id="aiAgentPilot"><div class="ai-agent-heading"><strong>${esc(hac('title'))}</strong><span class="ai-agent-badge">${esc(hac('badge'))}</span></div><p class="ai-agent-description">${esc(hac('description'))}</p>${connected?`<form class="ai-chat-form ai-agent-form" id="aiAgentForm"><input id="aiAgentInput" class="ai-chat-input" maxlength="1000" value="${esc(state.aiAgentQuestion)}" placeholder="${esc(hac('placeholder'))}" aria-label="${esc(hac('placeholder'))}" ${state.aiAgentLoading?'disabled':''}><button class="button subtle small" type="submit" ${state.aiAgentLoading?'disabled':''}>${esc(state.aiAgentLoading?hac('asking'):hac('ask'))}</button></form><div class="ai-chat-reply" id="aiAgentReply" aria-live="polite">${renderAiAgentReply()}</div>`:`<p class="ai-agent-connect">${esc(hac('connect'))}</p>`}</div>${connected?`<form class="ai-chat-form" id="aiChatForm"><input id="aiChatInput" class="ai-chat-input" maxlength="2000" value="${esc(state.aiChatQuestion)}" placeholder="${esc(ac('placeholder'))}" aria-label="${esc(ac('placeholder'))}"><button class="button subtle small" type="submit">${esc(ac('ask'))}</button></form><div class="ai-chat-reply" id="aiChatReply">${renderAiChatReply()}</div>`:''}</div><div class="ai-card-actions"><button class="button subtle small" id="runAiBtn">${icon('ai')}${esc(t('runAI'))}</button></div></section>
        <section class="card section-card"><div class="section-heading"><span class="section-heading-icon">${icon('doc')}</span><h2>${esc(t('pendingTasks'))}</h2><span class="section-count">${open.length}</span><div class="filter-pills">${filters.map(f=>`<button class="filter-pill ${String(state.taskFilter)===String(f.id)?'active':''}" data-task-filter="${esc(f.id)}">${esc(f.label)} ${f.count}</button>`).join('')}</div></div><div class="task-list">${taskRows(display,{showIdentity:true,showArrow:true,empty:open.length?t('noResults'):t('emptyTasks')})}</div>${filtered.length>display.length?`<button class="tasks-more" id="showAllTasks">${esc(t('allTasks'))} · ${filtered.length} →</button>`:''}</section>
        <section class="card section-card"><div class="section-heading"><span class="section-heading-icon">${icon('chart')}</span><h2>${esc(t('weeklyPlan'))}</h2><span class="heading-spacer"></span><button class="tasks-more" id="viewAllPlans">${esc(t('allPlans'))} ${icon('chevron')}</button></div><div class="plan-list">${state.data.identities.map(planCard).join('')||`<div class="empty-state">${esc(t('overviewEmpty'))}</div>`}</div></section>
       </div>`;
@@ -1489,7 +1476,7 @@
     document.documentElement.dataset.wbThemePreference=raw;
     const isAuto=raw==='auto';
     const toggle=document.querySelector('#themeToggle');
-    if(toggle){const label=isAuto?'自动（跟随系统）':(value==='night'?'切换浅色模式':'切换黑夜模式');toggle.setAttribute('aria-label',label);toggle.title=label;toggle.innerHTML=icon(isAuto?'monitor':(value==='night'?'sun':'moon'));}
+    if(toggle){const label=isAuto?'自动（跟随系统）':(value==='night'?'切换浅色模式':'切换黑夜模式');toggle.setAttribute('aria-label',label);toggle.title=label;toggle.innerHTML=icon(isAuto?'sunmoon':(value==='night'?'sun':'moon'));}
     // opts.fromSync means Ekko already wrote the value (or wants to avoid echo loops).
     if(!opts||!opts.fromSync){try{localStorage.setItem('workbench-theme',raw);}catch(_){ }}
     const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=value==='night'?'#1b1815':'#fff8ef';
@@ -1768,13 +1755,6 @@
     $('#searchWrap').classList.remove('search-collapsed'); $('#globalSearchInput').focus();
     state.route={kind:'search'};render();$('#globalSearchInput').focus();
   }
-  async function runAi() {
-    if(!state.aiConfig?.configured){openSettings();return;}
-    const button=$('#runAiBtn');if(button){button.disabled=true;button.innerHTML=`${icon('ai')}${esc(t('generating'))}`;}
-    try{const result=await api('/api/ai/summary','POST',{});state.aiText=result.summary;state.aiIsRemote=true;render();}
-    catch(err){toast(`${t('aiFailed')}: ${err.message}`,'error');if(button){button.disabled=false;button.innerHTML=`${icon('ai')}${esc(t('runAI'))}`;}}
-  }
-
   async function askAiWithWebSearch(form) {
     if(!state.aiConfig?.configured){await openSettings();return;}
     if(state.aiChatLoading)return;
@@ -1891,7 +1871,11 @@
   $('#addIdentityBtn').addEventListener('click',()=>openIdentityModal());
   $('#quickAddBtn').addEventListener('click',()=>openQuickAdd());
   $('#mobileAddBtn').addEventListener('click',()=>openQuickAdd());
-  $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>applyWorkbenchTheme(document.documentElement.dataset.wbTheme==='night'?'light':'night'));
+  $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>{
+    // Three-state cycle over the stored preference: auto → light → night → auto.
+    const pref=document.documentElement.dataset.wbThemePreference||'auto';
+    applyWorkbenchTheme(pref==='auto'?'light':pref==='light'?'night':'auto');
+  });
   $('#topNotifications').addEventListener('click',openNotifications);
   $('#mobileIdentityNav').addEventListener('click',openMobileIdentityPicker);
   $('#languageTrigger').addEventListener('click',()=>{const menu=$('#languageMenu');menu.innerHTML=renderLanguageOptions();menu.hidden=!menu.hidden;menu.querySelectorAll('[data-language]').forEach(button=>button.addEventListener('click',async()=>{try{await api('/api/settings','PUT',{language:button.dataset.language});state.data.language=button.dataset.language;state.aiText='';menu.hidden=true;render();}catch(err){toast(err.message,'error');}}));});
@@ -1918,7 +1902,6 @@
     const language=e.target.closest('#languageMenu [data-language]');if(language){return;}
     const searchResult=e.target.closest('.search-result');if(searchResult){return;}
     if(e.target.closest('[data-open-openlist]')){closeModal();openOpenList();return;}
-    if(e.target.closest('#runAiBtn')){await runAi();return;}
     if(e.target.closest('#editIdentityBtn')){const item=identity(state.route.id);if(item)openIdentityModal(item);return;}
     if(e.target.closest('#identityAddTask')){openQuickAdd(state.route.id);return;}
     if(e.target.closest('#viewAllPlans')){state.route={kind:'overview'};state.taskFilter='all';render();return;}
