@@ -1,12 +1,9 @@
 .module-frame{display:flex;flex-direction:column;gap:14px}.module-banner{background:linear-gradient(110deg,#fdf9f3,#f7f8fc 60%,#eef7f3);border:1px solid #f8f3eb;border-radius:15px;padding:15px 18px;display:flex;align-items:center;gap:12px}.module-badge{font-size:12px;font-weight:700;color:#d09e53;background:#fff;border:1px solid #faf3e8;border-radius:999px;padding:6px 10px;white-space:nowrap}.module-banner p{margin:0;color:#777d8e;font-size:12px;line-height:1.6}.module-content{min-width:0}.module-content>.identity-page-head{margin-top:0}@media(max-width:640px){.module-banner{align-items:flex-start;flex-direction:column;gap:7px;padding:13px 15px}}
 
 /* Shared flexible layout controls for identity modules. */
-.workbench-layout-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:34px;margin:-5px 0 10px}
-.workbench-layout-toolbar .button{min-height:32px;padding:6px 12px;font-size:11px}
-.workbench-layout-reset{background:#fff;border-color:#f3eee6;color:#7c7262}
-.workbench-layout-profile{margin-right:auto;color:#77798a;font-size:10px;font-weight:600}
-.workbench-layout-status{min-width:56px;color:#8b8e9b;font-size:10px;text-align:right}
 .workbench-layout-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:32px;grid-auto-flow:row;gap:12px;align-items:stretch;min-width:0}
+.wb-layout-host:not(.is-editing-layout) .workbench-layout-grid{grid-auto-rows:auto;align-items:start}
+.wb-layout-host:not(.is-editing-layout) .workbench-layout-item{height:auto}
 .workbench-layout-item{position:relative;min-width:0;min-height:0;overflow:visible;z-index:0}
 .workbench-layout-item>.card{height:100%;min-height:0!important;max-height:100%;margin:0!important;box-sizing:border-box;overflow:auto;scrollbar-width:thin}
 .workbench-widget-drag{display:none;align-items:center;justify-content:center;flex:0 0 28px;width:28px;height:28px;padding:0;border:1px solid #f5ede2;border-radius:9px;background:#fff;color:#b7996b;font:700 17px/1 sans-serif;cursor:grab;touch-action:none}
@@ -15,6 +12,9 @@
 .workbench-widget-resize span{position:absolute;right:5px;bottom:5px;width:10px;height:10px;border-right:2px solid #c9ac80;border-bottom:2px solid #c9ac80}
 .workbench-layout-item>.workbench-widget-drag{position:absolute;top:5px;left:5px;z-index:3}
 .is-editing-layout .workbench-layout-item.is-layout-editable{z-index:2;outline:1px dashed #e5c9a0;outline-offset:2px}
+.workbench-widget-config{display:none;width:26px;height:26px;margin-left:6px;border:1px solid #e3b36e;border-radius:8px;background:#fff;color:#b98a44;cursor:pointer;font-size:12px;line-height:1;place-items:center;flex:0 0 auto}
+.is-editing-layout .workbench-widget-config{display:grid}
+.workbench-widget-config:hover{background:#fdf6ea;color:#c08b3c}
 .is-editing-layout .workbench-layout-item.is-layout-editable>.card{border-color:#f4e9d8;box-shadow:0 5px 18px rgba(164,129,76,.08)}
 .is-editing-layout .workbench-widget-drag,.is-editing-layout .workbench-widget-resize{display:flex}
 .is-editing-layout .workbench-widget-drag:focus-visible,.is-editing-layout .workbench-widget-resize:focus-visible{outline:2px solid #d1a86b;outline-offset:2px}
@@ -37,3 +37,9 @@
   .overview-layout-grid>.workbench-layout-item[data-overview-widget="tasks"],
   .overview-layout-grid>.workbench-layout-item[data-overview-widget="plans"]{grid-column:1/-1!important;grid-row:auto/span 11!important}
 }
+/* Module config consumption for layout.js tiles (overview). */
+.workbench-layout-item{border-radius:var(--module-radius,17px);opacity:var(--module-opacity,1)}
+.workbench-layout-item>.card{background:var(--module-bg,#fff);border-radius:var(--module-radius,17px)}
+.workbench-layout-item[data-variant="soft"]>.card{box-shadow:none;background:color-mix(in srgb,var(--module-accent,#e1b36d) 7%,var(--module-bg,#fff));border-color:color-mix(in srgb,var(--module-accent,#e1b36d) 26%,#f3f1ed)}
+.workbench-layout-item[data-variant="outline"]>.card{background:transparent;border-color:color-mix(in srgb,var(--module-accent,#e1b36d) 45%,transparent)}
+.workbench-layout-item[data-variant="glass"]>.card{backdrop-filter:blur(12px);background:color-mix(in srgb,var(--module-bg,#fff) 72%,transparent)}

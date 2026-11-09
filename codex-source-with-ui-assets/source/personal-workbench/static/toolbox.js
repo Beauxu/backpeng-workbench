@@ -4,6 +4,8 @@ import {mountCanvas} from '/canvas.js';
   const DEVICE_KEY = 'personal-workbench-device-id-v1';
   const TEXT_LIMIT = 1024 * 1024;
   const FILE_LIMIT = 100 * 1024 * 1024;
+  const DEVICE_PREVIEW_LIMIT = 5;
+  let showAllDevices = false;
   const COPY = {
     'zh-CN': {
       tools:'工具箱', toolsSub:'按类别收纳工作台工具。', category:'设备协作', categorySub:'在已登录的设备之间安全传递文字和文件。',
@@ -19,7 +21,9 @@ import {mountCanvas} from '/canvas.js';
       noTargets:'请选择至少一台接收设备。', emptyText:'请先输入要发送的文字。', textTooLong:'文字超过 1 MB 限制。', fileTooLong:'文件超过 100 MB 限制。',
       noFileSelected:'请先选择一个文件。', secureClipboard:'浏览器未允许复制，请检查站点剪贴板权限。', loadError:'无法读取设备或收件箱，请刷新后重试。',
       badge:'默认保留 7 天', size:'大小', targets:'接收设备', allSelected:'已选择全部设备', selected:'已选择 {count} 台设备',
-      textItem:'文字', fileItem:'文件', removeError:'删除失败，请刷新后重试。', sendError:'发送失败，请检查网络后重试。', renameError:'设备名称保存失败。'
+      textItem:'文字', fileItem:'文件', removeError:'删除失败，请刷新后重试。', sendError:'发送失败，请检查网络后重试。', renameError:'设备名称保存失败。',
+      showAllDevices:'显示全部 {count} 台设备', collapseDevices:'收起列表', removeDevice:'移除设备',
+      removeDeviceConfirm:'把这台设备从列表移除？它的收件箱将不再接收新内容。', removedDevice:'设备已移除。', removeDeviceError:'移除设备失败，请刷新后重试。'
     },
     en: {
       tools:'Toolbox', toolsSub:'Tools organized by category.', category:'Device collaboration', categorySub:'Send text and files between your signed-in devices.',
@@ -35,7 +39,9 @@ import {mountCanvas} from '/canvas.js';
       noTargets:'Choose at least one recipient device.', emptyText:'Enter some text first.', textTooLong:'Text exceeds the 1 MB limit.', fileTooLong:'File exceeds the 100 MB limit.',
       noFileSelected:'Choose a file first.', secureClipboard:'Clipboard access was denied. Check this site’s clipboard permission.', loadError:'Could not load devices or inbox. Refresh and try again.',
       badge:'Kept for 7 days by default', size:'Size', targets:'Recipients', allSelected:'All devices selected', selected:'{count} device(s) selected',
-      textItem:'Text', fileItem:'File', removeError:'Could not delete the item. Refresh and try again.', sendError:'Could not send. Check your connection and try again.', renameError:'Could not save the device name.'
+      textItem:'Text', fileItem:'File', removeError:'Could not delete the item. Refresh and try again.', sendError:'Could not send. Check your connection and try again.', renameError:'Could not save the device name.',
+      showAllDevices:'Show all {count} devices', collapseDevices:'Collapse list', removeDevice:'Remove device',
+      removeDeviceConfirm:'Remove this device from the list? Its inbox will no longer receive new items.', removedDevice:'Device removed.', removeDeviceError:'Could not remove the device. Refresh and try again.'
     }
   };
   const copyFor = language => COPY[language] || COPY['en'];
@@ -157,7 +163,13 @@ import {mountCanvas} from '/canvas.js';
     }
 
     function deviceRows() {
-      return devices.map(device => `<label class="toolbox-device-option"><input type="checkbox" value="${esc(device.device_id)}" data-recipient${selectedDeviceIds.includes(device.device_id) ? ' checked' : ''}><span class="toolbox-device-info"><strong>${esc(device.name)}${device.current ? ` · ${esc(t('thisDevice'))}` : ''}</strong><small>${esc(onlineLabel(device,c))}</small></span><i class="toolbox-online-dot ${device.online?'is-online':''}"></i></label>`).join('');
+      const visible = showAllDevices ? devices : devices.slice(0, DEVICE_PREVIEW_LIMIT);
+      return visible.map(device => `<label class="toolbox-device-option"><input type="checkbox" value="${esc(device.device_id)}" data-recipient${selectedDeviceIds.includes(device.device_id) ? ' checked' : ''}><span class="toolbox-device-info"><strong>${esc(device.name)}${device.current ? ` · ${esc(t('thisDevice'))}` : ''}</strong><small>${esc(onlineLabel(device,c))}</small></span><i class="toolbox-online-dot ${device.online?'is-online':''}"></i>${device.current?'':`<button type="button" class="toolbox-device-remove" data-action="remove-device" data-device="${esc(device.device_id)}" aria-label="${esc(t('removeDevice'))}">×</button>`}</label>`).join('');
+    }
+
+    function deviceToggleRow() {
+      if (devices.length <= DEVICE_PREVIEW_LIMIT) return '';
+      return `<button type="button" class="toolbox-device-toggle" data-action="toggle-devices">${esc(showAllDevices ? t('collapseDevices') : t('showAllDevices',{count:devices.length}))}</button>`;
     }
 
     function recipientSummary(item) {
@@ -200,7 +212,7 @@ import {mountCanvas} from '/canvas.js';
           <div class="toolbox-section-heading"><h2>${esc(t('current'))}</h2><span>${current && current.online ? esc(t('online')) : esc(t('offline'))}</span></div>
           <form id="toolboxDeviceForm" class="toolbox-device-form"><label class="toolbox-input-label" for="toolboxDeviceName">${esc(t('deviceName'))}</label><input id="toolboxDeviceName" class="text-input" maxlength="64" value="${esc(current?.name || '')}" required><button class="button small" type="submit">${esc(t('saveName'))}</button></form>
           <div class="toolbox-device-heading"><strong>${esc(t('deviceList'))}</strong><button type="button" class="toolbox-refresh" data-action="refresh" aria-label="${esc(t('refresh'))}" title="${esc(t('refresh'))}">${toolIcon('transfer')}</button></div>
-          <div class="toolbox-recipient-select"><label class="toolbox-device-option toolbox-device-all"><input type="checkbox" id="toolboxAllDevices"${allChecked?' checked':''}><span class="toolbox-device-info"><strong>${esc(t('allDevices'))}</strong><small>${esc(allChecked?t('allSelected'):t('selected',{count:selectedCount}))}</small></span></label><div id="toolboxDeviceOptions">${devices.length?deviceRows():`<p class="toolbox-empty-hint">${esc(t('noDevices'))}</p>`}</div></div>
+          <div class="toolbox-recipient-select"><label class="toolbox-device-option toolbox-device-all"><input type="checkbox" id="toolboxAllDevices"${allChecked?' checked':''}><span class="toolbox-device-info"><strong>${esc(t('allDevices'))}</strong><small>${esc(allChecked?t('allSelected'):t('selected',{count:selectedCount}))}</small></span></label><div id="toolboxDeviceOptions">${devices.length?deviceRows()+deviceToggleRow():`<p class="toolbox-empty-hint">${esc(t('noDevices'))}</p>`}</div></div>
         </section>
         <section class="toolbox-send-panel card"><div class="toolbox-section-heading"><h2>${esc(t('send'))}</h2><span>${esc(t('badge'))}</span></div>
           <div class="toolbox-mode-tabs" role="tablist"><button type="button" class="toolbox-mode-tab ${activeMode==='text'?'active':''}" data-mode="text">${esc(t('textTab'))}</button><button type="button" class="toolbox-mode-tab ${activeMode==='file'?'active':''}" data-mode="file">${esc(t('fileTab'))}</button></div>
@@ -266,6 +278,8 @@ import {mountCanvas} from '/canvas.js';
       root.querySelectorAll('[data-action="copy"]').forEach(button => button.addEventListener('click', () => copyItem(button.dataset.id)));
       root.querySelectorAll('[data-action="download"]').forEach(button => button.addEventListener('click', () => downloadItem(button.dataset.id)));
       root.querySelectorAll('[data-action="delete"]').forEach(button => button.addEventListener('click', () => deleteItem(button.dataset.id)));
+      root.querySelector('[data-action="toggle-devices"]')?.addEventListener('click', () => { showAllDevices = !showAllDevices; renderDetail(); });
+      root.querySelectorAll('[data-action="remove-device"]').forEach(button => button.addEventListener('click', () => removeDevice(button.dataset.device)));
     }
 
     function selectedTargets() {
@@ -333,6 +347,13 @@ import {mountCanvas} from '/canvas.js';
         if (!response.ok) throw new Error(t('removeError'));
         context.notify?.(t('deletedOk')); await refresh(false);
       } catch (error) { context.notify?.(`${t('removeError')} ${error.message}`,'error'); }
+    }
+    async function removeDevice(targetId) {
+      if (!targetId || !window.confirm(t('removeDeviceConfirm'))) return;
+      try {
+        await request(`/api/toolbox/devices/${encodeURIComponent(targetId)}`, {method:'DELETE'});
+        await loadData(); renderDetail(); context.notify?.(t('removedDevice'));
+      } catch (error) { context.notify?.(`${t('removeDeviceError')} ${error.message}`,'error'); }
     }
 
     async function initialize() {

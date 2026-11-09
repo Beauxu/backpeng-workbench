@@ -205,6 +205,52 @@ def validate_learner_layout(value: object) -> dict:
     return {"version": LEARNER_LAYOUT_VERSION, "desktop": desktop, "mobile": mobile}
 
 
+MODULE_WIDGET_VARIANTS = ("solid", "soft", "glass", "outline")
+
+
+def normalize_module_widget_config(value):
+    """Whitelist-validate the per-widget display config (module settings)."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > 16:
+        raise ValueError("Invalid module widget config.")
+    out: dict = {}
+    label = value.get("label")
+    if label is not None:
+        if not isinstance(label, str) or len(label) > 80:
+            raise ValueError("Invalid module widget config.")
+        if label.strip():
+            out["label"] = label.strip()
+    variant = value.get("variant")
+    if variant is not None:
+        if variant not in MODULE_WIDGET_VARIANTS:
+            raise ValueError("Invalid module widget config.")
+        out["variant"] = variant
+    for color_key in ("accent", "background", "backgroundNight"):
+        color = value.get(color_key)
+        if color is not None:
+            if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                raise ValueError("Invalid module widget config.")
+            out[color_key] = color.lower()
+    radius = value.get("radius")
+    if radius is not None:
+        if isinstance(radius, bool) or not isinstance(radius, int) or not 0 <= radius <= 40:
+            raise ValueError("Invalid module widget config.")
+        out["radius"] = radius
+    opacity = value.get("opacity")
+    if opacity is not None:
+        if isinstance(opacity, bool) or not isinstance(opacity, (int, float)) or not 0.55 <= opacity <= 1:
+            raise ValueError("Invalid module widget config.")
+        out["opacity"] = float(opacity)
+    for flag in ("locked", "lockedSize"):
+        if value.get(flag) is not None:
+            if not isinstance(value[flag], bool):
+                raise ValueError("Invalid module widget config.")
+            if value[flag]:
+                out[flag] = True
+    return out
+
+
 def validate_module_layout(value: object) -> dict:
     """Validate the versioned shared layout format for any installed module."""
     if not isinstance(value, dict) or set(value) != {"version", "desktop", "mobile"}:
@@ -226,7 +272,7 @@ def validate_module_layout(value: object) -> dict:
             raise ValueError("Invalid module widget key.")
     normalized_desktop = {}
     for key, item in desktop_widgets.items():
-        if not isinstance(item, dict) or set(item) != {"x", "y", "w", "h"}:
+        if not isinstance(item, dict) or not {"x", "y", "w", "h"} <= set(item) <= {"x", "y", "w", "h", "config"}:
             raise ValueError("Invalid module widget geometry.")
         geometry = {}
         for field in ("x", "y", "w", "h"):
@@ -237,7 +283,9 @@ def validate_module_layout(value: object) -> dict:
         x, y, width, height = (geometry[field] for field in ("x", "y", "w", "h"))
         if not (1 <= x <= 12 and 1 <= y <= 150 and 1 <= width <= 12 and 3 <= height <= 40 and x + width <= 13 and y + height <= 181):
             raise ValueError("Module widget is outside the layout grid.")
-        normalized_desktop[key] = geometry
+        normalized_desktop[key] = dict(geometry)
+        if "config" in item:
+            normalized_desktop[key]["config"] = normalize_module_widget_config(item["config"])
     keys_in_order = list(normalized_desktop)
     for index, first_key in enumerate(keys_in_order):
         first = normalized_desktop[first_key]
@@ -250,7 +298,7 @@ def validate_module_layout(value: object) -> dict:
     orders = set()
     for key in normalized_desktop:
         item = mobile_widgets[key]
-        if not isinstance(item, dict) or set(item) != {"order", "height"}:
+        if not isinstance(item, dict) or not {"order", "height"} <= set(item) <= {"order", "height", "config"}:
             raise ValueError("Invalid module mobile widget layout.")
         order, height = item["order"], item["height"]
         if isinstance(order, bool) or not isinstance(order, int) or not 1 <= order <= len(keys) or order in orders:
@@ -259,6 +307,9 @@ def validate_module_layout(value: object) -> dict:
             raise ValueError("Invalid module mobile widget height.")
         orders.add(order)
         normalized_mobile[key] = {"order": order, "height": height}
+        desktop_config = normalized_desktop[key].get("config")
+        if desktop_config:
+            normalized_mobile[key]["config"] = desktop_config
     return {"version": 2, "desktop": {"widgets": normalized_desktop}, "mobile": {"widgets": normalized_mobile}}
 
 
@@ -1041,6 +1092,42 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
     toolbox_ttl_seconds = TOOLBOX_TTL_SECONDS
     toolbox_device_limit = TOOLBOX_DEVICE_LIMIT
 
+    def delete_toolbox_device(self, device_id: str):
+        """Remove a device from the collaboration list (device list governance).
+
+        The requesting device must be registered; it may remove itself, in which
+        case the client re-registers on the next load. Items the removed device
+        sent are deleted with it — toolbox_items.sender_device_id is a foreign
+        key — and their stored files are unlinked best-effort afterwards.
+        """
+        if not self.require_toolbox_device():
+            return
+        if not isinstance(device_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", device_id):
+            self.send_error_json(404, "Device not found.")
+            return
+        sent_file_ids = []
+        with db_connect() as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM toolbox_devices WHERE device_id=?", (device_id,)
+            ).fetchone()
+            if exists:
+                sent_file_ids = [row[0] for row in conn.execute(
+                    "SELECT item_id FROM toolbox_items WHERE sender_device_id=? AND kind='file'",
+                    (device_id,),
+                )]
+                conn.execute("DELETE FROM toolbox_recipients WHERE device_id=?", (device_id,))
+                conn.execute("DELETE FROM toolbox_items WHERE sender_device_id=?", (device_id,))
+                conn.execute("DELETE FROM toolbox_devices WHERE device_id=?", (device_id,))
+        if not exists:
+            self.send_error_json(404, "Device not found.")
+            return
+        for item_id in sent_file_ids:
+            try:
+                (self.toolbox_files_dir / f"{item_id}.bin").unlink(missing_ok=True)
+            except OSError:
+                pass
+        self.send_json(200, {"ok": True})
+
     def route_trusted_auth(self):
         path = urllib.parse.urlsplit(self.path).path
         if not path.startswith('/api/auth/'):
@@ -1565,6 +1652,11 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         # A hand-maintained ?v= value must never pin stale application logic.
         if file_path.suffix in {'.js', '.css'}:
             cache_control = "no-cache, must-revalidate"
+        elif file_path.suffix in {'', '.html'}:
+            # The document itself must never be stored: a cached shell would
+            # pin every ?v= asset reference behind it (CF has historically
+            # rewritten no-cache to a long max-age at the edge).
+            cache_control = "no-store"
 
         if_none_match = {tag.strip() for tag in self.headers.get("If-None-Match", "").split(",")}
         if "*" in if_none_match or etag in if_none_match or f"W/{etag}" in if_none_match:
@@ -1876,6 +1968,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         if path.startswith("/api/toolbox/items/"):
             self.delete_toolbox_item(path[len("/api/toolbox/items/"):].strip("/"))
+        elif path.startswith("/api/toolbox/devices/"):
+            self.delete_toolbox_device(path[len("/api/toolbox/devices/"):].strip("/"))
         elif path.startswith("/api/notifications/"):
             try:
                 notification_id = int(path.rsplit("/", 1)[1])

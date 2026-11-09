@@ -1,4 +1,6 @@
 // Shared module canvas. State belongs to this mount, never to another account.
+import {openModuleConfigDialog, normalizeModuleConfig, applyModuleConfigStyles} from '/layout.js';
+const CANVAS_CONFIG_COPY={cfgTitle:'模块设置',cfgName:'名称',cfgAppearance:'外观',cfgShell:'外壳',cfgAccent:'强调色',cfgBackground:'背景色',cfgRadius:'圆角',cfgOpacity:'透明度',cfgBehavior:'行为',cfgLocked:'锁定位置',cfgLockedSize:'锁定尺寸',cfgNote:'只影响当前页面模块的显示与排布，不会修改业务数据。',cfgSave:'保存',cfgCancel:'取消',cfgReset:'重置此项',shellSolid:'实心',shellSoft:'柔和',shellGlass:'玻璃',shellOutline:'描边',cfgDay:'白天',cfgNight:'黑夜',cfgBackgroundNight:'黑夜背景色'};
 export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   let disposed=false,editing=false,layout=null,confirmed=null,widgets=[],following=false,busy=false,gesture=null,history=[],historyIndex=-1;
   let mobile=matchMedia('(max-width:760px)').matches;
@@ -6,8 +8,8 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   const clone=x=>JSON.parse(JSON.stringify(x));
   const endpoint='/api/canvases/'+encodeURIComponent(canvasId);
   const api=context.api;
-  const toolbar=document.createElement('div'); toolbar.className='canvas-toolbar';
-  toolbar.innerHTML='<span data-canvas-profile></span><button type="button" data-canvas-action="edit">调整布局</button><button type="button" data-canvas-action="add">添加模块</button><button type="button" data-canvas-action="undo" disabled>撤销</button><button type="button" data-canvas-action="redo" disabled>重做</button><button type="button" data-canvas-action="reset">恢复默认</button><button type="button" data-canvas-action="retry" hidden>重试加载</button><label><input type="checkbox" data-canvas-overlap>允许重叠</label><span data-canvas-template></span><span role="status" data-canvas-status></span>';
+  const toolbar=document.createElement('div'); toolbar.className='canvas-toolbar wb-layout-bar';
+  toolbar.innerHTML='<span class="wb-layout-scope" data-canvas-profile></span><button type="button" class="wb-layout-btn is-primary" data-canvas-action="edit" aria-pressed="false">调整布局</button><button type="button" class="wb-layout-btn" data-canvas-action="add" hidden>添加模块</button><button type="button" class="wb-layout-btn" data-canvas-action="undo" disabled>撤销</button><button type="button" class="wb-layout-btn" data-canvas-action="redo" disabled>重做</button><button type="button" class="wb-layout-btn is-ghost" data-canvas-action="reset" hidden>恢复默认</button><button type="button" class="wb-layout-btn" data-canvas-action="retry" hidden>重试加载</button><label class="wb-layout-check"><input type="checkbox" data-canvas-overlap>允许重叠</label><details class="wb-layout-more" hidden><summary aria-label="更多操作">⋯</summary><div class="wb-layout-more-menu" data-canvas-template></div></details><span class="wb-layout-status" role="status" data-canvas-status></span>';
   const grid=document.createElement('div');grid.className='canvas-grid';
   heading.after(toolbar,grid);
   const originalParents=new Set(cards.map(c=>c.element?.parentElement).filter(Boolean));
@@ -43,13 +45,14 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     if(disposed||!layout)return;
     toolbar.querySelector('[data-canvas-profile]').textContent=mobile?'手机布局':'电脑布局';
     toolbar.querySelector('[data-canvas-action="edit"]').textContent=editing?'完成':'调整布局';
+    toolbar.querySelector('[data-canvas-action="edit"]').setAttribute('aria-pressed',String(editing));
     toolbar.querySelector('[data-canvas-action="add"]').hidden=!editing;
     toolbar.querySelector('[data-canvas-action="reset"]').hidden=!editing;
     toolbar.querySelector('[data-canvas-action="retry"]').hidden=true;
     overlap.parentElement.hidden=!editing;overlap.checked=layout.canvas.allow_overlap;
     grid.classList.toggle('canvas-editing',editing);
     for(const node of nodes.values())node.hidden=true;
-    for(const item of layout.instances){const node=nodes.get(keyOf(item));if(!node)continue;const g=item[profile()];node.hidden=false;node.dataset.instanceId=item.instance_id;const cfg=item.config||{};node.dataset.variant=cfg.variant||'solid';node.dataset.locked=String(Boolean(cfg.locked));node.dataset.hiddenDesktop=String(Boolean(cfg.hiddenDesktop));node.dataset.hiddenMobile=String(Boolean(cfg.hiddenMobile));node.style.setProperty('--module-accent',cfg.accent||'var(--wb-accent)');node.style.setProperty('--module-bg',cfg.background||'var(--wb-surface)');node.style.setProperty('--module-radius',`${Number.isInteger(cfg.radius)?cfg.radius:18}px`);node.style.setProperty('--module-opacity',String(cfg.opacity??1));node.style.gridColumn=`${g.x} / span ${g.w}`;node.style.gridRow=`${g.y} / span ${g.h}`;node.style.height=mobile?`${g.h*32+(g.h-1)*8}px`:'';node.style.zIndex=g.z;
+    for(const item of layout.instances){const node=nodes.get(keyOf(item));if(!node)continue;const g=item[profile()];node.hidden=false;node.dataset.instanceId=item.instance_id;const cfg=item.config||{};applyModuleConfigStyles(node,cfg);node.dataset.hiddenDesktop=String(Boolean(cfg.hiddenDesktop));node.dataset.hiddenMobile=String(Boolean(cfg.hiddenMobile));node.style.gridColumn=`${g.x} / span ${g.w}`;node.style.gridRow=`${g.y} / span ${g.h}`;node.style.height=(mobile&&editing)?`${g.h*32+(g.h-1)*8}px`:'';node.style.zIndex=g.z;
       node.querySelector('[data-canvas-name]').textContent=item.config?.label||widgets.find(w=>w.type_id===item.type_id)?.name||keyOf(item);
       node.querySelector('[data-canvas-up]').hidden=!layout.canvas.allow_overlap;node.querySelector('[data-canvas-down]').hidden=!layout.canvas.allow_overlap;node.querySelector('[data-canvas-forward]').hidden=!layout.canvas.allow_overlap;node.querySelector('[data-canvas-backward]').hidden=!layout.canvas.allow_overlap;
     }
@@ -64,6 +67,7 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
       const edit=document.createElement('button');edit.type='button';edit.textContent='编辑身份底板';edit.dataset.canvasAction='template';template.append(edit);
       if(!following){const follow=document.createElement('button');follow.type='button';follow.textContent='重新跟随底板';follow.dataset.canvasAction='follow';template.append(follow);}
     }
+    template.closest('details').hidden=!template.children.length;
     for(const button of toolbar.querySelectorAll('button,input'))if(!button.matches('[data-canvas-action="undo"],[data-canvas-action="redo"]'))button.disabled=busy;
     updateHistoryButtons();
   }
@@ -135,13 +139,15 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     if(event.target.closest('[data-canvas-remove]'))layout.instances=layout.instances.filter(i=>i!==item);
     else if(event.target.closest('[data-canvas-up]')){const sorted=layout.instances.filter(i=>i!==item).sort((a,b)=>a[profile()].z-b[profile()].z);sorted.push(item);sorted.forEach((i,n)=>i[profile()].z=n);}
     else if(event.target.closest('[data-canvas-down]')){const sorted=layout.instances.filter(i=>i!==item).sort((a,b)=>a[profile()].z-b[profile()].z);sorted.unshift(item);sorted.forEach((i,n)=>i[profile()].z=n);}
-    else if(event.target.closest('[data-canvas-config]')){const dialog=document.createElement('dialog');dialog.className='canvas-config-dialog';const title=document.createElement('h2');title.textContent='模块设置';const label=document.createElement('label');label.textContent='模块实例名称';const input=document.createElement('input');input.className='text-input';input.maxLength=80;input.value=item.config?.label||'';label.append(input);const variant=document.createElement('select');variant.className='select-input';for(const value of ['solid','soft','glass','outline']){const option=document.createElement('option');option.value=value;option.textContent=value;option.selected=(item.config?.variant||'solid')===value;variant.append(option);}const variantLabel=document.createElement('label');variantLabel.textContent='模块外壳';variantLabel.append(variant);const accent=document.createElement('input');accent.type='color';accent.value=item.config?.accent||'#e1b36d';const bg=document.createElement('input');bg.type='color';bg.value=item.config?.background||'#ffffff';const radius=document.createElement('input');radius.type='number';radius.min=0;radius.max=40;radius.value=item.config?.radius??18;const opacity=document.createElement('input');opacity.type='range';opacity.min='.55';opacity.max='1';opacity.step='.05';opacity.value=item.config?.opacity??1;const locked=document.createElement('input');locked.type='checkbox';locked.checked=Boolean(item.config?.locked);const lockedLabel=document.createElement('label');lockedLabel.textContent='锁定位置';lockedLabel.append(locked);const save=document.createElement('button');save.type='button';save.textContent='保存设置';const close=document.createElement('button');close.type='button';close.textContent='关闭';dialog.append(title,label,variantLabel,document.createTextNode('强调色'),accent,document.createTextNode('背景色'),bg,document.createTextNode('圆角'),radius,document.createTextNode('透明度'),opacity,lockedLabel,save,close);save.onclick=()=>{item.config={...item.config,label:input.value.trim(),variant:variant.value,accent:accent.value,background:bg.value,radius:Number(radius.value),opacity:Number(opacity.value),locked:locked.checked};dialog.close();render();persist();};close.onclick=()=>dialog.close();dialog.ondragover=event=>event.preventDefault();dialog.ondrop=event=>{event.preventDefault();const typeId=event.dataTransfer?.getData('application/x-workbench-widget')||event.dataTransfer?.getData('text/plain');const def=widgets.find(w=>w.type_id===typeId);if(def){dialog.close();addDefinition(def);}};dialog.onclose=()=>dialog.remove();moduleRoot.append(dialog);dialog.showModal();}
+    else if(event.target.closest('[data-canvas-config]')){openModuleConfigDialog({config:item.config,copy:CANVAS_CONFIG_COPY,anchor:moduleRoot,onApply:preview=>{item.config={...preview};render();},onSave:saved=>{item.config={...saved};render();persist();}});}
     else if(event.target.closest('[data-canvas-forward],[data-canvas-backward]')){const sorted=[...layout.instances].sort((a,b)=>a[profile()].z-b[profile()].z);const from=sorted.indexOf(item),to=Math.max(0,Math.min(sorted.length-1,from+(event.target.closest('[data-canvas-forward]')?1:-1)));sorted.splice(from,1);sorted.splice(to,0,item);sorted.forEach((i,n)=>i[profile()].z=n);}
     else return;render();persist();};
   grid.onpointerdown=event=>{
     const handle=event.target.closest('[data-canvas-drag],[data-canvas-resize]');if(!handle||!editing||busy||gesture||event.button!==0)return;
     const tile=handle.closest('[data-instance-id]');const item=layout.instances.find(i=>i.instance_id===tile.dataset.instanceId);if(!item)return;
-    event.preventDefault();const initial=clone(item[profile()]),p=profile(),x=event.clientX,y=event.clientY,resize=handle.hasAttribute('data-canvas-resize'),pid=event.pointerId;
+    const gestureCfg=item.config||{};const resizeHandle=handle.hasAttribute('data-canvas-resize');
+    if(resizeHandle?gestureCfg.lockedSize:gestureCfg.locked)return;
+    event.preventDefault();const initial=clone(item[profile()]),p=profile(),x=event.clientX,y=event.clientY,resize=resizeHandle,pid=event.pointerId;
     const css=getComputedStyle(grid),gap=parseFloat(css.columnGap)||12,pitch=(grid.clientWidth+gap)/12,rowPitch=(parseFloat(css.gridAutoRows)||32)+(parseFloat(css.rowGap)||12);
     const move=e=>{if(e.pointerId!==pid)return;const dx=Math.round((e.clientX-x)/pitch),dy=Math.round((e.clientY-y)/rowPitch);let g;
       if(resize){g={...initial,w:Math.max(1,Math.min(13-initial.x,initial.w+dx)),h:Math.max(3,Math.min(40,181-initial.y,initial.h+dy))};if(!free(item,g,p))return;}
@@ -163,7 +169,8 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     if(candidate){item[p]=candidate;render();persist();}
   };
   const media=matchMedia('(max-width:760px)');const change=()=>{gesture?.();mobile=media.matches;render();};media.addEventListener('change',change);
-  async function load(){status.textContent='正在读取布局…';try{const result=await api(endpoint);if(disposed)return;layout=result.layout;widgets=result.widgets;following=result.following_template;confirmed=clone(layout);history=[clone(layout)];historyIndex=0;status.textContent='';render();}catch(e){if(!disposed){status.textContent='布局读取失败：'+e.message;toolbar.querySelector('[data-canvas-action="retry"]').hidden=false;}}}
+  const onTheme=()=>{if(!disposed&&!busy)render();};window.addEventListener('wb-theme-applied',onTheme);
+  async function load(){status.textContent='正在读取布局…';try{const result=await api(endpoint);if(disposed)return;layout=result.layout;for(const instance of layout.instances||[])instance.config=normalizeModuleConfig(instance.config);widgets=result.widgets;following=result.following_template;confirmed=clone(layout);history=[clone(layout)];historyIndex=0;status.textContent='';render();}catch(e){if(!disposed){status.textContent='布局读取失败：'+e.message;toolbar.querySelector('[data-canvas-action="retry"]').hidden=false;}}}
   load();
-  return ()=>{disposed=true;gesture?.();media.removeEventListener('change',change);toolbar.removeEventListener('click',action);grid.onpointerdown=null;grid.onclick=null;grid.onkeydown=null;moduleRoot.querySelectorAll('.canvas-picker,.canvas-template-dialog').forEach(d=>d.remove());};
+  return ()=>{disposed=true;gesture?.();window.removeEventListener('wb-theme-applied',onTheme);media.removeEventListener('change',change);toolbar.removeEventListener('click',action);grid.onpointerdown=null;grid.onclick=null;grid.onkeydown=null;moduleRoot.querySelectorAll('.canvas-picker,.canvas-template-dialog').forEach(d=>d.remove());};
 }

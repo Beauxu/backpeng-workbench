@@ -90,13 +90,16 @@ def validate(value, canvas_id, surface, role):
         if 'background' in config:
             if not isinstance(config['background'],str) or not __import__('re').fullmatch(r'#[0-9a-fA-F]{6}',config['background']): raise ValueError('模块背景色无效。')
             normalized_config['background']=config['background']
+        if 'backgroundNight' in config:
+            if not isinstance(config['backgroundNight'],str) or not __import__('re').fullmatch(r'#[0-9a-fA-F]{6}',config['backgroundNight']): raise ValueError('模块黑夜背景色无效。')
+            normalized_config['backgroundNight']=config['backgroundNight']
         if 'radius' in config:
             if type(config['radius']) is not int or not 0<=config['radius']<=40: raise ValueError('模块圆角无效。')
             normalized_config['radius']=config['radius']
         if 'opacity' in config:
             if type(config['opacity']) not in (int,float) or not .55<=config['opacity']<=1: raise ValueError('模块透明度无效。')
             normalized_config['opacity']=float(config['opacity'])
-        for flag in ('locked','hiddenDesktop','hiddenMobile'):
+        for flag in ('locked','lockedSize','hiddenDesktop','hiddenMobile'):
             if flag in config:
                 if type(config[flag]) is not bool: raise ValueError('模块显示设置无效。')
                 normalized_config[flag]=config[flag]

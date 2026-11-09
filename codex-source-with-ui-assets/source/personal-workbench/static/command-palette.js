@@ -34,10 +34,6 @@ const COPY = {
 const NAV_TARGETS = [
   ['overviewNav', { 'zh-CN': '个人总览', 'en-US': 'Overview' }, 'home zonglan overview'],
   ['toolboxNav', { 'zh-CN': '工具箱', 'en-US': 'Toolbox' }, 'tool gongjuxiang'],
-  ['controlNav', { 'zh-CN': 'AI 动作', 'en-US': 'AI actions' }, 'ai control dongzuo'],
-  ['searchNav', { 'zh-CN': '全局搜索', 'en-US': 'Search' }, 'search sousuo find'],
-  ['openlistNav', { 'zh-CN': '网盘管理', 'en-US': 'Cloud drive' }, 'drive openlist wangpan'],
-  ['notificationsNav', { 'zh-CN': '通知', 'en-US': 'Notifications' }, 'notice tongzhi'],
   ['settingsNav', { 'zh-CN': '设置', 'en-US': 'Settings' }, 'settings shezhi preferences'],
 ];
 
@@ -274,7 +270,7 @@ const SHORTCUT_COPY = {
 
 export function mountShortcuts({ locale = 'zh-CN' } = {}) {
   const L = SHORTCUT_COPY[locale] || SHORTCUT_COPY['zh-CN'];
-  const SEQ = { o: 'overviewNav', t: 'toolboxNav', c: 'controlNav', n: 'notificationsNav', s: 'settingsNav' };
+  const SEQ = { o: 'overviewNav', t: 'toolboxNav', c: 'hermesNav', n: 'topNotifications', s: 'settingsNav' };
   let pendingG = false;
   let gTimer = 0;
 
@@ -316,7 +312,6 @@ export function mountShortcuts({ locale = 'zh-CN' } = {}) {
     const key = event.key.toLowerCase();
     if (key === '/' ) {
       event.preventDefault();
-      document.getElementById('searchNav')?.click();
       window.setTimeout(() => document.getElementById('globalSearchInput')?.focus(), 60);
       return;
     }
