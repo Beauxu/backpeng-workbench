@@ -2,7 +2,7 @@ import { applyModuleConfigStyles, normalizeModuleConfig } from '/layout.js';
 import { openModuleSettingsDialog } from '/module-settings.js';
 
 const MODULE_STYLE_CACHE = new Set();
-const ASSET_VERSION = '20261109-ui13';
+const ASSET_VERSION = '20261109-ui15';
 const withVersion = url => `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`;
 
 function clone(value) {
@@ -66,39 +66,70 @@ function confirmAction(message, confirmLabel = '确定') {
   });
 }
 
+const MC_ICONS = {
+  plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
+  layout: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>',
+  reset: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',
+  tasks: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="m3 6 1 1 2-2"/><path d="m3 12 1 1 2-2"/><path d="m3 18 1 1 2-2"/>',
+  progress: '<path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/>',
+  habits: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/>',
+  materials: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  shortcuts: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  identity: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+};
+function mcIcon(name) {
+  const body = MC_ICONS[name] || MC_ICONS.identity;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+function moduleIconName(definition) {
+  if (definition?.icon && MC_ICONS[definition.icon]) return definition.icon;
+  const typeId = String(definition?.type_id || definition?.id || '');
+  const suffix = typeId.split('.').pop();
+  return MC_ICONS[suffix] ? suffix : 'identity';
+}
+
 function profile() {
   return matchMedia('(max-width: 760px)').matches ? 'mobile' : 'desktop';
 }
 
-export function mountModuleCanvas({ root, context, canvasId }) {
+export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
+  const options = { headerActions };
   const api = context.api;
   const escape = context.escape || ((value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])));
   const identityId = Number(context.identity.id);
   const endpoint = `/api/canvases/${encodeURIComponent(canvasId)}`;
 
+  const actionsHtml = `
+      <button class="canvas-button" type="button" data-mc-add>${mcIcon('plus')}<span>添加模块</span></button>
+      <button class="canvas-button" type="button" data-mc-edit>${mcIcon('layout')}<span>调整布局</span></button>
+      <button class="canvas-button canvas-button-quiet" type="button" data-mc-reset>${mcIcon('reset')}<span>恢复默认</span></button>`;
+  const useHeader = Boolean(options.headerActions);
   root.innerHTML = `
-    <div class="module-canvas-bar">
-      <div class="module-canvas-actions">
-        <button class="canvas-button" type="button" data-mc-add>＋ 添加模块</button>
-        <button class="canvas-button" type="button" data-mc-edit>调整布局</button>
-        <button class="canvas-button canvas-button-quiet" type="button" data-mc-reset>恢复默认</button>
-      </div>
+    ${useHeader ? '' : `<div class="module-canvas-bar">
+      <div class="module-canvas-actions">${actionsHtml}</div>
       <span class="module-canvas-status" data-mc-status></span>
-    </div>
+    </div>`}
     <div class="module-canvas-grid" data-mc-grid></div>
     <div class="module-canvas-empty" data-mc-empty hidden>
       <div class="module-canvas-empty-inner">
-        <span class="module-canvas-empty-icon">＋</span>
+        <span class="module-canvas-empty-icon">${mcIcon('plus')}</span>
         <h3>这个身份还是空的</h3>
         <p>添加待办、习惯或周进度，按你喜欢的方式摆放。</p>
         <button class="canvas-button" type="button" data-mc-empty-add>添加第一个模块</button>
       </div>
     </div>`;
 
-  const toolbar = root.querySelector('.module-canvas-bar');
+  const toolbar = useHeader ? headerActions : root.querySelector('.module-canvas-bar');
+  if (useHeader && headerActions) {
+    headerActions.classList.add('module-canvas-actions', 'module-canvas-actions-inline');
+    headerActions.innerHTML = `${actionsHtml}<span class="module-canvas-status" data-mc-status></span>`;
+  }
   const grid = root.querySelector('[data-mc-grid]');
   if (grid) grid.dataset.mcVersion = ASSET_VERSION;
-  const status = root.querySelector('[data-mc-status]');
+  const status = (useHeader ? headerActions : root).querySelector('[data-mc-status]');
   const empty = root.querySelector('[data-mc-empty]');
 
   let layout = null;
@@ -135,10 +166,11 @@ export function mountModuleCanvas({ root, context, canvasId }) {
 
   function tileHtml(item, definition) {
     return `<div class="module-tile-controls">
-        <button class="module-drag-handle" type="button" data-mc-drag title="拖动">⠿</button>
+        <button class="module-drag-handle" type="button" data-mc-drag title="拖动" aria-label="拖动">${mcIcon('grip')}</button>
+        <span class="module-tile-icon">${mcIcon(moduleIconName(definition))}</span>
         <span class="module-tile-name">${escape(item.config?.label || definition?.name || '模块')}</span>
-        <button class="module-tile-button" type="button" data-mc-settings title="设置">⚙</button>
-        <button class="module-tile-button" type="button" data-mc-remove title="移除">×</button>
+        <button class="module-tile-button" type="button" data-mc-settings title="设置" aria-label="设置">${mcIcon('settings')}</button>
+        <button class="module-tile-button module-tile-button-danger" type="button" data-mc-remove title="移除" aria-label="移除">${mcIcon('close')}</button>
       </div>
       <div class="module-tile-content" data-mc-content></div>
       <button class="module-resize-handle" type="button" data-mc-resize title="调整尺寸" aria-label="调整尺寸"></button>`;
@@ -246,7 +278,9 @@ export function mountModuleCanvas({ root, context, canvasId }) {
     grid.hidden = count === 0;
     grid.classList.toggle('is-editing', editing);
     root.classList.toggle('is-editing', editing);
-    root.querySelector('[data-mc-edit]').textContent = editing ? '完成调整' : '调整布局';
+    const editButton = toolbar.querySelector('[data-mc-edit]');
+    const editLabel = editButton?.querySelector('span');
+    if (editLabel) editLabel.textContent = editing ? '完成调整' : '调整布局';
   }
 
   function nearest(item, candidate, p) {
@@ -337,16 +371,20 @@ export function mountModuleCanvas({ root, context, canvasId }) {
     const cards = [...defs.values()].filter((definition) => definition.entry && !definition.legacy);
     const uid = `mc-picker-${Date.now()}`;
     const dialog = document.createElement('div');
-    dialog.className = 'canvas-picker mc-picker';
+    dialog.className = 'mcp-overlay';
     dialog.id = uid;
-    dialog.innerHTML = `<div class="canvas-picker-card">
-      <header><h3>添加模块</h3><button type="button" class="module-tile-button" data-picker-close>×</button></header>
-      <div class="mc-picker-list">${cards.map((definition) => {
+    dialog.innerHTML = `<div class="mcp-card">
+      <header class="mcp-head">
+        <span class="mcp-head-icon">${mcIcon('plus')}</span>
+        <div class="mcp-head-copy"><h3>添加模块</h3><p>把需要的能力放进这个身份，同一模块可以加多个。</p></div>
+        <button type="button" class="mcp-close" data-picker-close aria-label="关闭">${mcIcon('close')}</button>
+      </header>
+      <div class="mcp-list">${cards.map((definition) => {
         const used = !definition.multiple && layout.instances.some((item) => item.type_id === definition.type_id);
-        return `<button type="button" class="mc-picker-item" data-add="${escape(definition.type_id)}" ${used ? 'disabled' : ''}>
-          <span class="mc-picker-icon">${escape((definition.name || '?').slice(0, 1))}</span>
-          <span class="mc-picker-copy"><strong>${escape(definition.name)}</strong><small>${escape(definition.description || '')}</small></span>
-          <span class="mc-picker-action">${used ? '已添加' : '添加'}</span>
+        return `<button type="button" class="mcp-item" data-add="${escape(definition.type_id)}" ${used ? 'disabled' : ''}>
+          <span class="mcp-item-icon">${mcIcon(moduleIconName(definition))}</span>
+          <span class="mcp-item-copy"><strong>${escape(definition.name)}</strong><small>${escape(definition.description || '')}</small></span>
+          <span class="mcp-item-action">${used ? '已添加' : mcIcon('plus') + '添加'}</span>
         </button>`;
       }).join('') || '<p class="module-empty">没有可用的模块。</p>'}</div>
     </div>`;

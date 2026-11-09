@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261109-ui13';
+  const ASSET_VERSION = '20261109-ui15';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -772,10 +772,14 @@
       main.innerHTML='<div id="toolboxMount"></div>';
       const generation=++toolboxGeneration;
       const category=state.route.category||'';
-      import(`/toolbox.js?v=${ASSET_VERSION}`).then(({mountToolbox})=>{
+      const loadToolboxModule=async()=>{
+        try{return await import(`/toolbox.js?v=${ASSET_VERSION}`);}
+        catch(firstError){ await new Promise(resolve=>setTimeout(resolve,700)); return import(`/toolbox.js?v=${ASSET_VERSION}`); }
+      };
+      loadToolboxModule().then(({mountToolbox})=>{
         if(generation!==toolboxGeneration||state.route.kind!=='toolbox')return;
         state.toolboxCleanup=mountToolbox($('#toolboxMount'),{api,language:state.data.language||'zh-CN',deviceId:state.toolboxDeviceId,category,notify:toast,navigate:nextCategory=>{state.route={kind:'toolbox',category:nextCategory||''};render();}});
-      }).catch(error=>{console.error('Toolbox load failed:',error);main.innerHTML='<div class="toolbox-loading">Toolbox could not be loaded.</div>';});
+      }).catch(error=>{console.error('Toolbox load failed:',error);const en=(state.data?.language||'zh-CN')==='en';main.innerHTML=`<div class="toolbox-loading">${en?'Toolbox could not be loaded.':'工具箱加载失败。'}<button type="button" class="button small" id="toolboxRetry">${en?'Retry':'重试'}</button></div>`;$('#toolboxRetry')?.addEventListener('click',()=>render());});
     } else if (state.route.kind==='control') {
       main.innerHTML=renderControl();
       mountControl(main);

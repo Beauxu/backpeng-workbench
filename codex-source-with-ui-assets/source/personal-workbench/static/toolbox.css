@@ -30,3 +30,5 @@
 [data-wb-theme="night"] .toolbox-device-remove{background:#332d26;color:#8d8578}
 [data-wb-theme="night"] .toolbox-device-remove:hover{background:#3a2a2a;color:#d78f96}
 [data-wb-theme="night"] .toolbox-device-toggle{color:var(--wb-accent-strong)}
+
+.toolbox-loading { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }

@@ -5,5 +5,6 @@
   "description": "工作者身份模块，支持工作台区域的桌面与手机布局自定义。",
   "entry": "module.js",
   "style": "module.css",
-  "api_version": 1
+  "api_version": 1,
+  "icon": "tasks"
 }

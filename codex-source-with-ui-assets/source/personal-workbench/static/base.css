@@ -151,8 +151,22 @@ textarea:focus-visible,
   height: 22px;
   width: 104px;
 }
-.brand-logo-auth {
+.auth-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   margin-bottom: 16px;
+}
+.auth-app-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  display: block;
+  flex: 0 0 auto;
+  box-shadow: 0 8px 22px rgb(31 26 20 / 12%);
+}
+.brand-logo-auth {
+  margin-bottom: 0;
 }
 .brand-logo-auth svg {
   height: 30px;

@@ -95,24 +95,34 @@
 
 .identity-hero-icon,
 .identity-mini-icon,
-.plan-icon,
-.plan-icon.blue,
-.plan-icon.green,
-.plan-icon.amber,
-.plan-icon.rose {
+.plan-icon {
   background: var(--wb-orange-soft);
   color: var(--wb-accent-strong);
 }
+/* Preset identity colours keep their own pairs; only the default (violet)
+   falls back to the brand orange above. */
+.identity-mini-icon.blue, .identity-hero-icon.blue, .plan-icon.blue { background: #edf6ff; color: #4384c7; }
+.identity-mini-icon.green, .identity-hero-icon.green, .plan-icon.green { background: #edf8f3; color: #38896c; }
+.identity-mini-icon.amber, .identity-hero-icon.amber, .plan-icon.amber { background: #fff6e6; color: #a87920; }
+.identity-mini-icon.rose, .identity-hero-icon.rose, .plan-icon.rose { background: #fff0f1; color: #bd6c76; }
+html[data-wb-theme="night"] .identity-mini-icon.blue, html[data-wb-theme="night"] .identity-hero-icon.blue, html[data-wb-theme="night"] .plan-icon.blue { background: rgb(67 132 199 / 20%); color: #8fbcec; }
+html[data-wb-theme="night"] .identity-mini-icon.green, html[data-wb-theme="night"] .identity-hero-icon.green, html[data-wb-theme="night"] .plan-icon.green { background: rgb(56 137 108 / 20%); color: #86c9ae; }
+html[data-wb-theme="night"] .identity-mini-icon.amber, html[data-wb-theme="night"] .identity-hero-icon.amber, html[data-wb-theme="night"] .plan-icon.amber { background: rgb(168 121 32 / 22%); color: #e0b878; }
+html[data-wb-theme="night"] .identity-mini-icon.rose, html[data-wb-theme="night"] .identity-hero-icon.rose, html[data-wb-theme="night"] .plan-icon.rose { background: rgb(189 108 118 / 20%); color: #e3a3ab; }
 
 /* --- Tags & pills --- */
-.identity-tag,
-.identity-tag.blue,
-.identity-tag.green,
-.identity-tag.amber,
-.identity-tag.rose {
+.identity-tag {
   background: var(--wb-orange-soft);
   color: var(--wb-accent-strong);
 }
+.identity-tag.blue { background: #eef6ff; color: #3e7dc1; }
+.identity-tag.green { background: #edf8f3; color: #388a6c; }
+.identity-tag.amber { background: #fff6e6; color: #a87920; }
+.identity-tag.rose { background: #fff0f1; color: #bd6c76; }
+html[data-wb-theme="night"] .identity-tag.blue { background: rgb(67 132 199 / 20%); color: #8fbcec; }
+html[data-wb-theme="night"] .identity-tag.green { background: rgb(56 137 108 / 20%); color: #86c9ae; }
+html[data-wb-theme="night"] .identity-tag.amber { background: rgb(168 121 32 / 22%); color: #e0b878; }
+html[data-wb-theme="night"] .identity-tag.rose { background: rgb(189 108 118 / 20%); color: #e3a3ab; }
 
 .filter-pill.active,
 .language-option:hover,

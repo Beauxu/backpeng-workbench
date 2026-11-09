@@ -5,5 +5,6 @@
   "description": "以用户自定的学习方向、每周节奏和学习安排为核心的身份模块。",
   "entry": "module.js",
   "style": "module.css",
-  "api_version": 1
+  "api_version": 1,
+  "icon": "materials"
 }

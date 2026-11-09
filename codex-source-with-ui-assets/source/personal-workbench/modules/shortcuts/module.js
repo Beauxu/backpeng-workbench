@@ -1,4 +1,4 @@
-import {copyFor, classify, isBaiduMountPath} from '/modules/shared/learning-copy.js?v=20261109-ui13';
+import {copyFor, classify, isBaiduMountPath} from '/modules/shared/learning-copy.js?v=20261109-ui15';
 
 export default {
   id: 'shortcuts',

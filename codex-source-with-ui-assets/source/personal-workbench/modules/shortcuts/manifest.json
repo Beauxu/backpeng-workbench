@@ -5,13 +5,25 @@
   "description": "把常用课程文件和文件夹固定在这里，一键打开。",
   "kind": "card",
   "api_version": 2,
-  "surface": ["identity"],
+  "surface": [
+    "identity"
+  ],
   "multiple": true,
-  "default_size": {"w": 5, "h": 8},
+  "default_size": {
+    "w": 5,
+    "h": 8
+  },
   "entry": "module.js",
   "style": "module.css",
   "settings": [
-    {"key": "title", "type": "text", "label": "标题", "maxlength": 40, "default": "快捷访问"}
+    {
+      "key": "title",
+      "type": "text",
+      "label": "标题",
+      "maxlength": 40,
+      "default": "快捷访问"
+    }
   ],
-  "views": []
+  "views": [],
+  "icon": "shortcuts"
 }

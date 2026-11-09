@@ -1,4 +1,4 @@
-import {copyFor, classify, formatSize, safeEntryName, isBaiduMountPath, buildPath, PAGE_SIZE, OPENLIST_URL} from '/modules/shared/learning-copy.js?v=20261109-ui13';
+import {copyFor, classify, formatSize, safeEntryName, isBaiduMountPath, buildPath, PAGE_SIZE, OPENLIST_URL} from '/modules/shared/learning-copy.js?v=20261109-ui15';
 
 export default {
   id: 'materials',

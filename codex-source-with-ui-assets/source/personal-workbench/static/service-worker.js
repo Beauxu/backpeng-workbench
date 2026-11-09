@@ -4,11 +4,11 @@
 // 职责：① Web Push 通知（原有）② PWA 应用壳离线兜底
 // 缓存策略刻意保守：只缓存壳与静态资源，绝不缓存 API / 反代（/ekko、/openlist、/hermes）。
 
-const SHELL_CACHE = 'wb-shell-v3';
+const SHELL_CACHE = 'wb-shell-v4';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
-  '/favicon.svg',
+  '/favicon.png',
   '/manifest.webmanifest',
   '/icon-192.png',
 ];
