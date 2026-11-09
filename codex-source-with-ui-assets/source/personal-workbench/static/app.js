@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261109-ui1';
+  const ASSET_VERSION = '20261109-ui3';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -138,23 +138,33 @@
   };
 
   const ICONS = {
-    home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/><path d="M9 21v-6h6v6"/>',
-    grad:'<path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c3.2 2.7 8.8 2.7 12 0v-5M22 9v6"/><path d="M22 15l-1.5 2"/>',
-    briefcase:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M10 12v2h4v-2"/>',
-    plus:'<path d="M12 5v14M5 12h14"/>', search:'<circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.3 4.3"/>',
-    bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
-    settings:'<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/>',
-    globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
-    doc:'<path d="M6 3h9l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5M8 12h8M8 16h8"/>',
-    chart:'<path d="M4 19V9M10 19V4M16 19v-7M22 19V7"/>', spark:'<path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
-    calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>', chevron:'<path d="m9 18 6-6-6-6"/>',
-    check:'<path d="m5 12 4 4L19 6"/>', trash:'<path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3"/>',
-    user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', edit:'<path d="m15 5 4 4M4 20l4-.8L19 8l-3-3L5 16z"/>',
-    arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>', close:'<path d="m6 6 12 12M18 6 6 18"/>',
-    lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
-    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', refresh:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.7 9A7 7 0 0 1 18.3 7L20 12M4 12l1.7 5a7 7 0 0 0 12.6-2"/>',
-    cloud:'<path d="M7 19h10a4 4 0 0 0 .5-8A5.5 5.5 0 0 0 7 9.5 4.5 4.5 0 0 0 7 19Z"/><path d="M12 12v6M9.5 15 12 12l2.5 3"/>',
-    book:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 5.5v16.5M8 7h8M8 11h8"/>', moon:'<path d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/>', sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'
+    arrow:'<path d="M5 12h14m-7-7l7 7l-7 7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    bell:'<path d="M10.268 21a2 2 0 0 0 3.464 0m-10.47-5.674A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    book:'<path d="M16 12v4m0-10V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2m9 0a2 2 0 0 1 1.414.586l3 3A2 2 0 0 1 22 11v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 .586-1.414l3-3A2 2 0 0 1 7 6zM2 14h20M8 12v4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    briefcase:'<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path><rect height="14" rx="2" width="20" x="2" y="6"></rect>',
+    calendar:'<path d="M8 2v3m8-3v3"></path><rect height="18" rx="2" width="18" x="3" y="3"></rect><path d="M3 9h18"></path>',
+    chart:'<path d="M3 3v16a2 2 0 0 0 2 2h16m-3-4V9m-5 8V5M8 17v-3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    check:'<path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    chevron:'<path d="m9 18l6-6l-6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    clock:'<circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path>',
+    cloud:'<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    doc:'<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5M10 9H8m8 4H8m8 4H8"></path>',
+    edit:'<path d="M13 21h8m.174-14.188a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    globe:'<circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20M2 12h20"></path>',
+    home:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>',
+    moon:'<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    plus:'<path d="M5 12h14m-7-7v14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    refresh:'<path d="M3 12a9 9 0 0 1 9-9a9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5m5 4a9 9 0 0 1-9 9a9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path>',
+    search:'<path d="m21 21l-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle>',
+    settings:'<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0a2.34 2.34 0 0 0 3.319 1.915a2.34 2.34 0 0 1 2.33 4.033a2.34 2.34 0 0 0 0 3.831a2.34 2.34 0 0 1-2.33 4.033a2.34 2.34 0 0 0-3.319 1.915a2.34 2.34 0 0 1-4.659 0a2.34 2.34 0 0 0-3.32-1.915a2.34 2.34 0 0 1-2.33-4.033a2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle>',
+    ai:'<path d="M12 8V4H8"></path><rect height="12" rx="2" width="16" x="4" y="8"></rect><path d="M2 14h2m16 0h2m-7-1v2m-6-2v2"></path>',
+    trash:'<path d="M10 11v6m4-6v6m5-11v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    user:'<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle>',
+    grad:'<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0zM22 10v6"></path><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"></path>',
+    close:'<path d="M18 6L6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
+    lock:'<rect height="11" rx="2" ry="2" width="18" x="3" y="11"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>',
+    sun:'<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>',
+    monitor:'<rect height="14" rx="2" width="20" x="2" y="3"></rect><path d="M8 21h8m-4-4v4"></path>',
   };
   const state = {data:null, modules:[], moduleImplementations:{}, route:{kind:'overview'}, hermesContext:{kind:'overview',identityId:null}, hermesFrameContextKey:'', hermesFrameURL:'', hermesRequestSeq:0, hermesLoading:false, query:'', taskFilter:'all', showAllTasks:false, identityFilter:'open', identityShowAll:false, aiConfig:null, aiText:'', aiIsRemote:false, aiChatQuestion:'', aiChatAnswer:'', aiChatSources:[], aiChatError:'', aiChatLoading:false, aiPilotLoading:false,  aiPilotAnswer:'',  aiPilotSources:[], aiPilotTimings:null, aiPilotError:'', aiAgentQuestion:'', aiAgentAnswer:'', aiAgentTools:[], aiAgentToolEvents:[], aiAgentError:'', aiAgentLoading:false, aiAgentRequestId:0, isLoading:false, activeModule:null, activeModuleContext:null, activeModuleCleanup:null, moduleAbortController:null, notifications:[], unreadNotifications:0, push:{supported:false,active:false,busy:false}};
   const HERMES_CONTEXT_TIMEOUT_MS = 15000;
@@ -361,7 +371,7 @@
     de:{learner:{created:'Lernschritt hinzugefügt',updated:'Lernschritt aktualisiert',deleted:'Lernschritt gelöscht'},worker:{created:'Arbeitsaufgabe hinzugefügt',updated:'Arbeitsaufgabe aktualisiert',deleted:'Arbeitsaufgabe gelöscht'}}
   };
   const identityAction = (item,action,fallback) => IDENTITY_ACTION_COPY[state.data?.language || 'zh-CN']?.[item?.module_id]?.[action] || fallback;
-  const icon = (name, extra='') => `<svg ${extra} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.spark}</svg>`;
+  const icon = (name, extra='') => `<svg ${extra} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.ai}</svg>`;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const locale = () => ({'zh-CN':'zh-CN',en:'en-US',ja:'ja-JP',ko:'ko-KR',fr:'fr-FR',es:'es-ES',de:'de-DE'}[state.data?.language || 'zh-CN']);
   const identity = id => state.data?.identities.find(x => Number(x.id) === Number(id));
@@ -839,7 +849,7 @@
     return `<section class="hero"><div class="hero-copy"><h1>${esc(t('overview'))}</h1><p>${esc(t('overviewSubtitle'))}</p></div><div class="hero-aside"><div class="hero-motto">${esc(t('greeting'))}<br><span class="hero-divider-mark">—</span></div>${heroArt()}</div></section>
       <button type="button" class="card openlist-card" data-open-openlist><span class="openlist-card-icon">${icon('cloud')}</span><span class="openlist-card-copy"><strong>${esc(openlistCopy('title'))}</strong><span>${esc(openlistCopy('description'))}</span></span><span class="openlist-card-action">${esc(openlistCopy('action'))} ${icon('arrow')}</span></button>
       <div class="overview-grid">
-	      <section class="card ai-card"><div class="ai-symbol">${icon('spark')}</div><div class="ai-body"><div class="ai-card-head"><h2>${esc(t('aiOverview'))}</h2><span class="ai-status ${connected?'connected':''}">${esc(connected?t('aiConfigured'):t('aiLocal'))}</span></div><p class="ai-description">${esc(t('aiAggregated'))}</p><p class="ai-summary" id="aiSummaryText">${esc(summary)}</p><div class="ai-agent-pilot" id="aiAgentPilot"><div class="ai-agent-heading"><strong>${esc(hac('title'))}</strong><span class="ai-agent-badge">${esc(hac('badge'))}</span></div><p class="ai-agent-description">${esc(hac('description'))}</p>${connected?`<form class="ai-chat-form ai-agent-form" id="aiAgentForm"><input id="aiAgentInput" class="ai-chat-input" maxlength="1000" value="${esc(state.aiAgentQuestion)}" placeholder="${esc(hac('placeholder'))}" aria-label="${esc(hac('placeholder'))}" ${state.aiAgentLoading?'disabled':''}><button class="button subtle small" type="submit" ${state.aiAgentLoading?'disabled':''}>${esc(state.aiAgentLoading?hac('asking'):hac('ask'))}</button></form><div class="ai-chat-reply" id="aiAgentReply" aria-live="polite">${renderAiAgentReply()}</div>`:`<p class="ai-agent-connect">${esc(hac('connect'))}</p>`}</div>${connected?`<form class="ai-chat-form" id="aiChatForm"><input id="aiChatInput" class="ai-chat-input" maxlength="2000" value="${esc(state.aiChatQuestion)}" placeholder="${esc(ac('placeholder'))}" aria-label="${esc(ac('placeholder'))}"><button class="button subtle small" type="submit">${esc(ac('ask'))}</button></form><div class="ai-chat-reply" id="aiChatReply">${renderAiChatReply()}</div>`:''}</div><div class="ai-card-actions"><button class="button subtle small" id="runAiBtn">${icon('spark')}${esc(t('runAI'))}</button></div></section>
+	      <section class="card ai-card"><div class="ai-symbol">${icon('ai')}</div><div class="ai-body"><div class="ai-card-head"><h2>${esc(t('aiOverview'))}</h2><span class="ai-status ${connected?'connected':''}">${esc(connected?t('aiConfigured'):t('aiLocal'))}</span></div><p class="ai-description">${esc(t('aiAggregated'))}</p><p class="ai-summary" id="aiSummaryText">${esc(summary)}</p><div class="ai-agent-pilot" id="aiAgentPilot"><div class="ai-agent-heading"><strong>${esc(hac('title'))}</strong><span class="ai-agent-badge">${esc(hac('badge'))}</span></div><p class="ai-agent-description">${esc(hac('description'))}</p>${connected?`<form class="ai-chat-form ai-agent-form" id="aiAgentForm"><input id="aiAgentInput" class="ai-chat-input" maxlength="1000" value="${esc(state.aiAgentQuestion)}" placeholder="${esc(hac('placeholder'))}" aria-label="${esc(hac('placeholder'))}" ${state.aiAgentLoading?'disabled':''}><button class="button subtle small" type="submit" ${state.aiAgentLoading?'disabled':''}>${esc(state.aiAgentLoading?hac('asking'):hac('ask'))}</button></form><div class="ai-chat-reply" id="aiAgentReply" aria-live="polite">${renderAiAgentReply()}</div>`:`<p class="ai-agent-connect">${esc(hac('connect'))}</p>`}</div>${connected?`<form class="ai-chat-form" id="aiChatForm"><input id="aiChatInput" class="ai-chat-input" maxlength="2000" value="${esc(state.aiChatQuestion)}" placeholder="${esc(ac('placeholder'))}" aria-label="${esc(ac('placeholder'))}"><button class="button subtle small" type="submit">${esc(ac('ask'))}</button></form><div class="ai-chat-reply" id="aiChatReply">${renderAiChatReply()}</div>`:''}</div><div class="ai-card-actions"><button class="button subtle small" id="runAiBtn">${icon('ai')}${esc(t('runAI'))}</button></div></section>
        <section class="card section-card"><div class="section-heading"><span class="section-heading-icon">${icon('doc')}</span><h2>${esc(t('pendingTasks'))}</h2><span class="section-count">${open.length}</span><div class="filter-pills">${filters.map(f=>`<button class="filter-pill ${String(state.taskFilter)===String(f.id)?'active':''}" data-task-filter="${esc(f.id)}">${esc(f.label)} ${f.count}</button>`).join('')}</div></div><div class="task-list">${taskRows(display,{showIdentity:true,showArrow:true,empty:open.length?t('noResults'):t('emptyTasks')})}</div>${filtered.length>display.length?`<button class="tasks-more" id="showAllTasks">${esc(t('allTasks'))} · ${filtered.length} →</button>`:''}</section>
        <section class="card section-card"><div class="section-heading"><span class="section-heading-icon">${icon('chart')}</span><h2>${esc(t('weeklyPlan'))}</h2><span class="heading-spacer"></span><button class="tasks-more" id="viewAllPlans">${esc(t('allPlans'))} ${icon('chevron')}</button></div><div class="plan-list">${state.data.identities.map(planCard).join('')||`<div class="empty-state">${esc(t('overviewEmpty'))}</div>`}</div></section>
       </div>`;
@@ -1760,9 +1770,9 @@
   }
   async function runAi() {
     if(!state.aiConfig?.configured){openSettings();return;}
-    const button=$('#runAiBtn');if(button){button.disabled=true;button.innerHTML=`${icon('spark')}${esc(t('generating'))}`;}
+    const button=$('#runAiBtn');if(button){button.disabled=true;button.innerHTML=`${icon('ai')}${esc(t('generating'))}`;}
     try{const result=await api('/api/ai/summary','POST',{});state.aiText=result.summary;state.aiIsRemote=true;render();}
-    catch(err){toast(`${t('aiFailed')}: ${err.message}`,'error');if(button){button.disabled=false;button.innerHTML=`${icon('spark')}${esc(t('runAI'))}`;}}
+    catch(err){toast(`${t('aiFailed')}: ${err.message}`,'error');if(button){button.disabled=false;button.innerHTML=`${icon('ai')}${esc(t('runAI'))}`;}}
   }
 
   async function askAiWithWebSearch(form) {
