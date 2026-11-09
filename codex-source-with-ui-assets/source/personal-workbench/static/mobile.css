@@ -320,9 +320,20 @@
     height: 19px;
   }
 
-  /* ---------- 13. 顶栏瘦身：主题在「设置」抽屉里有入口，手机上不必重复占位 ---------- */
+  /* ---------- 13. 顶栏瘦身：手机上只留 铃铛/主题/添加；工具箱与设置收进底栏 ---------- */
   .top-actions .theme-toggle {
+    display: grid;
+  }
+  .top-actions .toolbox-action,
+  .top-actions #topSettings {
     display: none;
+  }
+  .mobile-nav {
+    justify-content: space-around;
+  }
+  .mobile-nav-item {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   /* ---------- 14. 主题三选一：两列留一个孤格，改成三等分一行 ---------- */

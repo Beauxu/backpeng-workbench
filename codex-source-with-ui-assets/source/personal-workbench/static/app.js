@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261109-ui15';
+  const ASSET_VERSION = '20261109-ui17';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -412,7 +412,6 @@
     const activeIdentity=state.route.kind==='identity'?identity(state.route.id):null;
     const addLabel=activeIdentity?identityTerm(activeIdentity,'addTask'):t('addTask');
     $('#quickAddBtn').title = addLabel; $('#quickAddBtn').setAttribute('aria-label', addLabel);
-    $('#mobileAddBtn').setAttribute('aria-label',addLabel);
     $('#topNotifications').title=t('notifications'); $('#topSettings').title=t('settings');
     document.title='backon';
     document.documentElement.lang=state.data.language || 'zh-CN';
@@ -427,6 +426,7 @@
     const toolboxLabel=TOOLBOX_LABELS[state.data.language]||TOOLBOX_LABELS['zh-CN'];
     $('#toolboxNavLabel').textContent=toolboxLabel; $('#toolboxNav').setAttribute('aria-label',toolboxLabel);
     $('#topToolbox').title=toolboxLabel; $('#topToolbox').setAttribute('aria-label',toolboxLabel);
+    const mobileToolboxLabel=$('#mobileToolboxLabel'); if(mobileToolboxLabel) mobileToolboxLabel.textContent=toolboxLabel;
     $$('[data-openlist-copy="title"]').forEach(el=>{el.textContent=openlistCopy('title');});
   }
   let trustedUi;
@@ -666,9 +666,9 @@
     $('#hermesNav').classList.toggle('active',state.route.kind==='hermes');
     $('#settingsNav').classList.toggle('active',state.route.kind==='settings');
     $('#topSettings').classList.toggle('active',state.route.kind==='settings');
-    const toolsActive=state.route.kind==='toolbox'; $('#toolboxNav').classList.toggle('active',toolsActive); $('#topToolbox').classList.toggle('active',toolsActive);
+    const toolsActive=state.route.kind==='toolbox'; $('#toolboxNav').classList.toggle('active',toolsActive); $('#topToolbox').classList.toggle('active',toolsActive); $('#mobileToolboxNav')?.classList.toggle('active',toolsActive);
     $$('.mobile-nav-item').forEach(x=>x.classList.remove('active'));
-    const mobileRoute=state.route.kind==='overview'?'[data-mobile-route="overview"]':state.route.kind==='search'?'#globalSearchInput':state.route.kind==='identity'?'#mobileIdentityNav':state.route.kind==='hermes'?'#mobileAiNav':null;
+    const mobileRoute=state.route.kind==='overview'?'[data-mobile-route="overview"]':state.route.kind==='search'?'#globalSearchInput':state.route.kind==='identity'?'#mobileIdentityNav':state.route.kind==='hermes'?'#mobileAiNav':state.route.kind==='toolbox'?'#mobileToolboxNav':null;
     if(mobileRoute) $(mobileRoute)?.classList.add('active');
     const mobileIdentity=state.route.kind==='identity'?identity(state.route.id):null;
     $('#mobileIdentityNav').querySelector('[data-i18n]').textContent=mobileIdentity?.name||t('identities');
@@ -1887,7 +1887,7 @@
   const goControl=()=>{state.route={kind:'control'};state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;render();};
   $('#addIdentityBtn').addEventListener('click',()=>openIdentityModal());
   $('#quickAddBtn').addEventListener('click',()=>openQuickAdd());
-  $('#mobileAddBtn').addEventListener('click',()=>openQuickAdd());
+  $('#mobileToolboxNav').addEventListener('click',goToolbox);
   $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>{
     // Three-state cycle over the stored preference: auto → light → night → auto.
     const pref=document.documentElement.dataset.wbThemePreference||'auto';
