@@ -69,6 +69,48 @@
 - `studio_security.ts.patched`
 - `index.js.patched`（13,492,987 B，sha256 前缀 `2fc4717d`）
 
+## 2026-11-07 打开慢修复（三处）
+
+起因：经工作台 iframe 打开 AI 页实测 3.7MB 首屏、`hermes.png` 991KB 且 `Cache-Control: max-age=0`（每次重下）。
+
+| 文件 | 改动 |
+| --- | --- |
+| `packages/client/public/coding-agents/hermes.png` | 1254² 968KB → 256² 25.8KB（显示 42px，原图备份在 `artifacts/ekko-image-originals/`） |
+| `packages/client/public/logo.png`、`coding-agents/ekko-agent.png` | 129KB → 63.6KB（同尺寸量化优化） |
+| `packages/server/src/modules/studio/middleware/static-cache.ts` | 新增媒体类静态资源 `Cache-Control: public, max-age=86400`（原先落到 koa-send 默认 max-age=0） |
+| `packages/server/src/modules/studio/services/notifications/announcements.ts` | 上游公告接口加 5 分钟 per-locale 内存缓存 |
+| `packages/client/public/person/**/*.gif` | 66 个 person 动图 360/240 → 96px、128 色、保留全帧；55.5MB → 9.2MB，首屏 `person/idle.gif` 483KB → 141KB（显示最大 48px，96px 是 2x；原图备份 `artifacts/ekko-image-originals/person/`） |
+
+验证（清浏览器缓存后进入 AI 页）：首屏 3764KB → 2177KB；暖缓存 177KB；`hermes.png` 26KB、`person/idle.gif` 141KB，均单次下载后按缓存头复用。
+生产同步前同样跑 `./verify_ekko_patches.sh <产物路径>`。
+
+## 2026-11-07 删除公告机制（用户要求"公告栏全删"）
+
+前端：`App.vue` 移除 `StudioAnnouncementPrompt` 的异步组件与模板挂载；删除 `components/layout/StudioAnnouncementPrompt.vue`、`api/studio/announcements.ts`。
+服务端：删除 `modules/studio/routes/announcements.ts`、`controllers/announcements.ts`、`services/notifications/announcements.ts`，并从 `bootstrap/routes.ts` 摘掉注册。
+测试：删除 `tests/client/studio-announcements.test.ts`、`tests/server/studio-announcements.test.ts`、`tests/e2e/studio-announcements.spec.ts`，并从 `tests/e2e/fixtures.ts` 移除路由拦截。
+i18n 的 `announcements` 文案键保留（组件已不存在，无渲染入口）。
+
+验证：进入 AI 页 12s 观察 —— 无 `studio-announcement` 元素、无 `/api/studio/announcements` 请求、无失败请求。
+
+### ⚠️ 前端构建必须带 base
+
+`vite.config.lowmem.ts` 的 `base` 取 `process.env.STUDIO_BASE_PATH || '/'`。工作台把 Ekko 挂在 `/ekko/`，因此构建命令必须是：
+
+```
+STUDIO_BASE_PATH=/ekko/ npx vite build --config vite.config.lowmem.ts
+```
+
+漏掉变量会产出 `/assets/js/...` 的绝对路径，iframe 里全部 404、页面停在"正在打开 AI 会话…"（2026-11-07 踩过一次）。
+
+## 2026-11-07 生产同步记录（打开慢修复 + 公告删除）
+
+备份 `/srv/workbench/backups/sync-20261107T162754Z`：只备 6 个将被覆盖的文件（`index.html`、`logo.png`、`coding-agents/{hermes,ekko-agent}.png`、`dist/server/index.js`、`personal-workbench/ekko_proxy.py`），共 15MB。person 的 66 个 gif 未备份——回滚不需要它们（新旧只是尺寸差异，语义等价）。
+
+传输：`tar czf -` 流式覆盖 `dist/client`（8 秒），`cat >` 写 `index.js` 与 `ekko_proxy.py`，md5 双端对比一致。`systemctl restart wb-stack`，24 秒内 200。
+
+生产实测：清缓存首屏 **2277KB**（同步前 3764KB）、`hermes.png` 26K、`person/idle.gif` 141K、无公告弹窗与公告请求、无失败请求。
+
 ## 长期建议
 
 ~~给 `ekko-studio` 建一个独立 git 仓库~~ → 2026-11-03 已完成：整个项目纳入
