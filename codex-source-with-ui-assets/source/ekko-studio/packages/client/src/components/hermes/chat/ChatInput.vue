@@ -1333,7 +1333,7 @@ function openAttachmentPreview(attachment: Attachment) {
         class="input-textarea"
         dir="auto"
         :style="textareaHeight ? { height: textareaHeight + 'px' } : {}"
-        :placeholder="t('chat.inputPlaceholder')"
+        :placeholder="isMobileViewport ? t('chat.inputPlaceholderMobile', t('chat.inputPlaceholder')) : t('chat.inputPlaceholder')"
         rows="1"
         @keydown="handleKeydown"
         @compositionstart="handleCompositionStart"
@@ -2140,6 +2140,17 @@ function openAttachmentPreview(attachment: Attachment) {
   .chat-input-area {
     --voice-overlay-mobile-bottom-offset: 146px;
     padding: 6px 8px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  /* 手机端底部工具条只留图标：带文字时会把发送按钮挤出屏幕 */
+  .input-settings-label,
+  .input-model-label,
+  .reasoning-effort-label,
+  .approval-mode-label,
+  .toolbar-chevron {
+    display: none;
+  }
+  .input-top-bar {
+    gap: 2px;
   }
 
   .input-top-bar {

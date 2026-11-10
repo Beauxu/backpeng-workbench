@@ -38,6 +38,7 @@ import { navigationRailKey } from "@/composables/useNavigationRail";
 import { pageHeaderTargetKey } from "@/composables/usePageHeader";
 import { mobileNavigationKey } from "@/composables/usePageSidebar";
 import HeaderSidebarToggle from "@/components/layout/HeaderSidebarToggle.vue";
+import WorkbenchReturnPill from "@/components/layout/WorkbenchReturnPill.vue";
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH, sidebarMaxWidth } from "@/utils/sidebar-width";
 
 const StudioNavigationRail = defineAsyncComponent(
@@ -89,9 +90,7 @@ const RuntimeRestartPrompt = defineAsyncComponent(
 const ComputerUsePermissionPrompt = defineAsyncComponent(
   async () => (await import('@/components/ekko/ComputerUsePermissionPrompt.vue')).default,
 );
-const StudioAnnouncementPrompt = defineAsyncComponent(
-  async () => (await import('@/components/layout/StudioAnnouncementPrompt.vue')).default,
-);
+
 
 const {
   isDark,
@@ -308,6 +307,7 @@ useKeyboard();
   >
     <NMessageProvider>
       <AuthEventListener />
+      <WorkbenchReturnPill />
       <NDialogProvider>
         <NNotificationProvider>
           <div
@@ -427,9 +427,6 @@ useKeyboard();
           />
           <ComputerUsePermissionPrompt
             v-if="!isLoginPage && !isInviteOnlyPage && desktopBridge()?.computerUsePermissions?.claimReminder"
-          />
-          <StudioAnnouncementPrompt
-            v-if="!isLoginPage && !isInviteOnlyPage && !isStandaloneChatPage"
           />
         </NNotificationProvider>
       </NDialogProvider>
@@ -972,5 +969,13 @@ useKeyboard();
   border-bottom: var(--border-width, 1px) solid #fde68a;
   text-align: center;
   line-height: var(--line-height, 1.4);
+}
+
+// 窄屏不显示 Node 版本告警：手机上无法处理，且它会盖住固定定位的汉堡按钮（z-index 100 > 99），
+// 导致会话列表入口点不到。桌面端保留原样。
+@media (max-width: 768px) {
+  .node-warning-bar {
+    display: none;
+  }
 }
 </style>

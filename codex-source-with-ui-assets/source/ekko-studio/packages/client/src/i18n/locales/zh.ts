@@ -1117,6 +1117,7 @@ export default {
     outlineEmpty: '暂无会话内容',
     outlineUserQuestion: '用户问题',
     inputPlaceholder: '输入消息... (Enter 发送，Shift+Enter 换行)',
+    inputPlaceholderMobile: '输入消息…',
     inputHeightResizeHint: '拖拽调整聊天输入框高度，双击恢复自动高度。',
     slashCommandArgs: {
       message: '<消息>',
