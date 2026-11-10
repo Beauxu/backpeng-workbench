@@ -617,7 +617,10 @@ def initialize_db() -> None:
                 file_name TEXT,
                 file_size INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
-                expires_at TEXT NOT NULL
+                expires_at TEXT NOT NULL,
+                external_url TEXT,
+                external_id TEXT,
+                external_owner TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_toolbox_items_expiry ON toolbox_items(expires_at);
             CREATE TABLE IF NOT EXISTS toolbox_recipients (
@@ -690,6 +693,10 @@ def initialize_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_habit_logs_instance
                 ON habit_logs(identity_id, instance_id, log_date);
         """)
+        toolbox_columns = {row[1] for row in conn.execute("PRAGMA table_info(toolbox_items)")}
+        for column in ("external_url", "external_id", "external_owner"):
+            if column not in toolbox_columns:
+                conn.execute(f"ALTER TABLE toolbox_items ADD COLUMN {column} TEXT")
         identity_columns = {row[1] for row in conn.execute("PRAGMA table_info(identities)")}
         if "module_id" not in identity_columns:
             conn.execute("ALTER TABLE identities ADD COLUMN module_id TEXT NOT NULL DEFAULT 'identity'")
@@ -1119,6 +1126,14 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         return workspace_dir() / 'toolbox-files' if _WORKSPACE_DIR.get() else TOOLBOX_FILES_DIR
 
     toolbox_db_connect = staticmethod(db_connect)
+
+    def toolbox_signing_key(self) -> bytes:
+        """HMAC key for the short-lived cloud-upload tickets (never leaves RAM)."""
+        try:
+            material = KEY_PATH.read_bytes()
+        except OSError:
+            material = b""
+        return hashlib.sha256(b"toolbox-cloud-link-v1:" + material).digest()
 
     def handle_one_request(self):
         context = _WORKSPACE_DIR.set(None)
@@ -1550,6 +1565,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/toolbox/sent":
                 self.list_toolbox_sent()
                 return
+            if path == "/api/toolbox/cloud":
+                self.get_toolbox_cloud_status()
+                return
             if path.startswith("/api/toolbox/items/") and path.endswith("/content"):
                 self.get_toolbox_item_content(path[len("/api/toolbox/items/"):-len("/content")].strip("/"), False)
                 return
@@ -1804,6 +1822,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path == "/api/toolbox/upload":
             self.upload_toolbox_file()
             return
+        if path == "/api/toolbox/cloud/init":
+            self.init_toolbox_cloud_upload()
+            return
         try:
             data = self.body_json(512 if path in {"/api/hermes/diagnostics/start", "/api/hermes/diagnostics/event"} else None)
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -1869,6 +1890,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.login(data)
         elif path == "/api/logout":
             self.logout()
+        elif path == "/api/toolbox/cloud/parts":
+            self.toolbox_cloud_parts(data if isinstance(data, dict) else {})
+        elif path == "/api/toolbox/cloud/complete":
+            self.complete_toolbox_cloud_upload(data if isinstance(data, dict) else {})
         elif path == "/api/toolbox/devices":
             self.register_toolbox_device(data)
         elif path == "/api/notifications":

@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261109-ui17';
+  const ASSET_VERSION = '20261110-ui26';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -778,7 +778,7 @@
       };
       loadToolboxModule().then(({mountToolbox})=>{
         if(generation!==toolboxGeneration||state.route.kind!=='toolbox')return;
-        state.toolboxCleanup=mountToolbox($('#toolboxMount'),{api,language:state.data.language||'zh-CN',deviceId:state.toolboxDeviceId,category,notify:toast,navigate:nextCategory=>{state.route={kind:'toolbox',category:nextCategory||''};render();}});
+        state.toolboxCleanup=mountToolbox($('#toolboxMount'),{api,language:state.data.language||'zh-CN',deviceId:state.toolboxDeviceId,category,notify:toast,confirm:confirmAction,navigate:nextCategory=>{state.route={kind:'toolbox',category:nextCategory||''};render();}});
       }).catch(error=>{console.error('Toolbox load failed:',error);const en=(state.data?.language||'zh-CN')==='en';main.innerHTML=`<div class="toolbox-loading">${en?'Toolbox could not be loaded.':'工具箱加载失败。'}<button type="button" class="button small" id="toolboxRetry">${en?'Retry':'重试'}</button></div>`;$('#toolboxRetry')?.addEventListener('click',()=>render());});
     } else if (state.route.kind==='control') {
       main.innerHTML=renderControl();

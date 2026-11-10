@@ -1,6 +1,11 @@
 // Shared module canvas. State belongs to this mount, never to another account.
-import {openModuleConfigDialog, normalizeModuleConfig, applyModuleConfigStyles} from '/layout.js';
+import {normalizeModuleConfig, applyModuleConfigStyles} from '/layout.js';
+import {openModuleSettingsDialog} from '/module-settings.js';
 const CANVAS_CONFIG_COPY={cfgTitle:'模块设置',cfgName:'名称',cfgAppearance:'外观',cfgShell:'外壳',cfgAccent:'强调色',cfgBackground:'背景色',cfgRadius:'圆角',cfgOpacity:'透明度',cfgBehavior:'行为',cfgLocked:'锁定位置',cfgLockedSize:'锁定尺寸',cfgNote:'只影响当前页面模块的显示与排布，不会修改业务数据。',cfgSave:'保存',cfgCancel:'取消',cfgReset:'重置此项',shellSolid:'实心',shellSoft:'柔和',shellGlass:'玻璃',shellOutline:'描边',cfgDay:'白天',cfgNight:'黑夜',cfgBackgroundNight:'黑夜背景色'};
+const CANVAS_ICONS={plus:'<path d="M12 5v14M5 12h14"/>',block:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8"/>',close:'<path d="M6 6l12 12M18 6L6 18"/>',grip:'<circle cx="9" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',settings:'<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',close:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'};
+const escHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const canvasIcon=name=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CANVAS_ICONS[name]||CANVAS_ICONS.settings}</svg>`;
+const CANVAS_CONTROLS_HTML=`<button class="module-drag-handle" type="button" data-canvas-drag aria-label="移动模块" title="移动模块">${canvasIcon('grip')}</button><span class="module-tile-name" data-canvas-name></span><button class="module-tile-button" type="button" data-canvas-config aria-label="模块设置" title="模块设置">${canvasIcon('settings')}</button><button class="module-tile-button module-tile-button-danger" type="button" data-canvas-remove aria-label="移除模块" title="移除模块">${canvasIcon('close')}</button>`;
 export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   let disposed=false,editing=false,layout=null,confirmed=null,widgets=[],following=false,busy=false,gesture=null,history=[],historyIndex=-1;
   let mobile=matchMedia('(max-width:760px)').matches;
@@ -11,15 +16,19 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   const toolbar=document.createElement('div'); toolbar.className='canvas-toolbar wb-layout-bar';
   toolbar.innerHTML='<span class="wb-layout-scope" data-canvas-profile></span><button type="button" class="wb-layout-btn is-primary" data-canvas-action="edit" aria-pressed="false">调整布局</button><button type="button" class="wb-layout-btn" data-canvas-action="add" hidden>添加模块</button><button type="button" class="wb-layout-btn" data-canvas-action="undo" disabled>撤销</button><button type="button" class="wb-layout-btn" data-canvas-action="redo" disabled>重做</button><button type="button" class="wb-layout-btn is-ghost" data-canvas-action="reset" hidden>恢复默认</button><button type="button" class="wb-layout-btn" data-canvas-action="retry" hidden>重试加载</button><label class="wb-layout-check"><input type="checkbox" data-canvas-overlap>允许重叠</label><details class="wb-layout-more" hidden><summary aria-label="更多操作">⋯</summary><div class="wb-layout-more-menu" data-canvas-template></div></details><span class="wb-layout-status" role="status" data-canvas-status></span>';
   const grid=document.createElement('div');grid.className='canvas-grid';
-  heading.after(toolbar,grid);
+  // The layout controls sit on the same row as the page heading when the page
+  // provides a slot for them; otherwise they keep their own toolbar row.
+  const slot=heading.querySelector?.('[data-canvas-slot]');
+  if(slot)slot.append(toolbar);else heading.after(toolbar);
+  heading.after(grid);
   const originalParents=new Set(cards.map(c=>c.element?.parentElement).filter(Boolean));
   const nodes=new Map();
   const configs=new Map();
-  for(const card of cards){if(!card.element)continue;const tile=document.createElement('section');tile.className='canvas-tile';tile.hidden=true;tile.dataset.canvasKey=card.key;
-    const controls=document.createElement('div');controls.className='canvas-controls';
-    controls.innerHTML='<button type="button" data-canvas-drag aria-label="移动模块">⠿</button><span data-canvas-name></span><button type="button" data-canvas-up aria-label="模块置顶">置顶</button><button type="button" data-canvas-forward aria-label="上移一层">上移</button><button type="button" data-canvas-backward aria-label="下移一层">下移</button><button type="button" data-canvas-down aria-label="模块置底">置底</button><button type="button" data-canvas-config aria-label="模块设置">设置</button><button type="button" data-canvas-remove aria-label="移除模块">移除</button>';
-    const body=document.createElement('div');body.className='canvas-body';body.append(card.element);tile.append(controls,body);
-    const resize=document.createElement('button');resize.type='button';resize.className='canvas-resize';resize.dataset.canvasResize='';resize.setAttribute('aria-label','调整模块宽度和高度');resize.textContent='◢';tile.append(resize);
+  for(const card of cards){if(!card.element)continue;const tile=document.createElement('section');tile.className='canvas-tile module-tile';tile.hidden=true;tile.dataset.canvasKey=card.key;
+    const controls=document.createElement('div');controls.className='canvas-controls module-tile-controls';
+    controls.innerHTML=CANVAS_CONTROLS_HTML;
+    const body=document.createElement('div');body.className='canvas-body module-tile-content';body.append(card.element);tile.append(controls,body);
+    const resize=document.createElement('button');resize.type='button';resize.className='canvas-resize module-resize-handle';resize.dataset.canvasResize='';resize.setAttribute('aria-label','调整模块宽度和高度');resize.textContent='';tile.append(resize);
     nodes.set(card.key,tile);grid.append(tile);
   }
   for(const parent of originalParents)if(parent!==heading&&!parent.children.length&&!parent.textContent.trim())parent.remove();
@@ -51,10 +60,11 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     toolbar.querySelector('[data-canvas-action="retry"]').hidden=true;
     overlap.parentElement.hidden=!editing;overlap.checked=layout.canvas.allow_overlap;
     grid.classList.toggle('canvas-editing',editing);
+    for(const node of nodes.values())node.classList.toggle('is-editing',editing);
     for(const node of nodes.values())node.hidden=true;
     for(const item of layout.instances){const node=nodes.get(keyOf(item));if(!node)continue;const g=item[profile()];node.hidden=false;node.dataset.instanceId=item.instance_id;const cfg=item.config||{};applyModuleConfigStyles(node,cfg);node.dataset.hiddenDesktop=String(Boolean(cfg.hiddenDesktop));node.dataset.hiddenMobile=String(Boolean(cfg.hiddenMobile));node.style.gridColumn=`${g.x} / span ${g.w}`;node.style.gridRow=`${g.y} / span ${g.h}`;node.style.height=(mobile&&editing)?`${g.h*32+(g.h-1)*8}px`:'';node.style.zIndex=g.z;
       node.querySelector('[data-canvas-name]').textContent=item.config?.label||widgets.find(w=>w.type_id===item.type_id)?.name||keyOf(item);
-      node.querySelector('[data-canvas-up]').hidden=!layout.canvas.allow_overlap;node.querySelector('[data-canvas-down]').hidden=!layout.canvas.allow_overlap;node.querySelector('[data-canvas-forward]').hidden=!layout.canvas.allow_overlap;node.querySelector('[data-canvas-backward]').hidden=!layout.canvas.allow_overlap;
+      for(const selector of ['[data-canvas-up]','[data-canvas-down]','[data-canvas-forward]','[data-canvas-backward]']){const button=node.querySelector(selector);if(button)button.hidden=!layout.canvas.allow_overlap;}
     }
     grid.dataset.empty=String(!layout.instances.length);
     grid.ondragover=event=>{if(editing&&event.dataTransfer?.types.includes('application/x-workbench-widget')){event.preventDefault();grid.classList.add('canvas-drop-target');}};
@@ -86,7 +96,7 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
         const element=plugin?.render?.({locale:context.locale,escape:context.escape,api:context.api,canvasId});
         if(!(element instanceof Element)){status.textContent='模块渲染入口无效';return;}
         const tile=document.createElement('section');tile.className='canvas-tile';tile.hidden=true;tile.dataset.canvasKey=def.key;
-        const controls=document.createElement('div');controls.className='canvas-controls';controls.innerHTML='<button type="button" data-canvas-drag aria-label="移动模块">⠿</button><span data-canvas-name></span><button type="button" data-canvas-config>设置</button><button type="button" data-canvas-remove>移除</button>';
+        const controls=document.createElement('div');controls.className='canvas-controls';controls.innerHTML=CANVAS_CONTROLS_HTML;
         const body=document.createElement('div');body.className='canvas-body';body.append(element);tile.append(controls,body);const resize=document.createElement('button');resize.type='button';resize.className='canvas-resize';resize.dataset.canvasResize='';resize.textContent='◢';tile.append(resize);nodes.set(def.key,tile);grid.append(tile);
       }catch(error){status.textContent='模块加载失败：'+error.message;return;}
     }
@@ -95,13 +105,30 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     layout.instances.push(item);render();persist();
   }
   function picker(){
-    const dialog=document.createElement('dialog');dialog.className='canvas-picker';
-    const title=document.createElement('h2');title.textContent='添加模块';dialog.append(title);
-    for(const def of widgets){if(!nodes.has(def.key))continue;const button=document.createElement('button');button.type='button';button.draggable=true;button.dataset.widgetType=def.type_id;const exists=layout.instances.some(i=>i.type_id===def.type_id);button.textContent=def.name+(exists&&!def.multiple?' · 已添加':'');button.disabled=exists&&!def.multiple;
-      button.addEventListener('dragstart',event=>{event.dataTransfer?.setData('application/x-workbench-widget',def.type_id);event.dataTransfer?.setData('text/plain',def.type_id);});
-      button.onclick=()=>{dialog.close();addDefinition(def);};dialog.append(button);
-    }
-    const close=document.createElement('button');close.type='button';close.textContent='关闭';close.onclick=()=>dialog.close();dialog.append(close);dialog.ondragover=event=>event.preventDefault();dialog.ondrop=event=>{event.preventDefault();const typeId=event.dataTransfer?.getData('application/x-workbench-widget')||event.dataTransfer?.getData('text/plain');const def=widgets.find(w=>w.type_id===typeId);if(def){dialog.close();addDefinition(def);}};dialog.onclose=()=>dialog.remove();moduleRoot.append(dialog);dialog.showModal();
+    const overlay=document.createElement('div');overlay.className='mcp-overlay';
+    const cards=widgets.filter(def=>nodes.has(def.key));
+    overlay.innerHTML=`<div class="mcp-card">
+      <header class="mcp-head">
+        <span class="mcp-head-icon">${canvasIcon('plus')}</span>
+        <div class="mcp-head-copy"><h3>添加模块</h3><p>把需要的能力放进这个工具箱，同一模块可以加多个。</p></div>
+        <button type="button" class="mcp-close" data-picker-close aria-label="关闭">${canvasIcon('close')}</button>
+      </header>
+      <div class="mcp-list">${cards.map(def=>{const used=!def.multiple&&layout.instances.some(i=>i.type_id===def.type_id);
+        return `<button type="button" class="mcp-item" data-widget-type="${escHtml(def.type_id)}" draggable="true" ${used?'disabled':''}>
+          <span class="mcp-item-icon">${canvasIcon('block')}</span>
+          <span class="mcp-item-copy"><strong>${escHtml(def.name)}</strong><small>${escHtml(def.description||'')}</small></span>
+          <span class="mcp-item-action">${used?'已添加':canvasIcon('plus')+'添加'}</span>
+        </button>`;}).join('')||'<p class="module-empty">没有可用的模块。</p>'}</div>
+    </div>`;
+    moduleRoot.append(overlay);
+    const close=()=>overlay.remove();
+    overlay.addEventListener('dragstart',event=>{const button=event.target.closest('[data-widget-type]');if(!button)return;event.dataTransfer?.setData('application/x-workbench-widget',button.dataset.widgetType);event.dataTransfer?.setData('text/plain',button.dataset.widgetType);});
+    overlay.addEventListener('click',event=>{
+      if(event.target===overlay||event.target.closest('[data-picker-close]'))return close();
+      const button=event.target.closest('[data-widget-type]');if(!button||button.disabled)return;
+      const def=widgets.find(w=>w.type_id===button.dataset.widgetType);close();if(def)addDefinition(def);
+    });
+    return close;
   }
   async function action(event){
     const button=event.target.closest('[data-canvas-action]');if(!button||busy)return;
@@ -139,7 +166,11 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     if(event.target.closest('[data-canvas-remove]'))layout.instances=layout.instances.filter(i=>i!==item);
     else if(event.target.closest('[data-canvas-up]')){const sorted=layout.instances.filter(i=>i!==item).sort((a,b)=>a[profile()].z-b[profile()].z);sorted.push(item);sorted.forEach((i,n)=>i[profile()].z=n);}
     else if(event.target.closest('[data-canvas-down]')){const sorted=layout.instances.filter(i=>i!==item).sort((a,b)=>a[profile()].z-b[profile()].z);sorted.unshift(item);sorted.forEach((i,n)=>i[profile()].z=n);}
-    else if(event.target.closest('[data-canvas-config]')){openModuleConfigDialog({config:item.config,copy:CANVAS_CONFIG_COPY,anchor:moduleRoot,onApply:preview=>{item.config={...preview};render();},onSave:saved=>{item.config={...saved};render();persist();}});}
+    else if(event.target.closest('[data-canvas-config]')){{const def=widgets.find(w=>w.type_id===item.type_id)||{};
+      openModuleSettingsDialog({config:item.config,definition:{name:item.config?.label||def.name||keyOf(item),description:def.description||'',settings:def.settings||[],settings_defaults:def.settings_defaults},
+        escape:context?.escape,
+        onApply:preview=>{item.config={...item.config,...preview};render();},
+        onSave:saved=>{item.config={...saved};render();persist('设置已保存');}});}}
     else if(event.target.closest('[data-canvas-forward],[data-canvas-backward]')){const sorted=[...layout.instances].sort((a,b)=>a[profile()].z-b[profile()].z);const from=sorted.indexOf(item),to=Math.max(0,Math.min(sorted.length-1,from+(event.target.closest('[data-canvas-forward]')?1:-1)));sorted.splice(from,1);sorted.splice(to,0,item);sorted.forEach((i,n)=>i[profile()].z=n);}
     else return;render();persist();};
   grid.onpointerdown=event=>{
@@ -172,5 +203,5 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   const onTheme=()=>{if(!disposed&&!busy)render();};window.addEventListener('wb-theme-applied',onTheme);
   async function load(){status.textContent='正在读取布局…';try{const result=await api(endpoint);if(disposed)return;layout=result.layout;for(const instance of layout.instances||[])instance.config=normalizeModuleConfig(instance.config);widgets=result.widgets;following=result.following_template;confirmed=clone(layout);history=[clone(layout)];historyIndex=0;status.textContent='';render();}catch(e){if(!disposed){status.textContent='布局读取失败：'+e.message;toolbar.querySelector('[data-canvas-action="retry"]').hidden=false;}}}
   load();
-  return ()=>{disposed=true;gesture?.();window.removeEventListener('wb-theme-applied',onTheme);media.removeEventListener('change',change);toolbar.removeEventListener('click',action);grid.onpointerdown=null;grid.onclick=null;grid.onkeydown=null;moduleRoot.querySelectorAll('.canvas-picker,.canvas-template-dialog').forEach(d=>d.remove());};
+  return ()=>{disposed=true;gesture?.();window.removeEventListener('wb-theme-applied',onTheme);media.removeEventListener('change',change);toolbar.removeEventListener('click',action);grid.onpointerdown=null;grid.onclick=null;grid.onkeydown=null;moduleRoot.querySelectorAll('.canvas-picker,.canvas-template-dialog,.mcp-overlay').forEach(d=>d.remove());};
 }

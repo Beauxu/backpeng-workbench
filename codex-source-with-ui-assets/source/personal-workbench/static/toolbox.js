@@ -3,7 +3,8 @@ import {mountCanvas} from '/canvas.js';
 
   const DEVICE_KEY = 'personal-workbench-device-id-v1';
   const TEXT_LIMIT = 1024 * 1024;
-  const FILE_LIMIT = 100 * 1024 * 1024;
+  const CLOUD_LIMIT = 50 * 1024 * 1024;
+  const CLOUD_MAX = 25 * 1024 * 1024 * 1024;
   const DEVICE_PREVIEW_LIMIT = 5;
   let showAllDevices = false;
   const COPY = {
@@ -13,7 +14,10 @@ import {mountCanvas} from '/canvas.js';
       current:'当前设备', deviceName:'设备名称', saveName:'保存名称', deviceList:'已登录设备', online:'在线', offline:'离线', thisDevice:'此设备',
       sendTo:'接收设备', allDevices:'发送到全部设备', noDevices:'暂时还没有登记的设备。请先在另一台设备登录工作台。',
       textTab:'文字', fileTab:'文件', textLabel:'粘贴或输入文字', textHint:'最多 1 MB；内容仅在你选择设备后发送。', textPlaceholder:'在这里粘贴或输入要发送的内容…',
-      fileHint:'选择一个文件发送，单个文件最大 100 MB。', chooseFile:'选择文件', noFile:'尚未选择文件', send:'发送到收件箱', sending:'正在发送…',
+      fileHint:'文件通过 storage.to 云端链接发送，请先在服务端配置云端凭据。', chooseFile:'选择文件', noFile:'尚未选择文件', send:'发送到收件箱', sending:'正在发送…',
+      fileHintCloud:'选择文件发送。文件经 storage.to 云端链接传输，超过 50 MB 自动分片，单个文件最大 25 GB；链接 3 天后过期，可直接转发给外部设备。',
+      cloudLink:'云端链接', cloudProgress:'正在上传到云端 {percent}%', cloudDisabled:'云端链接未配置，暂时无法发送文件。', cloudTooLarge:'单个文件不能超过 25 GB。',
+      copyLink:'复制链接', linkCopied:'链接已复制', openLink:'打开链接', cloudExpiry:'云端链接 · {days} 天后过期',
       inbox:'收件箱', sent:'最近发送', refresh:'刷新', emptyInbox:'收件箱还是空的。', emptySent:'还没有发送记录。',
       sender:'来自', sentAt:'发送时间', expires:'到期时间', status:'状态', unread:'未查看', seen:'已查看', delivered:'已送达，待查看',
       queued:'已暂存，设备离线', copy:'复制文字', download:'下载文件', delete:'删除', confirmDelete:'从这台设备的收件箱删除这项内容？',
@@ -31,7 +35,10 @@ import {mountCanvas} from '/canvas.js';
       current:'This device', deviceName:'Device name', saveName:'Save name', deviceList:'Signed-in devices', online:'Online', offline:'Offline', thisDevice:'This device',
       sendTo:'Recipients', allDevices:'Send to all devices', noDevices:'No devices are registered yet. Sign in to the workbench on another device first.',
       textTab:'Text', fileTab:'File', textLabel:'Paste or type text', textHint:'Up to 1 MB. Text is sent only to the devices you choose.', textPlaceholder:'Paste or type the content to send…',
-      fileHint:'Choose a file to send. Maximum file size is 100 MB.', chooseFile:'Choose file', noFile:'No file selected', send:'Send to inbox', sending:'Sending…',
+      fileHint:'Files are sent as storage.to cloud links; configure the cloud credentials on the server first.', chooseFile:'Choose file', noFile:'No file selected', send:'Send to inbox', sending:'Sending…',
+      fileHintCloud:'Choose a file to send. Files travel as storage.to cloud links: anything over 50 MB is uploaded in parts, 25 GB maximum per file, and links expire in 3 days.',
+      cloudLink:'Cloud link', cloudProgress:'Uploading to the cloud {percent}%', cloudDisabled:'Cloud links are not configured, sending files is unavailable.', cloudTooLarge:'A single file cannot exceed 25 GB.',
+      copyLink:'Copy link', linkCopied:'Link copied', openLink:'Open link', cloudExpiry:'Cloud link · expires in {days} days',
       inbox:'Inbox', sent:'Recent sends', refresh:'Refresh', emptyInbox:'Your inbox is empty.', emptySent:'No sent items yet.',
       sender:'From', sentAt:'Sent', expires:'Expires', status:'Status', unread:'Not viewed', seen:'Viewed', delivered:'Delivered · not viewed',
       queued:'Stored · device offline', copy:'Copy text', download:'Download file', delete:'Delete', confirmDelete:'Delete this item from this device’s inbox?',
@@ -101,6 +108,7 @@ import {mountCanvas} from '/canvas.js';
     let devices = [];
     let inbox = [];
     let sent = [];
+    let cloud = {configured:false, premium:false, single_limit:CLOUD_LIMIT};
     let selectedDeviceIds = null;
     let activeTab = 'inbox';
     let activeMode = 'text';
@@ -108,6 +116,9 @@ import {mountCanvas} from '/canvas.js';
     let canvasCleanup=null;
     let heartbeat = null;
     const t = (key, vars={}) => String(c[key] || key).replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ''));
+    const ask = (message) => context.confirm
+      ? context.confirm(message, t('delete'), {danger:true})
+      : Promise.resolve(window.confirm(message));
 
     function shell(content) {
       canvasCleanup?.(); canvasCleanup=null;
@@ -115,7 +126,7 @@ import {mountCanvas} from '/canvas.js';
     }
     function landing() {
       shell(`<div class="toolbox-page">
-        <header class="page-title-row toolbox-page-head"><div><p class="toolbox-eyebrow">${esc(t('tools'))}</p><h1 class="page-title">${esc(t('tools'))}</h1><p class="page-subtitle">${esc(t('toolsSub'))}</p></div></header>
+        <header class="toolbox-detail-head toolbox-page-head"><div class="toolbox-detail-emblem">${toolIcon('devices')}</div><div><h1 class="page-title">${esc(t('tools'))}</h1><p class="page-subtitle">${esc(t('toolsSub'))}</p></div><div class="toolbox-detail-slot" data-canvas-slot></div></header>
         <section class="toolbox-category-card card">
           <div class="toolbox-category-head"><span class="toolbox-symbol">${toolIcon('devices')}</span><div><span class="toolbox-category-kicker">${esc(t('category'))}</span><h2>${esc(t('category'))}</h2><p>${esc(t('categorySub'))}</p></div></div>
           <button type="button" class="toolbox-tool-card" data-action="open-device"><span class="toolbox-tool-icon">${toolIcon('transfer')}</span><span class="toolbox-tool-copy"><strong>${esc(t('title'))}</strong><small>${esc(t('subtitle'))}</small></span><span class="toolbox-open-link">${esc(t('open'))} ${toolIcon('arrow')}</span></button>
@@ -152,9 +163,11 @@ import {mountCanvas} from '/canvas.js';
 
     async function loadData() {
       if (!deviceId) deviceId = await ensureToolboxDevice();
-      const [deviceResult, inboxResult, sentResult] = await Promise.all([
-        request('/api/toolbox/devices'), request('/api/toolbox/inbox'), request('/api/toolbox/sent')
+      const [deviceResult, inboxResult, sentResult, cloudResult] = await Promise.all([
+        request('/api/toolbox/devices'), request('/api/toolbox/inbox'), request('/api/toolbox/sent'),
+        request('/api/toolbox/cloud').catch(() => ({configured:false}))
       ]);
+      cloud = {configured:false, premium:false, single_limit:CLOUD_LIMIT, ...(cloudResult || {})};
       devices = deviceResult.devices || [];
       if (selectedDeviceIds === null) selectedDeviceIds = devices.map(device => device.device_id);
       else selectedDeviceIds = selectedDeviceIds.filter(id => devices.some(device => device.device_id === id));
@@ -178,13 +191,21 @@ import {mountCanvas} from '/canvas.js';
 
     function inboxCard(item) {
       const isText = item.kind === 'text';
+      const isCloud = !isText && Boolean(item.external_url);
       const status = item.seen_at ? t('seen') : t('unread');
+      const kindLabel = isText ? t('textItem') : isCloud ? t('cloudLink') : t('fileItem');
+      const actions = isText
+        ? `<button type="button" class="button small subtle" data-action="copy" data-id="${esc(item.item_id)}">${toolIcon('transfer')}${esc(t('copy'))}</button>`
+        : isCloud
+          ? `<button type="button" class="button small subtle" data-action="copy-link" data-id="${esc(item.item_id)}">${toolIcon('transfer')}${esc(t('copyLink'))}</button><button type="button" class="button small subtle" data-action="open-link" data-id="${esc(item.item_id)}">${toolIcon('arrow')}${esc(t('openLink'))}</button>`
+          : `<button type="button" class="button small subtle" data-action="download" data-id="${esc(item.item_id)}">${toolIcon('arrow')}${esc(t('download'))}</button>`;
       return `<article class="toolbox-item-card card ${item.seen_at?'is-seen':''}">
-        <div class="toolbox-item-top"><span class="toolbox-item-kind ${isText?'text-kind':'file-kind'}">${esc(isText?t('textItem'):t('fileItem'))}</span><span class="toolbox-status ${item.seen_at?'is-seen':''}">${esc(status)}</span></div>
+        <div class="toolbox-item-top"><span class="toolbox-item-kind ${isText?'text-kind':'file-kind'}">${esc(kindLabel)}</span><span class="toolbox-status ${item.seen_at?'is-seen':''}">${esc(status)}</span></div>
         <strong class="toolbox-item-name">${esc(isText ? (item.text_preview || t('textItem')) : item.file_name)}</strong>
         ${isText && item.text_preview ? `<p class="toolbox-preview">${esc(item.text_preview)}</p>` : ''}
+        ${isCloud ? `<p class="toolbox-preview toolbox-cloud-link">${esc(item.external_url)}</p>` : ''}
         <div class="toolbox-item-meta"><span>${esc(t('sender'))}: ${esc(item.sender_device_name)}</span><span>${esc(t('sentAt'))}: ${esc(formatTime(item.created_at,language))}</span><span>${esc(t('expires'))}: ${esc(formatTime(item.expires_at,language))}</span>${!isText?`<span>${esc(t('size'))}: ${esc(formatSize(item.file_size,language))}</span>`:''}</div>
-        <div class="toolbox-item-actions">${isText?`<button type="button" class="button small subtle" data-action="copy" data-id="${esc(item.item_id)}">${toolIcon('transfer')}${esc(t('copy'))}</button>`:`<button type="button" class="button small subtle" data-action="download" data-id="${esc(item.item_id)}">${toolIcon('arrow')}${esc(t('download'))}</button>`}<button type="button" class="button small danger" data-action="delete" data-id="${esc(item.item_id)}">${toolIcon('trash')}${esc(t('delete'))}</button></div>
+        <div class="toolbox-item-actions">${actions}<button type="button" class="button small danger" data-action="delete" data-id="${esc(item.item_id)}">${toolIcon('trash')}${esc(t('delete'))}</button></div>
       </article>`;
     }
 
@@ -207,7 +228,7 @@ import {mountCanvas} from '/canvas.js';
       const list = activeTab === 'inbox' ? inbox : sent;
       shell(`<div class="toolbox-page toolbox-collaboration">
         <div class="toolbox-breadcrumb"><button type="button" class="toolbox-back" data-action="back">${toolIcon('arrow')} ${esc(t('back'))}</button><span>/</span><span>${esc(t('category'))}</span></div>
-        <header class="toolbox-detail-head"><div class="toolbox-detail-emblem">${toolIcon('devices')}</div><div><p class="toolbox-eyebrow">${esc(t('category'))}</p><h1 class="page-title">${esc(t('title'))}</h1><p class="page-subtitle">${esc(t('subtitle'))}</p></div><span class="toolbox-expiry-badge">${esc(t('badge'))}</span></header>
+        <header class="toolbox-detail-head"><div class="toolbox-detail-emblem">${toolIcon('devices')}</div><div><h1 class="page-title">${esc(t('title'))}</h1><p class="page-subtitle">${esc(t('subtitle'))}</p></div><span class="toolbox-expiry-badge">${esc(t('badge'))}</span><div class="toolbox-detail-slot" data-canvas-slot></div></header>
         <section class="toolbox-device-panel card">
           <div class="toolbox-section-heading"><h2>${esc(t('current'))}</h2><span>${current && current.online ? esc(t('online')) : esc(t('offline'))}</span></div>
           <form id="toolboxDeviceForm" class="toolbox-device-form"><label class="toolbox-input-label" for="toolboxDeviceName">${esc(t('deviceName'))}</label><input id="toolboxDeviceName" class="text-input" maxlength="64" value="${esc(current?.name || '')}" required><button class="button small" type="submit">${esc(t('saveName'))}</button></form>
@@ -216,7 +237,7 @@ import {mountCanvas} from '/canvas.js';
         </section>
         <section class="toolbox-send-panel card"><div class="toolbox-section-heading"><h2>${esc(t('send'))}</h2><span>${esc(t('badge'))}</span></div>
           <div class="toolbox-mode-tabs" role="tablist"><button type="button" class="toolbox-mode-tab ${activeMode==='text'?'active':''}" data-mode="text">${esc(t('textTab'))}</button><button type="button" class="toolbox-mode-tab ${activeMode==='file'?'active':''}" data-mode="file">${esc(t('fileTab'))}</button></div>
-          ${activeMode==='text'?`<form id="toolboxTextForm"><label class="toolbox-input-label" for="toolboxText">${esc(t('textLabel'))}</label><textarea id="toolboxText" class="toolbox-textarea" rows="6" maxlength="1048576" placeholder="${esc(t('textPlaceholder'))}"></textarea><div class="toolbox-form-foot"><span>${esc(t('textHint'))}</span><span id="toolboxTextCount">0 B / 1 MB</span></div><button class="button primary" type="submit">${toolIcon('transfer')}${esc(t('send'))}</button></form>`:`<form id="toolboxFileForm"><p class="toolbox-file-hint">${esc(t('fileHint'))}</p><label class="toolbox-file-picker"><input id="toolboxFile" type="file"><span class="button">${toolIcon('arrow')}${esc(t('chooseFile'))}</span><span id="toolboxFileName">${esc(t('noFile'))}</span></label><p id="toolboxFileSize" class="toolbox-file-size"></p><button class="button primary" type="submit">${toolIcon('transfer')}${esc(t('send'))}</button></form>`}
+          ${activeMode==='text'?`<form id="toolboxTextForm"><label class="toolbox-input-label" for="toolboxText">${esc(t('textLabel'))}</label><textarea id="toolboxText" class="toolbox-textarea" rows="6" maxlength="1048576" placeholder="${esc(t('textPlaceholder'))}"></textarea><div class="toolbox-form-foot"><span>${esc(t('textHint'))}</span><span id="toolboxTextCount">0 B / 1 MB</span></div><button class="button primary" type="submit">${toolIcon('transfer')}${esc(t('send'))}</button></form>`:`<form id="toolboxFileForm"><p class="toolbox-file-hint">${esc(t(cloud.configured?'fileHintCloud':'fileHint'))}</p><label class="toolbox-file-picker"><input id="toolboxFile" type="file"><span class="button">${toolIcon('arrow')}${esc(t('chooseFile'))}</span><span id="toolboxFileName">${esc(t('noFile'))}</span></label><p id="toolboxFileSize" class="toolbox-file-size"></p><div class="toolbox-upload" id="toolboxUpload" hidden><div class="toolbox-upload-track"><i id="toolboxUploadBar"></i></div><span id="toolboxUploadText"></span></div><button class="button primary" type="submit">${toolIcon('transfer')}${esc(t('send'))}</button></form>`}
         </section>
         <section class="toolbox-history"><div class="toolbox-history-head"><div class="toolbox-mode-tabs" role="tablist"><button type="button" class="toolbox-mode-tab ${activeTab==='inbox'?'active':''}" data-tab="inbox">${esc(t('inbox'))}<span>${inbox.length}</span></button><button type="button" class="toolbox-mode-tab ${activeTab==='sent'?'active':''}" data-tab="sent">${esc(t('sent'))}<span>${sent.length}</span></button></div><button type="button" class="button small" data-action="refresh">${toolIcon('transfer')}${esc(t('refresh'))}</button></div>
           <div class="toolbox-items">${list.length?list.map(activeTab==='inbox'?inboxCard:sentCard).join(''):`<div class="toolbox-empty card">${esc(activeTab==='inbox'?t('emptyInbox'):t('emptySent'))}</div>`}</div>
@@ -271,12 +292,14 @@ import {mountCanvas} from '/canvas.js';
         const file = event.currentTarget.files?.[0];
         root.querySelector('#toolboxFileName').textContent = file?.name || t('noFile');
         root.querySelector('#toolboxFileSize').textContent = file ? formatSize(file.size,language) : '';
-        root.querySelector('#toolboxFileSize').classList.toggle('is-over-limit',Boolean(file && file.size>FILE_LIMIT));
+        root.querySelector('#toolboxFileSize').classList.toggle('is-over-limit',Boolean(file && file.size>(Number(cloud.max_limit)||CLOUD_MAX)));
       });
       root.querySelector('#toolboxTextForm')?.addEventListener('submit', submitText);
       root.querySelector('#toolboxFileForm')?.addEventListener('submit', submitFile);
       root.querySelectorAll('[data-action="copy"]').forEach(button => button.addEventListener('click', () => copyItem(button.dataset.id)));
       root.querySelectorAll('[data-action="download"]').forEach(button => button.addEventListener('click', () => downloadItem(button.dataset.id)));
+      root.querySelectorAll('[data-action="copy-link"]').forEach(button => button.addEventListener('click', () => copyLink(button.dataset.id)));
+      root.querySelectorAll('[data-action="open-link"]').forEach(button => button.addEventListener('click', () => openLink(button.dataset.id)));
       root.querySelectorAll('[data-action="delete"]').forEach(button => button.addEventListener('click', () => deleteItem(button.dataset.id)));
       root.querySelector('[data-action="toggle-devices"]')?.addEventListener('click', () => { showAllDevices = !showAllDevices; renderDetail(); });
       root.querySelectorAll('[data-action="remove-device"]').forEach(button => button.addEventListener('click', () => removeDevice(button.dataset.device)));
@@ -299,23 +322,141 @@ import {mountCanvas} from '/canvas.js';
         const payload = await response.json().catch(()=>({}));
         if (!response.ok) throw new Error(payload.error || t('sendError'));
         context.notify?.(t('sentOk')); activeTab='sent'; await refresh(false);
-      } catch (error) { context.notify?.(`${t('sendError')} ${error.message}`,'error'); button.disabled=false; button.textContent=t('send'); }
+      } catch (error) { root.querySelector('#toolboxUpload')?.setAttribute('hidden',''); context.notify?.(`${t('sendError')} ${error.message}`,'error'); button.disabled=false; button.textContent=t('send'); }
     }
     async function submitFile(event) {
       event.preventDefault();
       const file = root.querySelector('#toolboxFile').files?.[0];
       const targets = selectedTargets();
       if (!file) { context.notify?.(t('noFileSelected'),'error'); return; }
-      if (file.size > FILE_LIMIT) { context.notify?.(t('fileTooLong'),'error'); return; }
       if (!targets.length) { context.notify?.(t('noTargets'),'error'); return; }
+      if (!cloud.configured) { context.notify?.(t('cloudDisabled'),'error'); return; }
+      const limit = Number(cloud.max_limit) || CLOUD_MAX;
+      if (file.size > limit) { context.notify?.(t('cloudTooLarge'),'error'); return; }
       const button = event.currentTarget.querySelector('button[type="submit"]'); button.disabled=true; button.textContent=t('sending');
-      const url = `/api/toolbox/upload?to=${encodeURIComponent(targets.join(','))}&name=${encodeURIComponent(file.name)}`;
       try {
-        const response = await request(url,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file,rawResponse:true});
-        const payload = await response.json().catch(()=>({}));
-        if (!response.ok) throw new Error(payload.error || t('sendError'));
+        await sendFileViaCloud(file, targets, button);
         context.notify?.(t('sentOk')); activeTab='sent'; await refresh(false);
-      } catch (error) { context.notify?.(`${t('sendError')} ${error.message}`,'error'); button.disabled=false; button.textContent=t('send'); }
+      } catch (error) { root.querySelector('#toolboxUpload')?.setAttribute('hidden',''); context.notify?.(`${t('sendError')} ${error.message}`,'error'); button.disabled=false; button.textContent=t('send'); }
+    }
+    function uploadUi(button) {
+      const box = root.querySelector('#toolboxUpload');
+      const bar = root.querySelector('#toolboxUploadBar');
+      const label = root.querySelector('#toolboxUploadText');
+      return {
+        start() { box?.removeAttribute('hidden'); },
+        set(percent) {
+          const value = Math.max(0, Math.min(100, percent));
+          if (bar) bar.style.width = `${value}%`;
+          if (label) label.textContent = t('cloudProgress',{percent:Math.round(value)});
+          button.textContent = t('cloudProgress',{percent:Math.round(value)});
+        },
+        end() { box?.setAttribute('hidden',''); button.textContent = t('sending'); },
+      };
+    }
+    function putPart(url, blob, onProgress) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', url, true);
+        xhr.setRequestHeader('Content-Type','application/octet-stream');
+        xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(event.loaded); };
+        xhr.onload = () => {
+          if (xhr.status < 200 || xhr.status >= 300) { reject(new Error(`HTTP ${xhr.status}`)); return; }
+          const etag = (xhr.getResponseHeader('ETag') || xhr.getResponseHeader('etag') || '').trim();
+          if (!etag) { reject(new Error(t('sendError'))); return; }
+          resolve(etag);
+        };
+        xhr.onerror = () => reject(new Error(t('sendError')));
+        xhr.send(blob);
+      });
+    }
+    async function uploadMultipart(file, init, ui) {
+      const partSize = Number(init.part_size) || CLOUD_LIMIT;
+      const total = Number(init.total_parts) || Math.ceil(file.size / partSize);
+      const batchSize = Math.max(1, Number(init.part_batch) || 8);
+      const urls = Object.assign({}, init.part_urls || {});
+      const pending = new Map();
+      const etags = new Array(total + 1).fill('');
+      const loaded = new Array(total + 1).fill(0);
+      let cursor = 0;
+      const report = () => {
+        const sent = loaded.reduce((sum, value) => sum + value, 0);
+        ui.set(file.size ? Math.min(100, (sent / file.size) * 100) : 0);
+      };
+      const urlFor = number => {
+        if (urls[number]) return Promise.resolve(urls[number]);
+        if (!pending.has(number)) {
+          pending.set(number, (async () => {
+            const batch = [];
+            for (let index = number; index <= total && batch.length < batchSize; index += 1) {
+              if (!urls[index]) batch.push(index);
+            }
+            const response = await request('/api/toolbox/cloud/parts',{
+              method:'POST', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({ticket:init.ticket, part_numbers:batch}), rawResponse:true,
+            });
+            const data = await response.json().catch(()=>({}));
+            if (!response.ok) throw new Error(data.error || t('sendError'));
+            Object.assign(urls, data.part_urls || {});
+            return urls[number];
+          })());
+        }
+        return pending.get(number);
+      };
+      const worker = async () => {
+        for (;;) {
+          const index = cursor;
+          cursor += 1;
+          if (index >= total) return;
+          const number = index + 1;
+          const from = index * partSize;
+          const blob = file.slice(from, Math.min(from + partSize, file.size));
+          const url = await urlFor(number);
+          if (!url) throw new Error(t('sendError'));
+          etags[number] = await putPart(url, blob, value => { loaded[number] = value; report(); });
+          loaded[number] = blob.size;
+          report();
+        }
+      };
+      const concurrency = Math.max(1, Math.min(Number(init.concurrency) || 3, total));
+      ui.set(0);
+      await Promise.all(Array.from({length: concurrency}, worker));
+      return etags.slice(1).map((etag, index) => ({partNumber: index + 1, etag}));
+    }
+    async function sendFileViaCloud(file, targets, button) {
+      const query = `/api/toolbox/cloud/init?to=${encodeURIComponent(targets.join(','))}`
+        + `&name=${encodeURIComponent(file.name)}&size=${file.size}&type=${encodeURIComponent(file.type || 'application/octet-stream')}`;
+      const initResponse = await request(query,{method:'POST',rawResponse:true});
+      const init = await initResponse.json().catch(()=>({}));
+      if (!initResponse.ok || !init.ticket) throw new Error(init.error || t('sendError'));
+      const ui = uploadUi(button);
+      ui.start();
+      const done = {ticket: init.ticket};
+      if (init.mode === 'multipart') {
+        // Bytes go straight from this browser to the storage edge in fixed-size
+        // parts; the workbench only hands out short-lived presigned URLs.
+        done.parts = await uploadMultipart(file, init, ui);
+        ui.set(100);
+      } else {
+        if (!init.upload_url) throw new Error(t('sendError'));
+        await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('PUT', init.upload_url, true);
+          Object.entries(init.headers || {}).forEach(([key, value]) => xhr.setRequestHeader(key, value));
+          xhr.upload.onprogress = progress => {
+            if (progress.lengthComputable) ui.set((progress.loaded / progress.total) * 100);
+          };
+          xhr.onload = () => (xhr.status >= 200 && xhr.status < 300) ? resolve() : reject(new Error(`HTTP ${xhr.status}`));
+          xhr.onerror = () => reject(new Error(t('sendError')));
+          xhr.send(file);
+        });
+        ui.set(100);
+      }
+      const doneResponse = await request('/api/toolbox/cloud/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(done),rawResponse:true});
+      const payload = await doneResponse.json().catch(()=>({}));
+      if (!doneResponse.ok) throw new Error(payload.error || t('sendError'));
+      ui.end();
+      return payload;
     }
     async function markSeen(id) {
       await request(`/api/toolbox/items/${encodeURIComponent(id)}/seen`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({seen:true})});
@@ -340,8 +481,23 @@ import {mountCanvas} from '/canvas.js';
         await markSeen(id); await refresh(false);
       } catch (error) { context.notify?.(error.message,'error'); }
     }
+    async function copyLink(id) {
+      const url = inbox.find(item => item.item_id === id)?.external_url || '';
+      if (!url) return;
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error(t('secureClipboard'));
+        await navigator.clipboard.writeText(url);
+        await markSeen(id); context.notify?.(t('linkCopied')); await refresh(false);
+      } catch (error) { context.notify?.(`${t('secureClipboard')} ${error.message}`,'error'); }
+    }
+    async function openLink(id) {
+      const url = inbox.find(item => item.item_id === id)?.external_url || '';
+      if (!url) return;
+      window.open(url, '_blank', 'noopener');
+      try { await markSeen(id); await refresh(false); } catch (_) {}
+    }
     async function deleteItem(id) {
-      if (!window.confirm(t('confirmDelete'))) return;
+      if (!await ask(t('confirmDelete'))) return;
       try {
         const response = await request(`/api/toolbox/items/${encodeURIComponent(id)}`,{method:'DELETE',rawResponse:true});
         if (!response.ok) throw new Error(t('removeError'));
@@ -349,7 +505,7 @@ import {mountCanvas} from '/canvas.js';
       } catch (error) { context.notify?.(`${t('removeError')} ${error.message}`,'error'); }
     }
     async function removeDevice(targetId) {
-      if (!targetId || !window.confirm(t('removeDeviceConfirm'))) return;
+      if (!targetId || !await ask(t('removeDeviceConfirm'))) return;
       try {
         await request(`/api/toolbox/devices/${encodeURIComponent(targetId)}`, {method:'DELETE'});
         await loadData(); renderDetail(); context.notify?.(t('removedDevice'));
@@ -373,6 +529,8 @@ import {mountCanvas} from '/canvas.js';
             if(items && !root.querySelector('.canvas-editing')){items.innerHTML=list.length?list.map(activeTab==='inbox'?inboxCard:sentCard).join(''):`<div class="toolbox-empty card">${esc(activeTab==='inbox'?t('emptyInbox'):t('emptySent'))}</div>`;
               items.querySelectorAll('[data-action="copy"]').forEach(b=>b.onclick=()=>copyItem(b.dataset.id));
               items.querySelectorAll('[data-action="download"]').forEach(b=>b.onclick=()=>downloadItem(b.dataset.id));
+              items.querySelectorAll('[data-action="copy-link"]').forEach(b=>b.onclick=()=>copyLink(b.dataset.id));
+              items.querySelectorAll('[data-action="open-link"]').forEach(b=>b.onclick=()=>openLink(b.dataset.id));
               items.querySelectorAll('[data-action="delete"]').forEach(b=>b.onclick=()=>deleteItem(b.dataset.id));
             }
           }catch(_){}
