@@ -225,9 +225,33 @@ export default {
     function todos_valid(list) { return Array.isArray(list) && list.length > 0; }
     function todos_empty_guard(list) { if (!todos_valid(list)) ctx.toast('没有选中的待办条目。'); return list; }
 
+    /* ---------------- 一键整理（含超时轮询补拉） ---------------- */
+    let pollTimer = null;
+
+    function showPendingState() {
+      resultBody.innerHTML = '<p class="sp-pending">Ekko 正在整理，结果出来会自动显示…</p>';
+      resultFoot.hidden = true;
+      resultBox.hidden = false;
+    }
+
+    function pollForResult(since, attempt = 0) {
+      // agent 慢的时候消息先落在会话里；每 4s 补拉一次，最多约 4 分钟
+      if (disposed || attempt > 60) return;
+      pollTimer = setTimeout(async () => {
+        if (disposed) return;
+        try {
+          const res = await ctx.api(`/api/ekko/poll?key=general&since=${since}`);
+          if (disposed) return;
+          if (res.reply) { renderResult(res.reply); return; }
+        } catch { /* 网络抖动就等下一轮 */ }
+        pollForResult(since, attempt + 1);
+      }, 4000);
+    }
+
     organizeButton.addEventListener('click', async () => {
       const text = editor.value.trim();
       if (!text) { ctx.toast('先写点内容再整理。', 'error'); return; }
+      clearTimeout(pollTimer);
       organizeButton.disabled = true;
       organizeButton.textContent = '…';
       try {
@@ -242,7 +266,11 @@ export default {
           timeout_ms: 90000,
         });
         if (disposed) return;
-        if (res.pending) { ctx.toast(res.message || 'Ekko 还在处理中，稍后可到它的会话里看结果。'); return; }
+        if (res.pending) {
+          showPendingState();
+          pollForResult(res.started_at || Date.now());
+          return;
+        }
         renderResult(res.reply || '');
       } catch (err) {
         ctx.toast(err.message || '整理失败', 'error');

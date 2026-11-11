@@ -105,3 +105,4 @@
 .sp-todo input { margin-top: 3px; accent-color: var(--accent, #f99732); }
 .sp-result-foot { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line, #e6dccb); }
 .sp-identity { max-width: 140px; }
+.sp-pending { margin: 0; padding: 12px; font-size: 13px; color: var(--muted, #8b7e6d); }

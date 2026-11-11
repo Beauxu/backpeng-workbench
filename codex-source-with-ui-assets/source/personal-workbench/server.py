@@ -1712,6 +1712,23 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/ekko/sessions":
                 self.ekko_sessions_list()
                 return
+            if path == "/api/ekko/poll":
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                poll_key = str((query.get("key") or ["general"])[0]).strip()[:80]
+                try:
+                    since_ms = int((query.get("since") or ["0"])[0])
+                except (TypeError, ValueError):
+                    since_ms = 0
+                with db_connect() as conn:
+                    link = conn.execute("SELECT session_id FROM ekko_session_links WHERE key=?", (poll_key,)).fetchone()
+                if not link:
+                    self.send_error_json(404, "会话不存在。")
+                    return
+                try:
+                    self.send_json(200, {"ok": True, **ekko_chat.latest_reply(link["session_id"], since_ms)})
+                except ekko_chat.EkkoChatError as exc:
+                    self.send_error_json(502, str(exc))
+                return
             self.send_error_json(404, "Not found")
             return
         if path in ("/", "/index.html"):
@@ -3111,12 +3128,14 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     (key, session_id, title, identity_id, stamp0, stamp0),
                 )
         payload_text = context_block + text if is_new_session and context_block else text
+        started_ms = int(time.time() * 1000)
         try:
             result = ekko_chat.chat_run(payload_text, session_id=session_id, timeout_ms=timeout_ms)
         except ekko_chat.EkkoChatTimeout as exc:
-            # Ekko 那边的会话仍在跑；结果稍后在 Ekko 会话里能看到。
+            # Ekko 那边的会话仍在跑；前端拿 started_at 去 /api/ekko/poll 轮询补拉结果。
             self.send_json(200, {"ok": False, "pending": True, "session_id": session_id, "title": title,
-                                 "message": "Ekko 还在处理中，结果稍后可到 Ekko 的这个会话里查看。"})
+                                 "started_at": started_ms,
+                                 "message": "Ekko 还在处理中，稍等片刻就会自动补上。"})
             return
         except ekko_chat.EkkoChatError as exc:
             self.send_error_json(502, str(exc))

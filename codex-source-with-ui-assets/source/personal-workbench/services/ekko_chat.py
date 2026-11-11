@@ -15,12 +15,14 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from ekko_sso import issue_workbench_token
 
 UPSTREAM_PORT = int(os.environ.get("WORKBENCH_EKKO_PORT", "18782"))
 UPSTREAM = f"http://127.0.0.1:{UPSTREAM_PORT}/api/studio/chat-run/runs"
+MESSAGES_URL = f"http://127.0.0.1:{UPSTREAM_PORT}/api/studio/sessions/conversations"
 # agent 多步执行可能较慢；调用方（路由）可以给更紧的限制
 DEFAULT_TIMEOUT_MS = 45_000
 
@@ -85,3 +87,32 @@ def chat_run(text: str, session_id: str | None = None, timeout_ms: int = DEFAULT
         "session_id": str(result.get("session_id") or session_id or ""),
         "run_id": str(result.get("run_id") or ""),
     }
+
+
+def latest_reply(session_id: str, since_ms: int) -> dict:
+    """取会话里 since 之后最新的 assistant 回复。返回 {reply, timestamp} 或 {reply: None}。
+
+    用于 chat-run 超时后的补拉：agent 慢的时候，消息先进会话，前端轮询补上。
+    """
+    try:
+        token = issue_workbench_token()["token"]
+    except Exception as exc:
+        raise EkkoChatError("Ekko 的登录凭据不可用。") from exc
+    url = f"{MESSAGES_URL}/{urllib.parse.quote(session_id, safe='')}/messages/paginated?offset=0&limit=10"
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            result = json.loads(response.read(1_000_000).decode("utf-8"))
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+        raise EkkoChatError("读取 Ekko 会话失败。") from exc
+    messages = result.get("messages", []) if isinstance(result, dict) else []
+    latest = None
+    for message in messages:
+        if message.get("role") != "assistant":
+            continue
+        ts = int(message.get("timestamp") or 0)
+        if ts > int(since_ms) and (latest is None or ts > int(latest.get("timestamp") or 0)):
+            latest = message
+    if not latest:
+        return {"reply": None}
+    return {"reply": str(latest.get("content") or ""), "timestamp": int(latest.get("timestamp") or 0)}
