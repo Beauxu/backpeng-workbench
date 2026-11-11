@@ -1,0 +1,42 @@
+{
+  "id": "notes",
+  "name": "便签",
+  "version": "1.3.0",
+  "description": "随手记下一闪而过的想法：内容自动保存，按实例各自独立。",
+  "kind": "card",
+  "api_version": 2,
+  "surface": [
+    "identity",
+    "overview"
+  ],
+  "multiple": true,
+  "default_size": {
+    "w": 6,
+    "h": 8
+  },
+  "entry": "module.js",
+  "style": "module.css",
+  "settings": [
+    {
+      "key": "title",
+      "type": "text",
+      "label": "标题",
+      "maxlength": 40,
+      "default": "随手记"
+    },
+    {
+      "key": "placeholder",
+      "type": "text",
+      "label": "输入框提示语",
+      "maxlength": 60,
+      "default": "写点什么，离开即自动保存…"
+    },
+    {
+      "key": "showTimestamp",
+      "type": "checkbox",
+      "label": "显示最后保存时间",
+      "default": true
+    }
+  ],
+  "icon": "identity"
+}

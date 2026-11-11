@@ -32,8 +32,11 @@ export default {
   apiVersion: 2,
 
   render(ctx) {
+    // 双模式：身份页只看本身份；总览页（ctx.identity 为空）看全部身份，
+    // 多一行身份筛选，添加时需要选择归属身份。
+    const isOverview = !ctx.identity;
     const settings = ctx.settings || {};
-    const title = ctx.config?.label || '待办';
+    const title = ctx.config?.label || (isOverview ? '待处理事项' : '待办');
     const article = document.createElement('article');
     article.className = 'module-card identity-tasks-card';
     article.innerHTML = `
@@ -42,9 +45,9 @@ export default {
           <h3 class="module-card-title">${ctx.escape(title)}</h3>
           <p class="module-card-sub" data-task-sub>读取中…</p>
         </div>
-        <button class="module-icon-button" type="button" data-task-refresh title="刷新">↻</button>
+        <button class="module-icon-button" type="button" data-tt-refresh title="刷新">↻</button>
       </div>
-      <div class="task-progress" data-task-progress ${settings.showProgress === false ? 'hidden' : ''}>
+      <div class="task-progress" data-task-progress ${isOverview || settings.showProgress === false ? 'hidden' : ''}>
         <div class="task-progress-top">
           <span data-progress-label>本周进度</span>
           <strong data-progress-value>0 / 0</strong>
@@ -56,12 +59,14 @@ export default {
         </div>
       </div>
       <div class="task-filter-row">
-        <button class="filter-pill active" type="button" data-filter="open">未完成</button>
-        <button class="filter-pill" type="button" data-filter="all">全部</button>
-        ${settings.showCompleted ? '<button class="filter-pill" type="button" data-filter="done">已完成</button>' : ''}
+        <button class="filter-pill active" type="button" data-tt-filter="open">未完成</button>
+        <button class="filter-pill" type="button" data-tt-filter="all">全部</button>
+        ${settings.showCompleted ? '<button class="filter-pill" type="button" data-tt-filter="done">已完成</button>' : ''}
       </div>
+      ${isOverview ? '<div class="task-filter-row" data-tt-identity-row hidden></div>' : ''}
       <div class="module-task-list" data-task-list><p class="module-empty">读取中…</p></div>
       <form class="module-task-add" data-task-form>
+        ${isOverview ? '<select class="module-input" name="identity_id" required aria-label="归属身份"></select>' : ''}
         <input class="module-input" name="title" maxlength="120" placeholder="添加一项待办…" autocomplete="off" required>
         <input class="module-input module-date" name="due_at" type="date" aria-label="截止日期">
         <button class="module-primary-button" type="submit">添加</button>
@@ -70,14 +75,18 @@ export default {
   },
 
   mount(root, ctx) {
+    const isOverview = !ctx.identity;
     let tasks = [];
+    let identities = [];
     let filter = 'open';
+    let identityFilter = 'all';
     let disposed = false;
     let busy = false;
 
     const list = root.querySelector('[data-task-list]');
     const sub = root.querySelector('[data-task-sub]');
     const form = root.querySelector('[data-task-form]');
+    const identityRow = root.querySelector('[data-tt-identity-row]');
     const settings = ctx.settings || {};
 
     function weeklyStats() {
@@ -92,6 +101,7 @@ export default {
     }
 
     function renderProgress() {
+      if (isOverview) return;
       const stats = weeklyStats();
       root.querySelector('[data-progress-label]').textContent = '本周进度';
       root.querySelector('[data-progress-value]').textContent = `${stats.done} / ${stats.goal}`;
@@ -100,16 +110,43 @@ export default {
       root.querySelector('[data-progress-goal]').textContent = `目标 ${stats.goal} 项`;
     }
 
+    function identityName(id) {
+      const found = identities.find((item) => Number(item.id) === Number(id));
+      return found ? found.name : '';
+    }
+
+    function renderIdentityFilters() {
+      if (!isOverview || !identityRow) return;
+      const open = tasks.filter((task) => !task.done);
+      const pills = [{ id: 'all', label: '全部', count: open.length }]
+        .concat(identities.map((item) => ({ id: String(item.id), label: item.name, count: open.filter((task) => Number(task.identity_id) === Number(item.id)).length })));
+      identityRow.hidden = pills.length <= 2;
+      identityRow.innerHTML = pills.map((pill) =>
+        `<button class="filter-pill ${identityFilter === pill.id ? 'active' : ''}" type="button" data-tt-identity="${ctx.escape(pill.id)}">${ctx.escape(pill.label)} ${pill.count}</button>`
+      ).join('');
+      // 同步添加表单的身份下拉
+      const select = form.elements.identity_id;
+      if (select) {
+        const previous = select.value;
+        select.innerHTML = identities.map((item) =>
+          `<option value="${Number(item.id)}">${ctx.escape(item.name)}</option>`).join('');
+        if (previous && identities.some((item) => String(item.id) === previous)) select.value = previous;
+      }
+    }
+
     function visibleTasks() {
-      if (filter === 'done') return tasks.filter((task) => task.done);
-      if (filter === 'all') return tasks;
-      return tasks.filter((task) => !task.done);
+      let rows = tasks;
+      if (filter === 'done') rows = rows.filter((task) => task.done);
+      else if (filter !== 'all') rows = rows.filter((task) => !task.done);
+      if (isOverview && identityFilter !== 'all') rows = rows.filter((task) => String(task.identity_id) === identityFilter);
+      return rows;
     }
 
     function renderList() {
       const open = tasks.filter((task) => !task.done).length;
       const done = tasks.length - open;
       sub.textContent = tasks.length ? `${open} 项未完成 · ${done} 项已完成` : '还没有待办';
+      renderIdentityFilters();
       const rows = visibleTasks();
       if (!rows.length) {
         list.innerHTML = `<p class="module-empty">${tasks.length ? '这一栏是空的' : '添加第一项待办，或从设置里调整周目标。'}</p>`;
@@ -118,13 +155,17 @@ export default {
       list.innerHTML = rows.map((task) => {
         const due = dueLabel(task.due_at);
         const late = !task.done && task.due_at && new Date(task.due_at) < new Date(new Date().toDateString());
+        const badge = isOverview
+          ? `<button class="module-task-identity" type="button" data-open-identity="${Number(task.identity_id)}">${ctx.escape(identityName(task.identity_id))}</button>`
+          : '';
         return `<div class="module-task-row ${task.done ? 'is-done' : ''}" data-task-id="${Number(task.id)}">
-          <button class="task-check ${task.done ? 'checked' : ''}" type="button" data-task-toggle aria-label="${task.done ? '标记为未完成' : '标记为完成'}">${task.done ? '✓' : ''}</button>
+          <button class="task-check ${task.done ? 'checked' : ''}" type="button" data-tt-toggle aria-label="${task.done ? '标记为未完成' : '标记为完成'}">${task.done ? '✓' : ''}</button>
           <div class="module-task-copy">
             <span class="module-task-title">${ctx.escape(task.title)}</span>
             ${due ? `<span class="module-task-due ${late ? 'is-late' : ''}">${ctx.escape(due)}</span>` : ''}
           </div>
-          <button class="module-icon-button module-task-remove" type="button" data-task-delete title="删除">×</button>
+          ${badge}
+          <button class="module-icon-button module-task-remove" type="button" data-tt-delete title="删除">×</button>
         </div>`;
       }).join('');
     }
@@ -133,7 +174,8 @@ export default {
       try {
         const data = await ctx.api('/api/data');
         if (disposed) return;
-        tasks = (data.tasks || []).filter((task) => Number(task.identity_id) === Number(ctx.identity.id));
+        identities = data.identities || [];
+        tasks = (data.tasks || []).filter((task) => isOverview || Number(task.identity_id) === Number(ctx.identity.id));
         renderProgress();
         renderList();
       } catch (error) {
@@ -176,24 +218,30 @@ export default {
     }
 
     root.addEventListener('click', (event) => {
-      const filterButton = event.target.closest('[data-filter]');
+      const filterButton = event.target.closest('[data-tt-filter]');
       if (filterButton) {
-        filter = filterButton.dataset.filter;
-        root.querySelectorAll('[data-filter]').forEach((button) => button.classList.toggle('active', button === filterButton));
+        filter = filterButton.dataset.ttFilter;
+        root.querySelectorAll('[data-tt-filter]').forEach((button) => button.classList.toggle('active', button === filterButton));
         renderList();
         return;
       }
-      const toggleButton = event.target.closest('[data-task-toggle]');
+      const identityButton = event.target.closest('[data-tt-identity]');
+      if (identityButton) {
+        identityFilter = identityButton.dataset.ttIdentity;
+        renderList();
+        return;
+      }
+      const toggleButton = event.target.closest('[data-tt-toggle]');
       if (toggleButton) {
         toggle(Number(toggleButton.closest('[data-task-id]').dataset.taskId));
         return;
       }
-      const deleteButton = event.target.closest('[data-task-delete]');
+      const deleteButton = event.target.closest('[data-tt-delete]');
       if (deleteButton) {
         remove(Number(deleteButton.closest('[data-task-id]').dataset.taskId));
         return;
       }
-      if (event.target.closest('[data-task-refresh]')) load();
+      if (event.target.closest('[data-tt-refresh]')) load();
     });
 
     form.addEventListener('submit', async (event) => {
@@ -201,9 +249,11 @@ export default {
       if (busy) return;
       const title = form.elements.title.value.trim();
       if (!title) return;
+      const identityId = isOverview ? Number(form.elements.identity_id.value) : Number(ctx.identity.id);
+      if (!identityId) { ctx.toast?.('请选择归属身份'); return; }
       busy = true;
       try {
-        const result = await ctx.api('/api/tasks', 'POST', { identity_id: ctx.identity.id, title, due_at: form.elements.due_at.value || '' });
+        const result = await ctx.api('/api/tasks', 'POST', { identity_id: identityId, title, due_at: form.elements.due_at.value || '' });
         tasks.push(result.task);
         form.reset();
         renderProgress();

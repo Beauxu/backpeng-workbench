@@ -229,7 +229,9 @@ def registered_cards(surface, role):
 # Legacy host-rendered tiles kept only so old saved layouts still validate.
 # The new identity page never shows these in its picker.
 DEFINITIONS = {
-    'overview': [('openlist', '网盘管理', 12, 3), ('ai-search', '总览 AI', 12, 7), ('tasks', '待处理事项', 7, 11), ('plans', '身份计划', 5, 11)],
+    # overview 的 tasks/plans 已由同名卡片模块接管（总览全模块化）；openlist/ai-search
+    # 是无入口的遗留内置，仅保留以保证旧存档能校验，不会出现在添加列表里。
+    'overview': [('openlist', '网盘管理', 12, 3), ('ai-search', '总览 AI', 12, 7)],
     'identity': [('summary', '身份概况', 12, 5), ('plan', '身份计划', 4, 12)],
     'worker': [('summary', '身份概况', 12, 5), ('tasks', '待办事项', 8, 14), ('plan', '身份计划', 4, 12)],
     'learner': [('progress', '学习进度', 6, 5), ('arrangements', '学习安排', 6, 8), ('shortcuts', '快捷访问', 6, 7), ('materials', '课程资料', 6, 10)],
@@ -438,6 +440,22 @@ def default_for_canvas(db, canvas_id, surface, role):
 
 def default_layout(canvas_id, surface, role):
     """A brand-new identity starts with one removable tasks card, not a template."""
+    if canvas_id == 'overview':
+        # Overview is fully modular: the dashboard is just the tasks+plans
+        # modules placed on the canvas; users can move/remove/add freely.
+        cards = {item['key']: item for item in registered_cards('overview', role)}
+        instances = []
+        if 'tasks' in cards:
+            instances.append({'instance_id': 'w_ov_tasks', 'type_id': 'overview.tasks',
+                              'config': {'settings': copy.deepcopy(cards['tasks'].get('settings_defaults') or {})},
+                              'desktop': {'x': 1, 'y': 1, 'w': 7, 'h': 12, 'z': 1},
+                              'mobile': {'x': 1, 'y': 1, 'w': 12, 'h': 12, 'z': 1}})
+        if 'plans' in cards:
+            instances.append({'instance_id': 'w_ov_plans', 'type_id': 'overview.plans',
+                              'config': {'settings': copy.deepcopy(cards['plans'].get('settings_defaults') or {})},
+                              'desktop': {'x': 8, 'y': 1, 'w': 5, 'h': 12, 'z': 2},
+                              'mobile': {'x': 1, 'y': 13, 'w': 12, 'h': 12, 'z': 2}})
+        return {'version': 3, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': instances}
     if canvas_id.startswith('identity:'):
         cards = registered_cards('identity', role)
         definition = next((item for item in cards if item['key'] == 'tasks'), cards[0] if cards else None)

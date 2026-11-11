@@ -244,3 +244,17 @@
     opacity: 1;
   }
 }
+/* 总览模式：行内身份徽章 + 添加表单的身份下拉 */
+.module-task-identity {
+  flex: none;
+  align-self: center;
+  padding: 3px 9px;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+  cursor: pointer;
+}
+.module-task-identity:hover { color: var(--accent, #f99732); border-color: var(--accent, #f99732); }
+.module-task-add select.module-input { max-width: 130px; }

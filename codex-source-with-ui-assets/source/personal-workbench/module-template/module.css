@@ -1,0 +1,49 @@
+/* =============================================================================
+ * 模块样式约定（随手记示例）
+ *
+ * 规则：
+ * 1. 私有类一律加模块前缀（本例 sp-），全局 class 名是公共空间，别撞车。
+ * 2. 卡片骨架用运行时提供的 .module-card / .module-card-head / .module-card-title，
+ *    别自己造标题栏 —— 圆角、边框、投影、夜间模式都由骨架统一处理。
+ * 3. 颜色用设计变量（var(--...)），不要写死色值，否则夜间模式会崩。
+ *    常用：--text、--text-secondary、--surface、--border、--accent
+ *    （以 design-tokens.css 里实际定义的为准，写之前 grep 一下）。
+ * 4. 手机端字号下限 11px；输入类控件 ≥16px（防 iOS 聚焦放大）；触控热区 ≥44px。
+ * 5. 本文件由运行时按 manifest.style 自动加载/卸载，不用管 link 标签。
+ * ========================================================================== */
+
+.sp-card {
+  /* 需要的只是布局，不碰颜色：颜色全部继承骨架与设计变量 */
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+.sp-editor {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  border: 1px solid var(--border, #e6dccb);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  background: var(--surface, transparent);
+  color: var(--text, inherit);
+}
+
+.sp-editor:focus {
+  outline: 2px solid var(--accent, #f99732);
+  outline-offset: 1px;
+}
+
+.sp-status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary, #8a8273);
+}
+
+@media (max-width: 768px) {
+  .sp-editor { font-size: 16px; } /* ≥16px，防 iOS 聚焦自动放大 */
+}

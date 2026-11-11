@@ -1020,3 +1020,16 @@ textarea.ms-input {
 @media (max-width: 640px) {
   .mcp-list { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* 自由重叠开关的开启态 */
+.mc-overlap-toggle.is-on {
+  border-color: var(--accent, #f99732);
+  color: var(--accent, #f99732);
+}
+
+/* 层级按钮到达边界时禁用（最上层不能再上移、最下层不能再下移） */
+.module-tile-button:disabled {
+  opacity: .35;
+  cursor: default;
+  pointer-events: none;
+}

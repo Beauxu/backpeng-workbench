@@ -1,0 +1,28 @@
+{
+  "id": "plans",
+  "name": "身份计划",
+  "version": "1.0.1",
+  "description": "一眼看遍所有身份：本周计划、完成数、剩余和进度条；点卡片直达对应身份。",
+  "kind": "card",
+  "api_version": 2,
+  "surface": [
+    "overview"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 6,
+    "h": 10
+  },
+  "entry": "module.js",
+  "style": "module.css",
+  "settings": [
+    {
+      "key": "title",
+      "type": "text",
+      "label": "标题",
+      "maxlength": 40,
+      "default": "身份计划"
+    }
+  ],
+  "icon": "plans"
+}

@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261110-ui26';
+  const ASSET_VERSION = '20261111-ui28';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -68,7 +68,7 @@
       taskCreated:'待办已添加', taskUpdated:'待办已更新', taskDeleted:'待办已删除', identityCreated:'身份已创建', identityUpdated:'身份已更新', identityDeleted:'身份已删除', settingsSaved:'设置已保存', taskDeleteConfirm:'确定删除这项待办吗？', identityDeleteConfirm:'删除此身份及其全部待办？此操作无法撤销。',
       language:'界面语言', aiSettings:'AI 服务', provider:'服务名称', baseUrl:'接口地址', model:'模型名称', apiKey:'API Key', apiKeyPlaceholder:'输入服务商提供的 API Key', apiKeyKeep:'已配置时留空即可保留当前 Key', saveAI:'保存 AI 配置', clearAI:'移除 AI 配置', aiSaved:'AI 配置已保存', aiCleared:'AI 配置已移除', aiMissing:'先连接 AI 服务', aiResult:'本周建议', aiFailed:'暂时无法取得 AI 建议', localSummary:'这是基于当前待办整理的概览。你可以在设置中连接 AI 服务，生成更个性化的建议。',
       logout:'退出登录', logoutConfirm:'确定退出当前工作台吗？', setupTitle:'创建你的工作台', setupCopy:'设置一个密码，之后用它登录。', setupPassword:'设置密码（至少 8 位）', confirmPassword:'再次输入密码', createWorkspace:'创建工作台', loginTitle:'欢迎回来', loginCopy:'输入工作台密码继续。', signIn:'登录', password:'密码', passwordHint:'你的密码只用于此工作台登录。',
-      searchTitle:'搜索结果', noResults:'没有找到匹配的内容。', noSearch:'输入关键词，搜索待办和身份。', selectIdentity:'选择一个身份', taskHint:'把它放进合适的身份，稍后可以再调整。', identityDetails:'身份信息', editIdentity:'编辑身份', newIdentity:'新建身份', saveChanges:'保存更改', settingsTitle:'工作台设置', doneLabel:'已完成', overdue:'已逾期', dueSoon:'即将到期', openTasks:'未完成', allTasks:'全部待办', completedTasks:'已完成', todayAt:'今天', searchPlaceholder:'搜索内容、待办、身份…', greeting:'在不同的角色中，成为更完整的自己', overviewEmpty:'目前还没有身份计划，创建一个身份开始整理。', identityEmpty:'为这个身份添加第一项待办。', noDescription:'为这个身份添加一段简短描述。', logoutFailed:'退出失败，请再试一次。', authShort:'密码至少需要 8 个字符。', authMismatch:'两次输入的密码不一致。', nameRequired:'请填写工作台名称。', taskRequired:'请填写待办内容。', identityRequired:'请填写身份名称。', weeklyGoalHint:'用于显示每周进展。', customColor:'自定义', identityColorHint:'只影响这个身份的标识色，成功、警告等状态色保持固定。', deleting:'正在删除…', saving:'正在保存…', generating:'正在整理…', addFirstTask:'添加第一项待办', edit:'编辑', close:'关闭', openIdentity:'打开身份', appTagline:'你的计划，在这里汇聚', allIdentities:'所有身份', searchEmpty:'试试其他关键词。', taskCount:'项待办', taskAddedTo:'已加入', summaryIntro:'你有 {open} 项待处理，已完成 {done} 项。', summaryPriority:'优先安排「{task}」，为本周重点留出时间。', summaryClear:'目前没有未完成待办，做得不错。', workbench:'工作台', setGeneral:'通用', setGeneralSub:'界面语言等基础偏好。', setAppearance:'外观', setAppearanceSub:'主题与配色。', themeAuto:'自动·橙金', themeLight:'浅色·橙金', themeNight:'黑夜·橙金', setStorage:'存储与网盘', setStorageSub:'网盘服务连接状态。', setStorageAdminOnly:'仅管理员可查看网盘状态。', setStorageReady:'服务就绪', setStorageDown:'未就绪', setStorageChecking:'检测中…', setStorageHint:'网盘服务未启动，入口暂时隐藏；服务启动后这里会自动显示打开入口。', setAccount:'账号与设备', setAccountSub:'登录信息与已信任设备。', setAccountName:'用户名', setAccountRole:'角色', setAccountAdmin:'管理员', setAccountMember:'普通账号', setAccountDevice:'当前设备', setAccountTrusted:'已信任设备', setAccountTrustedSub:'查看并撤销不再使用的浏览器。', setAccountTrustedBtn:'账号与设备', setNotifications:'通知', setNotificationsSub:'本设备后台推送状态。', setAbout:'关于', setAboutBrand:'品牌', setAboutVersion:'前端版本', setAboutRuntime:'运行说明', setAboutRuntimeValue:'个人工作台 · 本地服务'
+      searchTitle:'搜索结果', noResults:'没有找到匹配的内容。', noSearch:'输入关键词，搜索待办和身份。', selectIdentity:'选择一个身份', taskHint:'把它放进合适的身份，稍后可以再调整。', identityDetails:'身份信息', editIdentity:'编辑身份', newIdentity:'新建身份', saveChanges:'保存更改', settingsTitle:'工作台设置', doneLabel:'已完成', overdue:'已逾期', dueSoon:'即将到期', openTasks:'未完成', allTasks:'全部待办', completedTasks:'已完成', todayAt:'今天', searchPlaceholder:'搜索内容、待办、身份…', greeting:'在不同的角色中，成为更完整的自己', overviewEmpty:'目前还没有身份计划，创建一个身份开始整理。', identityEmpty:'为这个身份添加第一项待办。', noDescription:'为这个身份添加一段简短描述。', logoutFailed:'退出失败，请再试一次。', authShort:'密码至少需要 8 个字符。', authMismatch:'两次输入的密码不一致。', nameRequired:'请填写工作台名称。', taskRequired:'请填写待办内容。', identityRequired:'请填写身份名称。', weeklyGoalHint:'用于显示每周进展。', customColor:'自定义', identityColorHint:'只影响这个身份的标识色，成功、警告等状态色保持固定。', deleting:'正在删除…', saving:'正在保存…', generating:'正在整理…', addFirstTask:'添加第一项待办', edit:'编辑', close:'关闭', openIdentity:'打开身份', appTagline:'你的计划，在这里汇聚', allIdentities:'所有身份', searchEmpty:'试试其他关键词。', taskCount:'项待办', taskAddedTo:'已加入', summaryIntro:'你有 {open} 项待处理，已完成 {done} 项。', summaryPriority:'优先安排「{task}」，为本周重点留出时间。', summaryClear:'目前没有未完成待办，做得不错。', workbench:'工作台', setGeneral:'通用', setGeneralSub:'界面语言等基础偏好。', setAppearance:'外观', setAppearanceSub:'主题与配色。', themeAuto:'自动·橙金', themeLight:'浅色·橙金', themeNight:'黑夜·橙金', setStorage:'存储与网盘', setStorageSub:'网盘服务连接状态。', setStorageAdminOnly:'仅管理员可查看网盘状态。', setStorageReady:'服务就绪', setStorageDown:'未就绪', setStorageChecking:'检测中…', setStorageHint:'网盘服务未启动，入口暂时隐藏；服务启动后这里会自动显示打开入口。', setAccount:'账号与设备', setAccountSub:'登录信息与已信任设备。', setAccountName:'用户名', setAccountRole:'角色', setAccountAdmin:'管理员', setAccountMember:'普通账号', setAccountDevice:'当前设备', setAccountTrusted:'已信任设备', setAccountTrustedSub:'查看并撤销不再使用的浏览器。', setAccountTrustedBtn:'账号与设备', setNotifications:'通知', setNotificationsSub:'本设备后台推送状态。', setEkko:'Ekko 会话', setEkkoSub:'工作台与 Ekko 的专用会话清单。', ekkoSessionEmpty:'还没有专用会话。便签整理或身份对话用过后会自动出现在这里。', ekkoRebuild:'重建', ekkoRebuilt:'已重建映射，下次使用将开启全新会话。', ekkoSessionsLoadFailed:'会话清单读取失败。', setAbout:'关于', setAboutBrand:'品牌', setAboutVersion:'前端版本', setAboutRuntime:'运行说明', setAboutRuntimeValue:'个人工作台 · 本地服务'
     },
     en: {
       overview:'Overview', overviewSubtitle:'Plans and tasks across your identities, brought together by AI', aiOverview:'Overview AI', aiAggregated:'Plans and unfinished tasks from every identity, in one place.', aiConfigured:'Connected', aiUnconfigured:'Not connected', aiLocal:'Local overview', viewDetails:'View details', runAI:'Get suggestions', configureAI:'Connect AI',
@@ -77,7 +77,7 @@
       taskCreated:'Task added', taskUpdated:'Task updated', taskDeleted:'Task deleted', identityCreated:'Identity created', identityUpdated:'Identity updated', identityDeleted:'Identity deleted', settingsSaved:'Settings saved', taskDeleteConfirm:'Delete this task?', identityDeleteConfirm:'Delete this identity and all its tasks? This cannot be undone.',
       language:'Interface language', aiSettings:'AI service', provider:'Service name', baseUrl:'API base URL', model:'Model', apiKey:'API key', apiKeyPlaceholder:'Enter the API key from your provider', apiKeyKeep:'Leave blank to keep the current key', saveAI:'Save AI settings', clearAI:'Remove AI settings', aiSaved:'AI settings saved', aiCleared:'AI settings removed', aiMissing:'Connect an AI service first', aiResult:'Suggestions for this week', aiFailed:'Could not get suggestions right now', localSummary:'This overview is based on your current tasks. Connect an AI service in Settings for tailored suggestions.',
       logout:'Sign out', logoutConfirm:'Sign out of this workbench?', setupTitle:'Create your workbench', setupCopy:'Set a password to use when you sign in.', setupPassword:'Create password (at least 8 characters)', confirmPassword:'Confirm password', createWorkspace:'Create workbench', loginTitle:'Welcome back', loginCopy:'Enter your workbench password to continue.', signIn:'Sign in', password:'Password', passwordHint:'Your password is used to sign in to this workbench.',
-      searchTitle:'Search results', noResults:'No matches found.', noSearch:'Search tasks and identities by keyword.', selectIdentity:'Choose an identity', taskHint:'Choose where this task belongs. You can change it later.', identityDetails:'Identity details', editIdentity:'Edit identity', newIdentity:'New identity', saveChanges:'Save changes', settingsTitle:'Workspace settings', doneLabel:'Done', overdue:'Overdue', dueSoon:'Due soon', openTasks:'Open', allTasks:'All tasks', completedTasks:'Completed', todayAt:'Today', searchPlaceholder:'Search tasks, plans, identities…', greeting:'Grow into every role you play', overviewEmpty:'No identity plans yet. Add an identity to get started.', identityEmpty:'Add the first task for this identity.', noDescription:'Add a short description for this identity.', logoutFailed:'Could not sign out. Please try again.', authShort:'Use at least 8 characters for your password.', authMismatch:'The passwords do not match.', nameRequired:'Enter a workspace name.', taskRequired:'Enter a task.', identityRequired:'Enter an identity name.', weeklyGoalHint:'Used to show weekly progress.', customColor:'Custom', identityColorHint:'Tints this identity’s tag and icon. Status colours stay fixed.', deleting:'Deleting…', saving:'Saving…', generating:'Working…', addFirstTask:'Add your first task', edit:'Edit', close:'Close', openIdentity:'Open identity', appTagline:'Your plans, gathered in one place', allIdentities:'All identities', searchEmpty:'Try another search term.', taskCount:'tasks', taskAddedTo:'Added to', summaryIntro:'You have {open} open tasks and {done} completed.', summaryPriority:'Prioritize “{task}” and save time for this week’s focus.', summaryClear:'Nothing is waiting on you right now. Nice work.', workbench:'Workbench', setGeneral:'General', setGeneralSub:'Language and basic preferences.', setAppearance:'Appearance', setAppearanceSub:'Theme and colours.', themeAuto:'Auto · amber', themeLight:'Light · amber', themeNight:'Night · amber', setStorage:'Storage & drive', setStorageSub:'Drive service connection state.', setStorageAdminOnly:'Only admins can see the drive status.', setStorageReady:'Service ready', setStorageDown:'Not ready', setStorageChecking:'Checking…', setStorageHint:'The drive service is not running, so its entry is hidden. It will appear here once the service is up.', setAccount:'Account & devices', setAccountSub:'Sign-in info and trusted devices.', setAccountName:'Username', setAccountRole:'Role', setAccountAdmin:'Admin', setAccountMember:'Member', setAccountDevice:'This device', setAccountTrusted:'Trusted devices', setAccountTrustedSub:'Review and revoke browsers you no longer use.', setAccountTrustedBtn:'Account & devices', setNotifications:'Notifications', setNotificationsSub:'Background push state for this device.', setAbout:'About', setAboutBrand:'Brand', setAboutVersion:'Front-end version', setAboutRuntime:'Runtime', setAboutRuntimeValue:'Personal workbench · local service'
+      searchTitle:'Search results', noResults:'No matches found.', noSearch:'Search tasks and identities by keyword.', selectIdentity:'Choose an identity', taskHint:'Choose where this task belongs. You can change it later.', identityDetails:'Identity details', editIdentity:'Edit identity', newIdentity:'New identity', saveChanges:'Save changes', settingsTitle:'Workspace settings', doneLabel:'Done', overdue:'Overdue', dueSoon:'Due soon', openTasks:'Open', allTasks:'All tasks', completedTasks:'Completed', todayAt:'Today', searchPlaceholder:'Search tasks, plans, identities…', greeting:'Grow into every role you play', overviewEmpty:'No identity plans yet. Add an identity to get started.', identityEmpty:'Add the first task for this identity.', noDescription:'Add a short description for this identity.', logoutFailed:'Could not sign out. Please try again.', authShort:'Use at least 8 characters for your password.', authMismatch:'The passwords do not match.', nameRequired:'Enter a workspace name.', taskRequired:'Enter a task.', identityRequired:'Enter an identity name.', weeklyGoalHint:'Used to show weekly progress.', customColor:'Custom', identityColorHint:'Tints this identity’s tag and icon. Status colours stay fixed.', deleting:'Deleting…', saving:'Saving…', generating:'Working…', addFirstTask:'Add your first task', edit:'Edit', close:'Close', openIdentity:'Open identity', appTagline:'Your plans, gathered in one place', allIdentities:'All identities', searchEmpty:'Try another search term.', taskCount:'tasks', taskAddedTo:'Added to', summaryIntro:'You have {open} open tasks and {done} completed.', summaryPriority:'Prioritize “{task}” and save time for this week’s focus.', summaryClear:'Nothing is waiting on you right now. Nice work.', workbench:'Workbench', setGeneral:'General', setGeneralSub:'Language and basic preferences.', setAppearance:'Appearance', setAppearanceSub:'Theme and colours.', themeAuto:'Auto · amber', themeLight:'Light · amber', themeNight:'Night · amber', setStorage:'Storage & drive', setStorageSub:'Drive service connection state.', setStorageAdminOnly:'Only admins can see the drive status.', setStorageReady:'Service ready', setStorageDown:'Not ready', setStorageChecking:'Checking…', setStorageHint:'The drive service is not running, so its entry is hidden. It will appear here once the service is up.', setAccount:'Account & devices', setAccountSub:'Sign-in info and trusted devices.', setAccountName:'Username', setAccountRole:'Role', setAccountAdmin:'Admin', setAccountMember:'Member', setAccountDevice:'This device', setAccountTrusted:'Trusted devices', setAccountTrustedSub:'Review and revoke browsers you no longer use.', setAccountTrustedBtn:'Account & devices', setNotifications:'Notifications', setNotificationsSub:'Background push state for this device.', setEkko:'Ekko sessions', setEkkoSub:'Dedicated Ekko sessions used by the workbench.', ekkoSessionEmpty:'No dedicated sessions yet. They appear here after you use notes-organize or identity chats.', ekkoRebuild:'Rebuild', ekkoRebuilt:'Mapping reset; a fresh session starts on next use.', ekkoSessionsLoadFailed:'Could not load the session list.', setAbout:'About', setAboutBrand:'Brand', setAboutVersion:'Front-end version', setAboutRuntime:'Runtime', setAboutRuntimeValue:'Personal workbench · local service'
     },
     ja: {
       overview:'全体 overview', overviewSubtitle:'複数の役割の計画とタスクをまとめます', aiOverview:'概要 AI', aiAggregated:'すべての役割の計画と未完了タスクをまとめました。', aiConfigured:'接続済み', aiUnconfigured:'未接続', aiLocal:'ローカル概要', viewDetails:'詳細を見る', runAI:'提案を生成', configureAI:'AI を接続', pendingTasks:'未完了タスク', all:'すべて', weeklyPlan:'役割ごとの計画', allPlans:'すべて見る', weekPlan:'今週の計画', completed:'完了', remaining:'未完了', progress:'進捗', addTask:'タスクを追加', addIdentity:'役割を追加', globalSearch:'検索', notifications:'通知', settings:'設定', home:'ホーム', identities:'役割', search:'検索', me:'マイページ',
@@ -291,6 +291,7 @@
     return true;
   }
   let overviewLayoutCleanup = null;
+  let overviewCanvasCleanup = null;
   let overviewLayoutGeneration = 0;
   let toolboxGeneration = 0;
   // S5/S6 UI state: settings page category and AI pane tab. Neither is a
@@ -448,7 +449,7 @@
   }
   function showAuth(setup, error='') {
     overviewLayoutGeneration++; toolboxGeneration++;
-    disposeActiveModule(); overviewLayoutCleanup?.(); overviewLayoutCleanup=null;
+    disposeActiveModule(); overviewLayoutCleanup?.(); overviewLayoutCleanup=null; overviewCanvasCleanup?.(); overviewCanvasCleanup=null;
     state.toolboxCleanup?.(); state.toolboxCleanup=null;
     trustedUi?.stopTrustedPair();
     trustedUi?.refreshTrustedDevice({user:null});
@@ -536,7 +537,7 @@
     state.bootGeneration=(state.bootGeneration||0)+1;
     overviewLayoutGeneration++;
     toolboxGeneration++;
-    overviewLayoutCleanup?.();overviewLayoutCleanup=null;
+    overviewLayoutCleanup?.();overviewLayoutCleanup=null;overviewCanvasCleanup?.();overviewCanvasCleanup=null;
     state.toolboxCleanup?.();state.toolboxCleanup=null;
     disposeActiveModule();
     state.modules=[];state.moduleImplementations={};state.aiConfig=null;
@@ -685,40 +686,29 @@
     state.activeModule=null; state.activeModuleContext=null; state.activeModuleCleanup=null;
   }
   async function mountOverviewLayout(root, generation) {
-    const heading=root.querySelector('.hero');
-    const overviewGrid=root.querySelector('.overview-grid');
-    const otherCards=[...overviewGrid?.querySelectorAll(':scope > .section-card')||[]];
-    if(!heading||otherCards.length!==2) return;
+    // 总览页 = hero + 自由模块画布。待办/身份计划都是模块（tasks/plans），
+    // 由画布的默认布局提供，用户可自由增删移动，不再有固定卡片。
+    const canvasHost=root.querySelector('[data-overview-canvas]');
+    if(!canvasHost) return;
     try {
-      const {mountFlexibleLayout}=await import(`/layout.js?v=${ASSET_VERSION}`);
-      if(generation!==overviewLayoutGeneration||state.route.kind!=='overview'||state.query.trim()||!root.contains(otherCards[0])) return;
-      overviewLayoutCleanup=mountFlexibleLayout({
-        moduleRoot:root,
-        heading,
-        cards:[
-          {key:'tasks',element:otherCards[0]},
-          {key:'plans',element:otherCards[1]}
-        ],
-        context:{locale:state.data?.language||'zh-CN',escape:esc,api},
+      if(!document.querySelector('link[data-module-style="module-canvas"]')){
+        const link=document.createElement('link');
+        link.rel='stylesheet';
+        link.href=`/module-canvas.css?v=${ASSET_VERSION}`;
+        link.dataset.moduleStyle='module-canvas';
+        document.head.appendChild(link);
+      }
+      const {mountModuleCanvas}=await import(`/module-canvas.js?v=${ASSET_VERSION}`);
+      if(generation!==overviewLayoutGeneration||state.route.kind!=='overview'||state.query.trim()||!root.contains(canvasHost)) return;
+      overviewCanvasCleanup=mountModuleCanvas({
+        root:canvasHost,
+        context:{api,identity:null,locale:state.data?.language||'zh-CN',escape:esc,notify:toast},
         canvasId:'overview',
-        moduleId:'overview',
-        endpoint:'/api/layouts/overview',
-        defaults:{
-          version:2,
-          desktop:{widgets:{
-            tasks:{x:1,y:1,w:7,h:12},
-            plans:{x:8,y:1,w:5,h:12},
-          }},
-          mobile:{widgets:{
-            tasks:{order:1,height:null},
-            plans:{order:2,height:null}
-          }}
-        },
-        minWidths:{tasks:7,plans:5},
-        classPrefix:'overview'
+        emptyTitle:'还没有自定义模块',
+        emptyCopy:'把便签、待办、身份计划或其他模块放到总览页，随手加减。',
       });
     } catch(error) {
-      console.error('Overview layout mount failed:',error);
+      console.error('Overview module canvas mount failed:',error);
     }
   }
   function render() {
@@ -729,6 +719,8 @@
     if(state.control.timer){clearInterval(state.control.timer);state.control.timer=null;}
     overviewLayoutCleanup?.();
     overviewLayoutCleanup=null;
+    overviewCanvasCleanup?.();
+    overviewCanvasCleanup=null;
     state.toolboxCleanup?.(); state.toolboxCleanup=null;
     const layoutGeneration=++overviewLayoutGeneration;
     if(state.route.kind!=='identity'||identity(state.route.id)?.module_id!=='learner') state.identityShowAll=false;
@@ -838,15 +830,8 @@
     </article>`;
   }
 	  function renderOverview() {
-    const open=state.data.tasks.filter(x=>!x.done).sort((a,b)=>(a.due_at||'9999').localeCompare(b.due_at||'9999'));
-    const filtered=state.taskFilter==='all'?open:open.filter(x=>String(x.identity_id)===state.taskFilter);
-    const display=state.showAllTasks?filtered:filtered.slice(0,6);
-	    const filters=[{id:'all',label:t('all'),count:open.length},...state.data.identities.map(x=>({id:String(x.id),label:x.name,count:open.filter(y=>Number(y.identity_id)===Number(x.id)).length}))];
     return `<section class="hero"><div class="hero-copy"><h1>${esc(t('overview'))}</h1><p>${esc(t('overviewSubtitle'))}</p></div><div class="hero-aside"><div class="hero-motto">${esc(t('greeting'))}<br><span class="hero-divider-mark">—</span></div>${heroArt()}</div></section>
-      <div class="overview-grid">
-       <section class="card section-card"><div class="section-heading"><span class="section-heading-icon">${icon('doc')}</span><h2>${esc(t('pendingTasks'))}</h2><span class="section-count">${open.length}</span><div class="filter-pills">${filters.map(f=>`<button class="filter-pill ${String(state.taskFilter)===String(f.id)?'active':''}" data-task-filter="${esc(f.id)}">${esc(f.label)} ${f.count}</button>`).join('')}</div></div><div class="task-list">${taskRows(display,{showIdentity:true,showArrow:true,empty:open.length?t('noResults'):t('emptyTasks')})}</div>${filtered.length>display.length?`<button class="tasks-more" id="showAllTasks">${esc(t('allTasks'))} · ${filtered.length} →</button>`:''}</section>
-       <section class="card section-card"><div class="section-heading"><span class="section-heading-icon">${icon('chart')}</span><h2>${esc(t('weeklyPlan'))}</h2><span class="heading-spacer"></span><button class="tasks-more" id="viewAllPlans">${esc(t('allPlans'))} ${icon('chevron')}</button></div><div class="plan-list">${state.data.identities.map(planCard).join('')||`<div class="empty-state">${esc(t('overviewEmpty'))}</div>`}</div></section>
-      </div>`;
+      <section class="overview-modules" aria-label="自定义模块"><div data-overview-canvas></div></section>`;
   }
   function safePilotSources(sources) {
     if(!Array.isArray(sources))return [];
@@ -1548,11 +1533,15 @@
       return settingsCard(t('setNotifications'), t('setNotificationsSub'),
         `<div class="settings-row is-first">${pill}</div>${state.push.supported ? `<div class="settings-row"><div class="settings-row-copy"><strong>${esc(nc('events'))}</strong><small>${esc(state.push.active ? nc('pushOff') : nc('pushIntro'))}</small></div><button class="button small" id="settingsPushButton" type="button">${esc(state.push.active ? nc('disablePush') : nc('enablePush'))}</button></div>` : ''}`);
     }
+    if (id === 'ekko') {
+      return settingsCard(t('setEkko'), t('setEkkoSub'),
+        `<div class="ekko-sessions" data-ekko-sessions><p class="settings-card-sub">…</p></div>`);
+    }
     return settingsCard(t('setAbout'), '',
       `<dl class="settings-kv"><dt>${esc(t('setAboutBrand'))}</dt><dd>backon</dd><dt>${esc(t('setAboutVersion'))}</dt><dd>${esc(ASSET_VERSION)}</dd><dt>${esc(t('setAboutRuntime'))}</dt><dd>${esc(t('setAboutRuntimeValue'))}</dd></dl>`);
   }
   function renderSettingsPage() {
-    const order=['general','appearance','storage','account','notifications','about'];
+    const order=['general','appearance','storage','account','notifications','ekko','about'];
     return `<div class="settings-page settings-page-stacked"><div class="settings-pane">${order.map(id=>renderSettingsSection(id)).join('')}</div></div>`;
   }
   function bindSettingsPage() {
@@ -1564,6 +1553,22 @@
     }));
     $('#openTrustedDevices')?.addEventListener('click', () => trustedUi?.openManager?.(state.user));
     $('#settingsPushButton')?.addEventListener('click', async () => { await togglePushSubscription(); render(); });
+    // Ekko 会话清单（异步加载）
+    const ekkoBox=$('[data-ekko-sessions]');
+    if(ekkoBox){
+      (async()=>{
+        try{
+          const result=await api('/api/ekko/sessions');
+          const sessions=result.sessions||[];
+          if(!sessions.length){ekkoBox.innerHTML=`<p class="settings-card-sub">${esc(t('ekkoSessionEmpty'))}</p>`;return;}
+          ekkoBox.innerHTML=sessions.map(item=>`<div class="settings-row"><div class="settings-row-copy"><strong>${esc(item.title)}</strong><small>${esc(item.key)} · ${esc(String(item.updated_at||'').slice(0,16).replace('T',' '))}</small></div><button class="button small" type="button" data-ekko-rebuild="${esc(item.key)}">${esc(t('ekkoRebuild'))}</button></div>`).join('');
+          ekkoBox.querySelectorAll('[data-ekko-rebuild]').forEach(button=>button.addEventListener('click',async()=>{
+            try{await api('/api/ekko/sessions/rebuild','POST',{key:button.dataset.ekkoRebuild});toast(t('ekkoRebuilt'),'success');render();}
+            catch(err){toast(err.message,'error');}
+          }));
+        }catch(err){ekkoBox.innerHTML=`<p class="settings-card-sub">${esc(t('ekkoSessionsLoadFailed'))}</p>`;}
+      })();
+    }
     $('#logoutBtn')?.addEventListener('click', async () => {
       try { await api('/api/logout', 'POST', {}); resetAiChat(); if (state.toolboxHeartbeat) clearInterval(state.toolboxHeartbeat); state.toolboxHeartbeat = null; state.toolboxDeviceId = ''; state.data = null; showAuth(false); }
       catch (e) { toast(t('logoutFailed'), 'error'); }

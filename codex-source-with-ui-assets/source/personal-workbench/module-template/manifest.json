@@ -1,0 +1,42 @@
+{
+  "id": "scratchpad",
+  "name": "随手记",
+  "version": "1.0.0",
+  "description": "一块随手记事的便签。本模块同时是开发示例：每个文件都带完整注释，照着改就能写出新模块。",
+  "kind": "card",
+  "api_version": 2,
+  "surface": [
+    "identity",
+    "overview"
+  ],
+  "multiple": true,
+  "default_size": {
+    "w": 6,
+    "h": 8
+  },
+  "entry": "module.js",
+  "style": "module.css",
+  "settings": [
+    {
+      "key": "title",
+      "type": "text",
+      "label": "标题",
+      "maxlength": 40,
+      "default": "随手记"
+    },
+    {
+      "key": "placeholder",
+      "type": "text",
+      "label": "输入框提示语",
+      "maxlength": 60,
+      "default": "写点什么，离开即自动保存…"
+    },
+    {
+      "key": "showTimestamp",
+      "type": "checkbox",
+      "label": "显示最后保存时间",
+      "default": true
+    }
+  ],
+  "icon": "identity"
+}

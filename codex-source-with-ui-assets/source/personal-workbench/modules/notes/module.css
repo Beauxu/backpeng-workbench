@@ -1,0 +1,107 @@
+/* =============================================================================
+ * 模块样式约定（随手记示例）
+ *
+ * 规则：
+ * 1. 私有类一律加模块前缀（本例 sp-），全局 class 名是公共空间，别撞车。
+ * 2. 卡片骨架用运行时提供的 .module-card / .module-card-head / .module-card-title，
+ *    别自己造标题栏 —— 圆角、边框、投影、夜间模式都由骨架统一处理。
+ * 3. 颜色用设计变量（var(--...)），不要写死色值，否则夜间模式会崩。
+ *    常用：--text、--text-secondary、--surface、--border、--accent
+ *    （以 design-tokens.css 里实际定义的为准，写之前 grep 一下）。
+ * 4. 手机端字号下限 11px；输入类控件 ≥16px（防 iOS 聚焦放大）；触控热区 ≥44px。
+ * 5. 本文件由运行时按 manifest.style 自动加载/卸载，不用管 link 标签。
+ * ========================================================================== */
+
+.sp-card {
+  /* 需要的只是布局，不碰颜色：颜色全部继承骨架与设计变量 */
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+.sp-editor {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  border: 1px solid var(--border, #e6dccb);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  background: var(--surface, transparent);
+  color: var(--text, inherit);
+}
+
+.sp-editor:focus {
+  outline: 2px solid var(--accent, #f99732);
+  outline-offset: 1px;
+}
+
+.sp-status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary, #8a8273);
+}
+
+@media (max-width: 768px) {
+  .sp-editor { font-size: 16px; } /* ≥16px，防 iOS 聚焦自动放大 */
+}
+
+/* 语音输入 / 一键整理 */
+.sp-actions { display: flex; gap: 6px; flex: none; }
+.sp-actions .module-icon-button { width: 30px; height: 30px; font-size: 15px; }
+.sp-organize { color: var(--accent, #f99732); }
+[data-sp-mic].is-listening {
+  color: #d0352c;
+  border-color: #d0352c;
+  animation: sp-pulse 1.2s ease-in-out infinite;
+}
+@keyframes sp-pulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+
+.sp-result {
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 12px;
+  background: var(--surface, transparent);
+  overflow: hidden;
+}
+.sp-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line, #e6dccb);
+  font-size: 13px;
+}
+.sp-result-actions button {
+  border: 1px solid var(--line, #e6dccb);
+  background: transparent;
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text, inherit);
+  margin-left: 6px;
+}
+.sp-result-body {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 260px;
+  overflow-y: auto;
+  font-family: inherit;
+}
+
+/* 整理结果分段 + 待办勾选 */
+.sp-sec { padding: 8px 12px; border-bottom: 1px solid var(--line, #e6dccb); }
+.sp-sec:last-child { border-bottom: none; }
+.sp-sec-name { font-size: 12px; font-weight: 700; color: var(--accent, #f99732); margin-bottom: 4px; }
+.sp-sec-text { font-size: 13px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; color: var(--text, inherit); }
+.sp-raw { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.7; white-space: pre-wrap; font-family: inherit; }
+.sp-todo { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.6; padding: 3px 0; cursor: pointer; }
+.sp-todo input { margin-top: 3px; accent-color: var(--accent, #f99732); }
+.sp-result-foot { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line, #e6dccb); }
+.sp-identity { max-width: 140px; }

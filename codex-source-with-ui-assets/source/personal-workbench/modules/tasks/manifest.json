@@ -1,12 +1,13 @@
 {
   "id": "tasks",
   "name": "待办",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "任务清单、周目标与完成进度",
   "kind": "card",
   "api_version": 2,
   "surface": [
-    "identity"
+    "identity",
+    "overview"
   ],
   "multiple": true,
   "default_size": {

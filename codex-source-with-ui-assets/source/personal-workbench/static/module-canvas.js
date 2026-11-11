@@ -79,6 +79,9 @@ const MC_ICONS = {
   materials: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   shortcuts: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   identity: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+  layerUp: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 14l9 5 9-5"/>',
+  layerDown: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 10l9 5 9-5"/>',
+  plans: '<path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/>',
 };
 function mcIcon(name) {
   const body = MC_ICONS[name] || MC_ICONS.identity;
@@ -99,12 +102,16 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
   const options = { headerActions };
   const api = context.api;
   const escape = context.escape || ((value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])));
-  const identityId = Number(context.identity.id);
+  // Overview 等非身份画布没有 identity；模块取数据一律用 ctx.dataUrl（见 mountContent）。
+  const identityId = context.identity ? Number(context.identity.id) : null;
+  const emptyTitle = options.emptyTitle || '这个身份还是空的';
+  const emptyCopy = options.emptyCopy || '添加待办、习惯或周进度，按你喜欢的方式摆放。';
   const endpoint = `/api/canvases/${encodeURIComponent(canvasId)}`;
 
   const actionsHtml = `
       <button class="canvas-button" type="button" data-mc-add>${mcIcon('plus')}<span>添加模块</span></button>
       <button class="canvas-button" type="button" data-mc-edit>${mcIcon('layout')}<span>调整布局</span></button>
+      <button class="canvas-button canvas-button-quiet mc-overlap-toggle" type="button" data-mc-overlap aria-pressed="false" title="开启后模块可以自由重叠，用层级按钮决定谁压谁">${mcIcon('layerUp')}<span>自由重叠</span></button>
       <button class="canvas-button canvas-button-quiet" type="button" data-mc-reset>${mcIcon('reset')}<span>恢复默认</span></button>`;
   const useHeader = Boolean(options.headerActions);
   root.innerHTML = `
@@ -116,8 +123,8 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     <div class="module-canvas-empty" data-mc-empty hidden>
       <div class="module-canvas-empty-inner">
         <span class="module-canvas-empty-icon">${mcIcon('plus')}</span>
-        <h3>这个身份还是空的</h3>
-        <p>添加待办、习惯或周进度，按你喜欢的方式摆放。</p>
+        <h3>${escape(emptyTitle)}</h3>
+        <p>${escape(emptyCopy)}</p>
         <button class="canvas-button" type="button" data-mc-empty-add>添加第一个模块</button>
       </div>
     </div>`;
@@ -169,6 +176,8 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
         <button class="module-drag-handle" type="button" data-mc-drag title="拖动" aria-label="拖动">${mcIcon('grip')}</button>
         <span class="module-tile-icon">${mcIcon(moduleIconName(definition))}</span>
         <span class="module-tile-name">${escape(item.config?.label || definition?.name || '模块')}</span>
+        <button class="module-tile-button mc-edit-only" type="button" data-mc-layer="up" title="上移一层" aria-label="上移一层">${mcIcon('layerUp')}</button>
+        <button class="module-tile-button mc-edit-only" type="button" data-mc-layer="down" title="下移一层" aria-label="下移一层">${mcIcon('layerDown')}</button>
         <button class="module-tile-button" type="button" data-mc-settings title="设置" aria-label="设置">${mcIcon('settings')}</button>
         <button class="module-tile-button module-tile-button-danger" type="button" data-mc-remove title="移除" aria-label="移除">${mcIcon('close')}</button>
       </div>
@@ -199,6 +208,12 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       if (definitionFor(node.item.type_id)?.entry) {
         const module = await import(withVersion(node.definition.entry));
         const plugin = module.default || module;
+        const instanceId = node.item.instance_id;
+        // 通用实例数据的读写地址由运行时算好，模块不要自己拼 URL：
+        // 身份画布 → 身份作用域；总览等无身份画布 → overview 作用域。
+        const dataUrl = context.identity
+          ? `/api/identities/${Number(context.identity.id)}/module-data/${encodeURIComponent(instanceId)}`
+          : `/api/overview/module-data/${encodeURIComponent(instanceId)}`;
         const ctx = {
           api,
           identity: context.identity,
@@ -208,7 +223,8 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
           locale: context.locale || 'zh-CN',
           escape,
           toast: context.notify,
-          updateSettings: (patch) => updateSettings(node.item.instance_id, patch),
+          dataUrl,
+          updateSettings: (patch) => updateSettings(instanceId, patch),
         };
         const element = plugin.render ? plugin.render(ctx) : null;
         if (element) {
@@ -251,6 +267,10 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
   function render() {
     if (!layout) return;
     const p = profile();
+    // 层级按钮的可达边界：最高层禁上移、最底层禁下移（按当前 profile 的 z 求极值）
+    const zValues = layout.instances.map((entry) => entry[p]).filter(Boolean).map((geo) => geo.z || 0);
+    const maxZ = zValues.length ? Math.max(...zValues) : 0;
+    const minZ = zValues.length ? Math.min(...zValues) : 0;
     for (const item of layout.instances) {
       const node = ensureTile(item);
       node.definition = definitionFor(item.type_id);
@@ -265,6 +285,12 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       node.tile.classList.toggle('is-locked', Boolean(item.config?.locked));
       const name = node.tile.querySelector('.module-tile-name');
       if (name) name.textContent = item.config?.label || node.definition?.name || '模块';
+      const upButton = node.tile.querySelector('[data-mc-layer="up"]');
+      const downButton = node.tile.querySelector('[data-mc-layer="down"]');
+      if (upButton && downButton) {
+        upButton.disabled = (geo.z || 0) >= maxZ;
+        downButton.disabled = (geo.z || 0) <= minZ;
+      }
     }
     for (const [id, node] of [...nodes]) {
       if (!layout.instances.some((item) => item.instance_id === id)) destroyNode(node);
@@ -278,6 +304,12 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     grid.hidden = count === 0;
     grid.classList.toggle('is-editing', editing);
     root.classList.toggle('is-editing', editing);
+    const overlapToggle = root.querySelector('[data-mc-overlap]') || (useHeader && headerActions?.querySelector('[data-mc-overlap]'));
+    if (overlapToggle && layout?.canvas) {
+      const on = Boolean(layout.canvas.allow_overlap);
+      overlapToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+      overlapToggle.classList.toggle('is-on', on);
+    }
     const editButton = toolbar.querySelector('[data-mc-edit]');
     const editLabel = editButton?.querySelector('span');
     if (editLabel) editLabel.textContent = editing ? '完成调整' : '调整布局';
@@ -485,7 +517,12 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       let candidate;
       if (resize) {
         candidate = { ...initial, w: Math.max(1, Math.min(13 - initial.x, initial.w + dx)), h: Math.max(3, Math.min(40, 181 - initial.y, initial.h + dy)) };
-        if (!free(item, candidate, p)) return;
+        if (!layout.canvas?.allow_overlap && !free(item, candidate, p)) return;
+      } else if (layout.canvas?.allow_overlap) {
+        // 自由重叠模式（PS 式）：位置完全跟随指针，层级用「上移/下移一层」管理
+        candidate = { ...initial,
+          x: Math.max(1, Math.min(13 - initial.w, initial.x + dx)),
+          y: Math.max(1, Math.min(181 - initial.h, initial.y + dy)) };
       } else {
         candidate = nearest(item, { ...initial, x: initial.x + dx, y: initial.y + dy }, p);
       }
@@ -524,6 +561,12 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       reset();
       return;
     }
+    if (event.target.closest('[data-mc-overlap]')) {
+      if (!layout) return;
+      layout.canvas.allow_overlap = !layout.canvas.allow_overlap;
+      persist(layout.canvas.allow_overlap ? '已开启自由重叠：拖动可叠放，用层级按钮调整压盖' : '已关闭自由重叠');
+      return;
+    }
     const settingsButton = event.target.closest('[data-mc-settings]');
     if (settingsButton) {
       try { openSettings(settingsButton.closest('[data-instance-id]').dataset.instanceId); }
@@ -532,6 +575,29 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     }
     const removeButton = event.target.closest('[data-mc-remove]');
     if (removeButton) { removeInstance(removeButton.closest('[data-instance-id]').dataset.instanceId); return; }
+    const layerButton = event.target.closest('[data-mc-layer]');
+    if (layerButton) {
+      if (!editing) return;
+      adjustLayer(layerButton.closest('[data-instance-id]').dataset.instanceId, layerButton.dataset.mcLayer);
+      return;
+    }
+  }
+
+  // Photoshop 式层级：z 只表达相对顺序。每次操作先把所有 z 归一化为 1..n
+  // （保持现有视觉顺序），再与相邻层交换，然后走 persist 统一保存。
+  function adjustLayer(instanceId, direction) {
+    const item = layout?.instances.find((entry) => entry.instance_id === instanceId);
+    if (!item) return;
+    const p = profile();
+    const geos = layout.instances.map((entry) => entry[p]).filter(Boolean);
+    geos.sort((a, b) => a.z - b.z);
+    geos.forEach((geo, index) => { geo.z = index + 1; });
+    const mine = item[p];
+    const index = geos.indexOf(mine);
+    const neighbor = direction === 'up' ? geos[index + 1] : geos[index - 1];
+    if (!neighbor) { setStatus(direction === 'up' ? '已经在最上层' : '已经在最下层'); return; }
+    const swap = mine.z; mine.z = neighbor.z; neighbor.z = swap;
+    persist(direction === 'up' ? '已上移一层' : '已下移一层');
   }
 
   async function reset() {

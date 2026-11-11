@@ -18,6 +18,7 @@ import socket
 import sqlite3
 import sys
 import threading
+import uuid
 import time
 import urllib.error
 import urllib.parse
@@ -36,6 +37,7 @@ from control import events, presence
 from control.gateway import route_control
 from services import settings as settings_service
 from services import tasks as tasks_service
+from services import ekko_chat
 from hermes_diagnostics import (
     accept_client_attempt_event,
     associate_hermes_session,
@@ -93,6 +95,9 @@ TRUSTED_PROXY_NETWORKS = tuple(
 SESSION_TTL = 8 * 60 * 60
 PBKDF2_ROUNDS = 310_000
 MAX_BODY = 256_000
+# Generic per-instance JSON store for custom modules (see MODULE_DEVELOPMENT.md).
+# Whole-document replace only; cap keeps a buggy module from bloating the DB.
+MODULE_DATA_LIMIT = 64 * 1024
 TOOLBOX_TEXT_LIMIT = 1_048_576
 TOOLBOX_FILE_LIMIT = 100 * 1_048_576
 TOOLBOX_TTL_SECONDS = 7 * 24 * 60 * 60
@@ -692,6 +697,20 @@ def initialize_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_habit_logs_instance
                 ON habit_logs(identity_id, instance_id, log_date);
+            CREATE TABLE IF NOT EXISTS module_data (
+                instance_id TEXT PRIMARY KEY,
+                identity_id INTEGER REFERENCES identities(id) ON DELETE CASCADE,
+                data TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS ekko_session_links (
+                key TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                identity_id INTEGER REFERENCES identities(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
         """)
         toolbox_columns = {row[1] for row in conn.execute("PRAGMA table_info(toolbox_items)")}
         for column in ("external_url", "external_id", "external_owner"):
@@ -1322,7 +1341,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         elif ekko_response:
             csp = "default-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
         else:
-            csp = getattr(self, "_openlist_csp", "default-src 'self'; frame-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            # connect-src must allow the browser-direct storage.to uploads:
+            # presigned PUTs go straight to Cloudflare R2, not through us.
+            csp = getattr(self, "_openlist_csp", "default-src 'self'; frame-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.r2.cloudflarestorage.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         self.send_header("Content-Security-Policy", csp)
         super().end_headers()
 
@@ -1606,6 +1627,27 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     return
                 self.get_habit_logs(identity_id, instance_id)
                 return
+            if path.startswith('/api/identities/') and '/module-data/' in path:
+                try:
+                    parts = path.strip('/').split('/')
+                    # api / identities / <id> / module-data / <instance_id>
+                    if len(parts) != 5:
+                        raise ValueError
+                    identity_id = int(parts[2])
+                    instance_id = urllib.parse.unquote(parts[4])
+                except (TypeError, ValueError):
+                    self.send_error_json(400, "Invalid module data path.")
+                    return
+                self.get_module_data(identity_id, instance_id)
+                return
+            if path.startswith('/api/overview/module-data/'):
+                # Overview 画布上的模块实例：不属于任何身份，独立校验。
+                instance_id = urllib.parse.unquote(path[len('/api/overview/module-data/'):])
+                if not instance_id or '/' in instance_id:
+                    self.send_error_json(400, "Invalid module data path.")
+                    return
+                self.get_module_data(None, instance_id)
+                return
             if path.startswith('/api/canvases/') or path == '/api/widgets/catalog':
                 try:
                     canvas_id = urllib.parse.unquote(path[len('/api/canvases/'):]) if path.startswith('/api/canvases/') else urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('surface', ['overview'])[0]
@@ -1666,6 +1708,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 config = dict(row) if row else {"provider": "openai-compatible", "base_url": "https://api.openai.com/v1", "model": ""}
                 config["provider"] = normalize_ai_provider(config["provider"])
                 self.send_json(200, {"configured": bool(row), **config})
+                return
+            if path == "/api/ekko/sessions":
+                self.ekko_sessions_list()
                 return
             self.send_error_json(404, "Not found")
             return
@@ -1948,6 +1993,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.fetch_ai_models(data)
         elif path == "/api/ai/summary":
             self.generate_ai_summary()
+        elif path == "/api/ekko/chat":
+            self.ekko_chat_bridge(data)
+        elif path == "/api/ekko/sessions/rebuild":
+            self.ekko_session_rebuild(data)
         elif path == "/api/ai/chat":
             self.ask_ai_with_web_search(data)
         elif path == "/api/ai/pilot":
@@ -2036,6 +2085,24 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(400, "Invalid habit module.")
                 return
             self.check_habit(identity_id, instance_id, data)
+        elif path.startswith('/api/identities/') and '/module-data/' in path:
+            try:
+                parts = path.strip('/').split('/')
+                # api / identities / <id> / module-data / <instance_id>
+                if len(parts) != 5:
+                    raise ValueError
+                identity_id = int(parts[2])
+                instance_id = urllib.parse.unquote(parts[4])
+            except (TypeError, ValueError):
+                self.send_error_json(400, "Invalid module data path.")
+                return
+            self.put_module_data(identity_id, instance_id, data)
+        elif path.startswith('/api/overview/module-data/'):
+            instance_id = urllib.parse.unquote(path[len('/api/overview/module-data/'):])
+            if not instance_id or '/' in instance_id:
+                self.send_error_json(400, "Invalid module data path.")
+                return
+            self.put_module_data(None, instance_id, data)
         elif path.startswith('/api/canvases/'):
             try:
                 canvas_id = urllib.parse.unquote(path[len('/api/canvases/'):])
@@ -2775,6 +2842,65 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         schedule = (item.get("config", {}).get("settings") or {}).get("schedule") or {"kind": "daily", "days": [1, 2, 3, 4, 5, 6, 7]}
         return {"logs": logs, "stats": habit_stats(logs, schedule, date.today()), "today": date.today().isoformat()}
 
+    def _module_data_instance(self, conn, identity_id, instance_id: str) -> None:
+        """Validate that the module instance exists. identity_id=None means the overview canvas."""
+        if identity_id is None:
+            layout, _ = canvas_store.load(conn, 'overview', self._auth_user['role'])
+            if not any(item.get('instance_id') == instance_id for item in layout.get('instances', [])):
+                raise LookupError("Module instance not found.")
+            return
+        if not conn.execute("SELECT 1 FROM identities WHERE id=?", (identity_id,)).fetchone():
+            raise LookupError("Identity not found.")
+        if not canvas_store.find_instance(conn, identity_id, instance_id):
+            raise LookupError("Module instance not found.")
+
+    def get_module_data(self, identity_id: int, instance_id: str):
+        """Generic per-instance JSON store; see MODULE_DEVELOPMENT.md."""
+        with db_connect() as conn:
+            try:
+                self._module_data_instance(conn, identity_id, instance_id)
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+            row = conn.execute(
+                "SELECT data, updated_at FROM module_data WHERE instance_id=?", (instance_id,)
+            ).fetchone()
+        if not row:
+            self.send_json(200, {"data": None, "updated_at": None})
+            return
+        try:
+            payload = json.loads(row["data"])
+        except (ValueError, TypeError):
+            payload = None
+        self.send_json(200, {"data": payload, "updated_at": row["updated_at"]})
+
+    def put_module_data(self, identity_id: int, instance_id: str, payload: dict):
+        if not isinstance(payload, dict) or "data" not in payload:
+            self.send_error_json(400, "Missing data.")
+            return
+        try:
+            encoded = json.dumps(payload["data"], ensure_ascii=False)
+        except (TypeError, ValueError):
+            self.send_error_json(400, "Data must be JSON-serializable.")
+            return
+        if len(encoded.encode("utf-8")) > MODULE_DATA_LIMIT:
+            self.send_error_json(413, "Module data exceeds the 64KB limit.")
+            return
+        stamp = utc_now()
+        with db_connect() as conn:
+            try:
+                self._module_data_instance(conn, identity_id, instance_id)
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+            conn.execute(
+                "INSERT INTO module_data(instance_id, identity_id, data, updated_at) VALUES(?,?,?,?) "
+                "ON CONFLICT(instance_id) DO UPDATE SET identity_id=excluded.identity_id, "
+                "data=excluded.data, updated_at=excluded.updated_at",
+                (instance_id, identity_id, encoded, stamp),
+            )
+        self.send_json(200, {"ok": True, "updated_at": stamp})
+
     def get_habit_logs(self, identity_id: int, instance_id: str):
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         try:
@@ -2921,6 +3047,101 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error_json(502, f"The model provider returned HTTP {exc.code}. Check the protocol, base URL, and API key.")
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError):
             self.send_error_json(502, "Could not retrieve models. Check the protocol, base URL, API key, and network.")
+
+    def ekko_chat_bridge(self, data: dict):
+        """工作台模块 → Ekko 专用会话的同步问答（见 EKKO_SESSION_BRIDGE.md）。"""
+        text = str(data.get("text") or "").strip()
+        if not text:
+            self.send_error_json(400, "内容为空。")
+            return
+        if len(text) > 20_000:
+            self.send_error_json(400, "内容太长，请控制在 2 万字以内。")
+            return
+        key = str(data.get("key") or "general").strip()[:80]
+        if not re.fullmatch(r"[a-z0-9:_-]+", key):
+            self.send_error_json(400, "无效的会话标识。")
+            return
+        try:
+            timeout_ms = max(5_000, min(180_000, int(data.get("timeout_ms") or 45_000)))
+        except (TypeError, ValueError):
+            timeout_ms = 45_000
+
+        session_id = None
+        identity_id = None
+        title = "工作台琐事"
+        context_block = ""
+        is_new_session = False
+        with db_connect() as conn:
+            link = conn.execute("SELECT session_id,title FROM ekko_session_links WHERE key=?", (key,)).fetchone()
+            if link:
+                session_id = link["session_id"]
+                title = link["title"]
+            else:
+                if key.startswith("identity:"):
+                    try:
+                        identity_id = int(key.split(":", 1)[1])
+                    except ValueError:
+                        self.send_error_json(400, "无效的身份标识。")
+                        return
+                    row = conn.execute("SELECT name,description FROM identities WHERE id=?", (identity_id,)).fetchone()
+                    if not row:
+                        self.send_error_json(404, "身份不存在。")
+                        return
+                    title = f"身份·{row['name']}"
+                    tasks = conn.execute(
+                        "SELECT title,due_at FROM tasks WHERE identity_id=? AND done=0 ORDER BY due_at LIMIT 5",
+                        (identity_id,),
+                    ).fetchall()
+                    task_lines = "；".join(f"{t['title']}{('（' + t['due_at'] + '）') if t['due_at'] else ''}" for t in tasks) or "暂无"
+                    context_block = (
+                        f"[工作台上下文] 这是一个专用会话，专门处理身份「{row['name']}」的事。\n"
+                        f"身份描述：{row['description'] or '无'}\n本周未完成待办：{task_lines}\n"
+                        "之后的对话都围绕这个身份展开。\n\n"
+                    )
+                elif key == "general":
+                    title = "工作台琐事"
+                    context_block = "[工作台上下文] 这是工作台的琐事处理会话，回答保持简洁务实。\n\n"
+                # 关键：自己生成 session_id 并先落映射，再调 Ekko —— 即使这次超时/失败，
+                # 下次也用同一会话，不会因为失败而反复新建会话把历史堆爆。
+                session_id = str(uuid.uuid4())
+                is_new_session = True
+                stamp0 = utc_now()
+                conn.execute(
+                    "INSERT INTO ekko_session_links(key, session_id, title, identity_id, created_at, updated_at) VALUES(?,?,?,?,?,?)",
+                    (key, session_id, title, identity_id, stamp0, stamp0),
+                )
+        payload_text = context_block + text if is_new_session and context_block else text
+        try:
+            result = ekko_chat.chat_run(payload_text, session_id=session_id, timeout_ms=timeout_ms)
+        except ekko_chat.EkkoChatTimeout as exc:
+            # Ekko 那边的会话仍在跑；结果稍后在 Ekko 会话里能看到。
+            self.send_json(200, {"ok": False, "pending": True, "session_id": session_id, "title": title,
+                                 "message": "Ekko 还在处理中，结果稍后可到 Ekko 的这个会话里查看。"})
+            return
+        except ekko_chat.EkkoChatError as exc:
+            self.send_error_json(502, str(exc))
+            return
+        stamp = utc_now()
+        with db_connect() as conn:
+            conn.execute("UPDATE ekko_session_links SET updated_at=? WHERE key=?", (stamp, key))
+        self.send_json(200, {"ok": True, "reply": result["reply"][:20_000], "session_id": session_id, "title": title})
+
+    def ekko_sessions_list(self):
+        with db_connect() as conn:
+            rows = conn.execute(
+                "SELECT key,title,identity_id,created_at,updated_at FROM ekko_session_links ORDER BY updated_at DESC"
+            ).fetchall()
+        self.send_json(200, {"sessions": [dict(row) for row in rows]})
+
+    def ekko_session_rebuild(self, data: dict):
+        """删除会话映射：下次使用时会用全新会话（旧会话仍留在 Ekko 历史里）。"""
+        key = str(data.get("key") or "").strip()
+        if not key:
+            self.send_error_json(400, "缺少会话标识。")
+            return
+        with db_connect() as conn:
+            cur = conn.execute("DELETE FROM ekko_session_links WHERE key=?", (key,))
+        self.send_json(200 if cur.rowcount else 404, {"ok": bool(cur.rowcount)})
 
     def generate_ai_summary(self):
         with db_connect() as conn:
