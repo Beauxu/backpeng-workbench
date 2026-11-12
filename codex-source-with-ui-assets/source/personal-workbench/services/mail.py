@@ -42,6 +42,13 @@ def _open_imap(account: dict, password: str) -> imaplib.IMAP4_SSL:
     except imaplib.IMAP4.error as exc:
         _safe_logout(conn)
         raise MailError("收件登录失败：账号或授权码不对（很多邮箱要用「客户端授权码」不是登录密码）。") from exc
+    # 163/QQ/126 等国产邮箱要求登录后先发一条 IMAP ID 命令，否则不让 SELECT（会报
+    # "command SEARCH illegal in state AUTH"）。RFC 2971 的 ID 在任何状态都合法。
+    try:
+        imaplib.Commands.setdefault("ID", ("NONAUTH", "AUTH", "SELECTED"))
+        conn._simple_command("ID", '("name" "workbench" "version" "1.0" "vendor" "backon")')
+    except Exception:
+        pass  # 不支持的服务器忽略即可
     return conn
 
 
@@ -56,7 +63,9 @@ def fetch_inbox(account: dict, password: str, limit: int = 20) -> list[dict]:
     """最近 N 封邮件的摘要：uid、发件人、主题、日期。"""
     conn = _open_imap(account, password)
     try:
-        conn.select("INBOX", readonly=True)
+        typ, _ = conn.select("INBOX", readonly=True)
+        if typ != "OK":
+            raise MailError("收件箱（INBOX）打不开。")
         _, data = conn.search(None, "ALL")
         uids = data[0].split()
         latest = uids[-limit:] if len(uids) > limit else uids
@@ -81,7 +90,9 @@ def fetch_message(account: dict, password: str, uid: str) -> dict:
     """读一封信：text 正文 + html 正文（若有）+ 附件清单。"""
     conn = _open_imap(account, password)
     try:
-        conn.select("INBOX", readonly=True)
+        typ, _ = conn.select("INBOX", readonly=True)
+        if typ != "OK":
+            raise MailError("收件箱（INBOX）打不开。")
         _, msg_data = conn.fetch(uid.encode(), "(RFC822)")
         raw = msg_data[0][1] if msg_data and msg_data[0] else b""
         msg = BytesParser(policy=policy.default).parsebytes(raw)
@@ -120,7 +131,9 @@ def fetch_message_html(account: dict, password: str, uid: str) -> str:
     """取 HTML 正文原文（给 iframe 渲染用，调用方负责沙箱隔离）。"""
     conn = _open_imap(account, password)
     try:
-        conn.select("INBOX", readonly=True)
+        typ, _ = conn.select("INBOX", readonly=True)
+        if typ != "OK":
+            raise MailError("收件箱（INBOX）打不开。")
         _, msg_data = conn.fetch(uid.encode(), "(RFC822)")
         raw = msg_data[0][1] if msg_data and msg_data[0] else b""
         msg = BytesParser(policy=policy.default).parsebytes(raw)
@@ -136,7 +149,9 @@ def fetch_attachment(account: dict, password: str, uid: str, index: int) -> tupl
     """取某个附件：返回 (filename, content_type, bytes)。"""
     conn = _open_imap(account, password)
     try:
-        conn.select("INBOX", readonly=True)
+        typ, _ = conn.select("INBOX", readonly=True)
+        if typ != "OK":
+            raise MailError("收件箱（INBOX）打不开。")
         _, msg_data = conn.fetch(uid.encode(), "(RFC822)")
         raw = msg_data[0][1] if msg_data and msg_data[0] else b""
         msg = BytesParser(policy=policy.default).parsebytes(raw)
