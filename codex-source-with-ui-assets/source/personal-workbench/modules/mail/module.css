@@ -49,8 +49,12 @@
 .mail-manage-copy strong { font-size: 13px; }
 .mail-manage-copy small { font-size: 11px; color: var(--muted, #8b7e6d); }
 
-/* HTML 邮件用沙箱 iframe 渲染（服务端已带禁脚本 CSP） */
-.mail-html-frame { width: 100%; min-height: 220px; border: none; border-radius: 8px; background: #fff; flex: 1; }
+/* HTML 邮件用沙箱 iframe 渲染（服务端已带禁脚本 CSP）；
+   高度跟着卡片走：读信视图整个是纵向 flex，iframe 吃满剩余空间 */
+.mail-message { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.mail-message-head { flex-shrink: 0; }
+.mail-html-frame { width: 100%; flex: 1; min-height: 0; border: none; border-radius: 8px; background: #fff; }
+.mail-attach-list { flex-shrink: 0; }
 
 /* 附件列表 */
 .mail-attach-list { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }

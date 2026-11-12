@@ -128,7 +128,7 @@ def fetch_message(account: dict, password: str, uid: str) -> dict:
 
 
 def fetch_message_html(account: dict, password: str, uid: str) -> str:
-    """取 HTML 正文原文（给 iframe 渲染用，调用方负责沙箱隔离）。"""
+    """取 HTML 正文，并把链接改写成新标签页打开（配合 iframe 的 sandbox=allow-popups）。"""
     conn = _open_imap(account, password)
     try:
         typ, _ = conn.select("INBOX", readonly=True)
@@ -139,7 +139,10 @@ def fetch_message_html(account: dict, password: str, uid: str) -> str:
         msg = BytesParser(policy=policy.default).parsebytes(raw)
         for part in msg.walk():
             if part.get_content_type() == "text/html" and part.get_content_disposition() != "attachment":
-                return part.get_content()
+                html = part.get_content()
+                # 让所有 <a> 新窗口打开（rel 防 tabnabbing）。已有 target 的不动。
+                import re as _re
+                return _re.sub(r"<a\s+(?![^>]*\btarget=)", '<a target="_blank" rel="noopener noreferrer" ', html, flags=_re.IGNORECASE)
         return ""
     finally:
         _safe_logout(conn)

@@ -116,7 +116,7 @@ export default {
         if (disposed) return;
         sub.textContent = current()?.name || '';
         const htmlPart = m.html
-          ? `<iframe class="mail-html-frame" sandbox="" title="邮件正文" src="/api/mail/message-html?account=${accId}&uid=${encodeURIComponent(uid)}"></iframe>`
+          ? `<iframe class="mail-html-frame" sandbox="allow-popups" title="邮件正文" src="/api/mail/message-html?account=${accId}&uid=${encodeURIComponent(uid)}"></iframe>`
           : `<pre class="mail-message-body">${esc(m.body || '(无正文)')}</pre>`;
         const attachments = (m.attachments || []).length
           ? `<div class="mail-attach-list"><strong>附件（${m.attachments.length}）</strong>${m.attachments.map((a) => `

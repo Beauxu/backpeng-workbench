@@ -1,4 +1,4 @@
-import { mountModuleCanvas } from '/module-canvas.js?v=20261111-ui29';
+import { mountModuleCanvas } from '/module-canvas.js?v=20261111-ui30';
 
 function colorValue(value) {
   if (/^#[0-9a-fA-F]{6}$/.test(value || '')) return value;
@@ -41,7 +41,7 @@ export default {
     if (!document.querySelector('link[data-module-style="module-canvas"]')) {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = '/module-canvas.css?v=20261111-ui29';
+      link.href = '/module-canvas.css?v=20261111-ui30';
       link.dataset.moduleStyle = 'module-canvas';
       document.head.appendChild(link);
     }
