@@ -38,6 +38,7 @@ from control.gateway import route_control
 from services import settings as settings_service
 from services import tasks as tasks_service
 from services import ekko_chat
+from services import mail as mail_service
 from hermes_diagnostics import (
     accept_client_attempt_event,
     associate_hermes_session,
@@ -710,6 +711,17 @@ def initialize_db() -> None:
                 identity_id INTEGER REFERENCES identities(id) ON DELETE CASCADE,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS mail_accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                imap_host TEXT NOT NULL,
+                imap_port INTEGER NOT NULL DEFAULT 993,
+                smtp_host TEXT NOT NULL,
+                smtp_port INTEGER NOT NULL DEFAULT 465,
+                username TEXT NOT NULL,
+                password_encrypted BLOB NOT NULL,
+                created_at TEXT NOT NULL
             );
         """)
         toolbox_columns = {row[1] for row in conn.execute("PRAGMA table_info(toolbox_items)")}
@@ -1712,6 +1724,15 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/ekko/sessions":
                 self.ekko_sessions_list()
                 return
+            if path == "/api/mail/accounts":
+                self.mail_accounts_list()
+                return
+            if path == "/api/mail/inbox":
+                self.mail_inbox()
+                return
+            if path == "/api/mail/message":
+                self.mail_message()
+                return
             if path == "/api/ekko/poll":
                 query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 poll_key = str((query.get("key") or ["general"])[0]).strip()[:80]
@@ -2014,6 +2035,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.ekko_chat_bridge(data)
         elif path == "/api/ekko/sessions/rebuild":
             self.ekko_session_rebuild(data)
+        elif path == "/api/mail/accounts":
+            self.mail_account_add(data)
+        elif path == "/api/mail/send":
+            self.mail_send(data)
         elif path == "/api/ai/chat":
             self.ask_ai_with_web_search(data)
         elif path == "/api/ai/pilot":
@@ -2173,6 +2198,16 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error_json(403, "Origin check failed.")
             return
         if not self.require_auth():
+            return
+        if path.startswith("/api/mail/accounts/"):
+            try:
+                account_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid account id.")
+                return
+            with db_connect() as conn:
+                cur = conn.execute("DELETE FROM mail_accounts WHERE id=?", (account_id,))
+            self.send_json(200 if cur.rowcount else 404, {"ok": bool(cur.rowcount)})
             return
         if path.startswith("/api/toolbox/items/"):
             self.delete_toolbox_item(path[len("/api/toolbox/items/"):].strip("/"))
@@ -3161,6 +3196,120 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         with db_connect() as conn:
             cur = conn.execute("DELETE FROM ekko_session_links WHERE key=?", (key,))
         self.send_json(200 if cur.rowcount else 404, {"ok": bool(cur.rowcount)})
+
+    def _mail_account(self, conn, account_id: int):
+        row = conn.execute("SELECT * FROM mail_accounts WHERE id=?", (account_id,)).fetchone()
+        if not row:
+            raise LookupError("邮箱账号不存在。")
+        return dict(row)
+
+    def _mail_password(self, account: dict) -> str:
+        try:
+            return get_fernet().decrypt(account["password_encrypted"]).decode()
+        except (InvalidToken, ValueError):
+            raise mail_service.MailError("邮箱密码读取失败，请重新添加该账号。")
+
+    def mail_accounts_list(self):
+        with db_connect() as conn:
+            rows = conn.execute(
+                "SELECT id,name,imap_host,imap_port,smtp_host,smtp_port,username,created_at FROM mail_accounts ORDER BY id"
+            ).fetchall()
+        self.send_json(200, {"accounts": [dict(row) for row in rows]})
+
+    def mail_account_add(self, data: dict):
+        name = str(data.get("name") or "").strip()[:60]
+        username = str(data.get("username") or "").strip()[:200]
+        password = str(data.get("password") or "")
+        imap_host = str(data.get("imap_host") or "").strip()[:200]
+        smtp_host = str(data.get("smtp_host") or "").strip()[:200]
+        try:
+            imap_port = int(data.get("imap_port") or 993)
+            smtp_port = int(data.get("smtp_port") or 465)
+        except (TypeError, ValueError):
+            self.send_error_json(400, "端口无效。")
+            return
+        if not all([name, username, password, imap_host, smtp_host]):
+            self.send_error_json(400, "名称、账号、授权码、收件/发件服务器都要填。")
+            return
+        if not 1 <= imap_port <= 65535 or not 1 <= smtp_port <= 65535:
+            self.send_error_json(400, "端口无效。")
+            return
+        encrypted = get_fernet().encrypt(password.encode())
+        with db_connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO mail_accounts(name,imap_host,imap_port,smtp_host,smtp_port,username,password_encrypted,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                (name, imap_host, imap_port, smtp_host, smtp_port, username, encrypted, utc_now()),
+            )
+        self.send_json(200, {"ok": True, "id": cur.lastrowid})
+
+    def mail_inbox(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            account_id = int((query.get("account") or ["0"])[0])
+            limit = max(1, min(50, int((query.get("limit") or ["20"])[0])))
+        except (TypeError, ValueError):
+            self.send_error_json(400, "参数无效。")
+            return
+        with db_connect() as conn:
+            try:
+                account = self._mail_account(conn, account_id)
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+        try:
+            items = mail_service.fetch_inbox(account, self._mail_password(account), limit)
+            self.send_json(200, {"items": items})
+        except mail_service.MailError as exc:
+            self.send_error_json(502, str(exc))
+
+    def mail_message(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            account_id = int((query.get("account") or ["0"])[0])
+        except (TypeError, ValueError):
+            self.send_error_json(400, "参数无效。")
+            return
+        uid = str((query.get("uid") or [""])[0]).strip()
+        if not uid:
+            self.send_error_json(400, "缺少邮件 uid。")
+            return
+        with db_connect() as conn:
+            try:
+                account = self._mail_account(conn, account_id)
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+        try:
+            self.send_json(200, mail_service.fetch_message(account, self._mail_password(account), uid))
+        except mail_service.MailError as exc:
+            self.send_error_json(502, str(exc))
+
+    def mail_send(self, data: dict):
+        try:
+            account_id = int(data.get("account") or 0)
+        except (TypeError, ValueError):
+            self.send_error_json(400, "缺少账号。")
+            return
+        to = str(data.get("to") or "").strip()
+        subject = str(data.get("subject") or "").strip()[:200]
+        body = str(data.get("body") or "")
+        if not to or not subject:
+            self.send_error_json(400, "收件人和主题必填。")
+            return
+        if len(body) > 100_000:
+            self.send_error_json(400, "正文太长。")
+            return
+        with db_connect() as conn:
+            try:
+                account = self._mail_account(conn, account_id)
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+        try:
+            mail_service.send_mail(account, self._mail_password(account), to, subject, body)
+            self.send_json(200, {"ok": True})
+        except mail_service.MailError as exc:
+            self.send_error_json(502, str(exc))
 
     def generate_ai_summary(self):
         with db_connect() as conn:

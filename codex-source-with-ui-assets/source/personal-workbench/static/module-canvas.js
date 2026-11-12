@@ -4,7 +4,7 @@ import { openModuleSettingsDialog } from '/module-settings.js';
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261111-ui28';
+const ASSET_VERSION = '20261111-ui29';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -84,6 +84,7 @@ const MC_ICONS = {
   layerUp: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 14l9 5 9-5"/>',
   layerDown: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 10l9 5 9-5"/>',
   plans: '<path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/>',
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
 };
 function mcIcon(name) {
   const body = MC_ICONS[name] || MC_ICONS.identity;
@@ -528,7 +529,19 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       } else {
         candidate = nearest(item, { ...initial, x: initial.x + dx, y: initial.y + dy }, p);
       }
-      if (candidate) { item[p] = candidate; render(); }
+      if (candidate) {
+        const current = item[p];
+        // 格子没变就不碰 DOM（pointermove 触发频率远高于格子变化）
+        if (current.x !== candidate.x || current.y !== candidate.y || current.w !== candidate.w || current.h !== candidate.h) {
+          item[p] = candidate;
+          // 拖动中只动被拖的那一块，不全量 render() —— 否则每次移动都重排所有模块，越拖越卡
+          const node = nodes.get(item.instance_id);
+          if (node) {
+            node.tile.style.gridColumn = `${candidate.x} / span ${candidate.w}`;
+            node.tile.style.gridRow = `${candidate.y} / span ${candidate.h}`;
+          }
+        }
+      }
     };
     const end = (endEvent) => {
       if (endEvent && endEvent.pointerId !== pid) return;

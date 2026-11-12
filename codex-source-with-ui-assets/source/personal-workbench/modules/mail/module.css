@@ -1,0 +1,43 @@
+.mail-card { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; }
+.mail-actions { display: flex; gap: 6px; flex: none; }
+.mail-actions .module-icon-button { width: 30px; height: 30px; }
+
+.mail-account-row { flex: none; }
+.mail-account-row .module-input { width: 100%; }
+
+.mail-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+
+.mail-list { display: flex; flex-direction: column; gap: 4px; }
+.mail-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "from date" "subject date";
+  gap: 2px 8px;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 10px;
+  background: var(--surface, transparent);
+  cursor: pointer;
+  font: inherit;
+  color: var(--text, inherit);
+}
+.mail-item:hover { border-color: var(--accent, #f99732); }
+.mail-from { grid-area: from; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-subject { grid-area: subject; font-size: 12px; color: var(--muted, #8b7e6d); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-date { grid-area: date; font-size: 11px; color: var(--muted, #8b7e6d); align-self: center; }
+
+.mail-message-head { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+.mail-message-meta { min-width: 0; }
+.mail-message-meta strong { display: block; font-size: 14px; }
+.mail-message-meta small { color: var(--muted, #8b7e6d); font-size: 11px; }
+.mail-message-body { font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; font-family: inherit; margin: 0; }
+
+.mail-compose, .mail-add { display: flex; flex-direction: column; gap: 8px; }
+.mail-compose textarea { resize: vertical; font-family: inherit; }
+.mail-compose-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mail-two { display: grid; grid-template-columns: 1fr 90px; gap: 8px; }
+
+@media (max-width: 768px) {
+  .mail-two { grid-template-columns: 1fr; }
+}

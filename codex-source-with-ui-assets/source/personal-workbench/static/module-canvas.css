@@ -149,6 +149,8 @@
   place-items: center;
   width: 30px;
   height: 30px;
+  /* 触控热区扩到 44px（视觉上不变，只是更好点） */
+  position: relative;
   flex: none;
   border: 1px solid var(--line, #e6dccb);
   border-radius: 8px;
@@ -162,6 +164,12 @@
 
 .module-drag-handle {
   cursor: grab;
+}
+.module-drag-handle::before,
+.module-tile-button::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
 }
 
 .module-tile-name {
