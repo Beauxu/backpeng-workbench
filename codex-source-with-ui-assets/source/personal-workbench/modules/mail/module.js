@@ -279,7 +279,7 @@ export default {
     // 近实时收件：停在收件箱视图时每 60 秒自动拉一次（真正的推送要用 IMAP IDLE，后面有需要再说）
     const refreshTimer = setInterval(() => {
       if (!disposed && view === 'inbox') loadInbox();
-    }, 60000);
+    }, 30000);
 
     loadAccounts();
     return () => { disposed = true; clearInterval(refreshTimer); };
