@@ -2107,6 +2107,14 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             with db_connect() as conn:
                 cursor = conn.execute("UPDATE notifications SET read_at=? WHERE id=?", (read_at, notification_id))
             self.send_json(200 if cursor.rowcount else 404, {"ok": bool(cursor.rowcount)})
+        elif path.startswith("/api/mail/accounts/"):
+            try:
+                mail_account_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid account id.")
+                return
+            self.mail_account_edit(mail_account_id, data)
+            return
         elif path == "/api/settings":
             try:
                 with db_connect() as conn:
@@ -3242,11 +3250,58 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             )
         self.send_json(200, {"ok": True, "id": cur.lastrowid})
 
+    def mail_account_edit(self, account_id: int, data: dict):
+        name = str(data.get("name") or "").strip()[:60]
+        username = str(data.get("username") or "").strip()[:200]
+        imap_host = str(data.get("imap_host") or "").strip()[:200]
+        smtp_host = str(data.get("smtp_host") or "").strip()[:200]
+        try:
+            imap_port = int(data.get("imap_port") or 993)
+            smtp_port = int(data.get("smtp_port") or 465)
+        except (TypeError, ValueError):
+            self.send_error_json(400, "端口无效。")
+            return
+        if not all([name, username, imap_host, smtp_host]):
+            self.send_error_json(400, "名称、账号、收件/发件服务器都要填。")
+            return
+        if not 1 <= imap_port <= 65535 or not 1 <= smtp_port <= 65535:
+            self.send_error_json(400, "端口无效。")
+            return
+        with db_connect() as conn:
+            if not conn.execute("SELECT 1 FROM mail_accounts WHERE id=?", (account_id,)).fetchone():
+                self.send_error_json(404, "邮箱账号不存在。")
+                return
+            conn.execute(
+                "UPDATE mail_accounts SET name=?,imap_host=?,imap_port=?,smtp_host=?,smtp_port=?,username=? WHERE id=?",
+                (name, imap_host, imap_port, smtp_host, smtp_port, username, account_id),
+            )
+            # 密码留空 = 保留原密码
+            new_password = str(data.get("password") or "")
+            if new_password:
+                conn.execute("UPDATE mail_accounts SET password_encrypted=? WHERE id=?",
+                             (get_fernet().encrypt(new_password.encode()), account_id))
+        self.send_json(200, {"ok": True})
+
     def mail_inbox(self):
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        account_param = str((query.get("account") or ["0"])[0])
         try:
-            account_id = int((query.get("account") or ["0"])[0])
             limit = max(1, min(50, int((query.get("limit") or ["20"])[0])))
+        except (TypeError, ValueError):
+            limit = 20
+        if account_param == "all":
+            # 聚合收件箱：所有账号并发拉取合并
+            with db_connect() as conn:
+                accounts = [dict(row) for row in conn.execute("SELECT * FROM mail_accounts ORDER BY id").fetchall()]
+            if not accounts:
+                self.send_json(200, {"items": []})
+                return
+            pairs = [(account, self._mail_password(account)) for account in accounts]
+            items = mail_service.fetch_inbox_multi(pairs, limit)
+            self.send_json(200, {"items": items})
+            return
+        try:
+            account_id = int(account_param)
         except (TypeError, ValueError):
             self.send_error_json(400, "参数无效。")
             return

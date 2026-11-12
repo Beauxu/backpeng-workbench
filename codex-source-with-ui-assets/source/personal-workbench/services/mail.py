@@ -9,6 +9,7 @@ from __future__ import annotations
 import imaplib
 import smtplib
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -106,6 +107,35 @@ def fetch_message(account: dict, password: str, uid: str) -> dict:
         }
     finally:
         _safe_logout(conn)
+
+
+def fetch_inbox_multi(accounts_with_passwords: list[tuple[dict, str]], limit: int = 20) -> list[dict]:
+    """聚合收件箱：并发拉多个账号的收件箱，按日期倒序合并。单个账号失败不影响其他。"""
+
+    def one(pair):
+        account, password = pair
+        try:
+            items = fetch_inbox(account, password, limit)
+            for item in items:
+                item["account_id"] = account["id"]
+                item["account_name"] = account["name"]
+            return items
+        except MailError:
+            return []
+
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(accounts_with_passwords)))) as pool:
+        groups = list(pool.map(one, accounts_with_passwords))
+    merged = [item for group in groups for item in group]
+    merged.sort(key=lambda item: _date_key(item.get("date", "")), reverse=True)
+    return merged[:limit]
+
+
+def _date_key(value: str) -> float:
+    from email.utils import parsedate_to_datetime
+    try:
+        return parsedate_to_datetime(value).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def send_mail(account: dict, password: str, to: str, subject: str, body: str) -> None:

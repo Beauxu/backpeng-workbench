@@ -41,3 +41,10 @@
 @media (max-width: 768px) {
   .mail-two { grid-template-columns: 1fr; }
 }
+
+/* 账号管理列表 */
+.mail-manage-list { display: flex; flex-direction: column; gap: 6px; }
+.mail-manage-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line, #e6dccb); border-radius: 10px; }
+.mail-manage-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mail-manage-copy strong { font-size: 13px; }
+.mail-manage-copy small { font-size: 11px; color: var(--muted, #8b7e6d); }
