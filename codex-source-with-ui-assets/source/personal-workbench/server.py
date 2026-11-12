@@ -1341,7 +1341,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         hermes_response = bool(getattr(self, "_hermes_proxy", False))
         ekko_response = bool(getattr(self, "_ekko_proxy", False))
         openlist_embed = bool(getattr(self, "_openlist_embed", False))
-        self.send_header("X-Frame-Options", "SAMEORIGIN" if hermes_response or ekko_response or openlist_embed else "DENY")
+        # HTML 邮件要在模块的 iframe 里显示，不能 DENY
+        mail_frame = bool(getattr(self, "_mail_html_frame", False))
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if hermes_response or ekko_response or openlist_embed or mail_frame else "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         shell_response = self.path.split("?", 1)[0] in {"/", "/index.html"}
         permissions = "camera=(), microphone=(self), geolocation=()" if hermes_response or ekko_response or shell_response else "camera=(), microphone=(), geolocation=()"
@@ -3369,12 +3371,13 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error_json(502, str(exc))
             return
         body = html.encode("utf-8", errors="replace")[:500_000]
+        # 这个响应要被模块的 iframe 显示：不能 X-Frame-Options:DENY。
+        # CSP 走 _request_csp（end_headers 会用它），不再单独发，避免双 CSP 互相限制。
+        self._mail_html_frame = True
+        self._request_csp = "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:"
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        # 邮件 HTML 不可信：禁脚本/表单/跳转，只放行图片和样式
-        self.send_header("Content-Security-Policy", "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:")
-        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
