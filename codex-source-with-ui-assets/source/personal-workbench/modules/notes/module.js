@@ -34,6 +34,7 @@ export default {
         <div class="sp-result-head">
           <strong>整理结果</strong>
           <span class="sp-result-actions">
+            <button class="sp-add-btn" type="button" data-sp-add-tasks hidden>加入待办（<span data-sp-add-count>0</span>）</button>
             <button type="button" data-sp-apply>替换原文</button>
             <button type="button" data-sp-close>收起</button>
           </span>
@@ -41,7 +42,6 @@ export default {
         <div class="sp-result-body" data-sp-result-body></div>
         <div class="sp-result-foot" data-sp-foot hidden>
           <select class="module-input sp-identity" data-sp-identity hidden aria-label="待办归属身份"></select>
-          <button class="module-primary-button" type="button" data-sp-add-tasks>加入待办（<span data-sp-add-count>0</span>）</button>
         </div>
       </div>`;
     return root;
@@ -161,12 +161,14 @@ export default {
 
     function renderResult(reply) {
       rawReply = reply;
+      element.classList.add('has-result');
       const sections = parseSections(reply);
       const todoSection = sections?.find((s) => /待办|行动/.test(s.name));
       const todos = todoSection ? parseTodos(todoSection.text) : [];
       if (!sections) {
         resultBody.innerHTML = `<pre class="sp-raw">${ctx.escape(reply)}</pre>`;
         resultFoot.hidden = true;
+        addTasksButton.hidden = true;
       } else {
         resultBody.innerHTML = sections.map((section) => {
           const isTodo = /待办|行动/.test(section.name);
@@ -177,10 +179,11 @@ export default {
           }
           return `<div class="sp-sec"><div class="sp-sec-name">${ctx.escape(section.name)}</div><div class="sp-sec-text">${ctx.escape(section.text)}</div></div>`;
         }).join('');
-        resultFoot.hidden = !todos.length;
+        addTasksButton.hidden = !todos.length;
+        // 身份下拉只在总览且有待办时出现在底部
+        resultFoot.hidden = !(isOverview && todos.length);
         if (todos.length) {
           element.querySelector('[data-sp-add-count]').textContent = String(todos.length);
-          // 总览上的便签没有身份上下文，需要选归属身份
           if (isOverview) {
             identitySelect.hidden = false;
             if (!identitySelect.dataset.loaded) {
@@ -229,8 +232,10 @@ export default {
     let pollTimer = null;
 
     function showPendingState() {
+      element.classList.add('has-result');
       resultBody.innerHTML = '<p class="sp-pending">Ekko 正在整理，结果出来会自动显示…</p>';
       resultFoot.hidden = true;
+      addTasksButton.hidden = true;
       resultBox.hidden = false;
     }
 
@@ -283,10 +288,11 @@ export default {
     resultBox.querySelector('[data-sp-apply]').addEventListener('click', () => {
       editor.value = rawReply;
       resultBox.hidden = true;
+      element.classList.remove('has-result');
       onInput();
       ctx.toast('已用整理结果替换原文。');
     });
-    resultBox.querySelector('[data-sp-close]').addEventListener('click', () => { resultBox.hidden = true; });
+    resultBox.querySelector('[data-sp-close]').addEventListener('click', () => { resultBox.hidden = true; element.classList.remove('has-result'); });
 
     return () => {
       disposed = true;

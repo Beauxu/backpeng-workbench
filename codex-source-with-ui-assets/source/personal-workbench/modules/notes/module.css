@@ -18,10 +18,12 @@
   flex-direction: column;
   gap: 10px;
   height: 100%;
+  min-height: 0;   /* 允许子项在卡片高度内收缩，结果面板才压得住 */
 }
 
 .sp-editor {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 56px;
   width: 100%;
   resize: none;
   border: 1px solid var(--border, #e6dccb);
@@ -63,6 +65,12 @@
   border: 1px solid var(--line, #e6dccb);
   border-radius: 12px;
   background: var(--surface, transparent);
+  /* 关键：结果面板在卡片高度内收缩 —— flex 0 1 auto + min-height 0 让它被压缩，
+     正文滚动，底部按钮永远可见。不用 max-height:100%（那会顶掉编辑器把按钮挤出卡片）。 */
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   overflow: hidden;
 }
 .sp-result-head {
@@ -72,6 +80,7 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--line, #e6dccb);
   font-size: 13px;
+  flex-shrink: 0;
 }
 .sp-result-actions button {
   border: 1px solid var(--line, #e6dccb);
@@ -90,7 +99,8 @@
   line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 260px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   font-family: inherit;
 }
@@ -103,6 +113,27 @@
 .sp-raw { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.7; white-space: pre-wrap; font-family: inherit; }
 .sp-todo { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.6; padding: 3px 0; cursor: pointer; }
 .sp-todo input { margin-top: 3px; accent-color: var(--accent, #f99732); }
-.sp-result-foot { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line, #e6dccb); }
+.sp-result-foot { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line, #e6dccb); flex-shrink: 0; }
 .sp-identity { max-width: 140px; }
 .sp-pending { margin: 0; padding: 12px; font-size: 13px; color: var(--muted, #8b7e6d); }
+
+/* 整理结果打开时，编辑器收成一条（焦点在结果上），保证底部「加入待办」按钮始终露出来 */
+.sp-card.has-result .sp-editor {
+  flex: 0 0 60px;
+  min-height: 0;
+  overflow: hidden;
+  opacity: .7;
+}
+
+/* 「加入待办」主按钮放进结果头部（始终可见），用主题色突出 */
+.sp-add-btn {
+  border: none;
+  background: var(--accent, #f99732);
+  color: #fff;
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sp-add-btn:hover { opacity: .92; }
