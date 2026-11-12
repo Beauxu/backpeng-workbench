@@ -41,6 +41,7 @@ export default {
 
     let accounts = [];
     let currentId = 'all'; // 'all' = 聚合收件箱
+    let view = 'inbox';
     let disposed = false;
     const esc = ctx.escape;
 
@@ -73,6 +74,7 @@ export default {
     }
 
     async function loadInbox() {
+      view = 'inbox';
       sub.textContent = '正在收信…';
       try {
         const accountParam = isAll() ? 'all' : String(currentId);
@@ -94,17 +96,33 @@ export default {
       }
     }
 
+    function arrayBufferToBase64(buf) {
+      const bytes = new Uint8Array(buf);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(binary);
+    }
+
     function shortFrom(from) { const m = from.match(/^([^<]+)</); return (m ? m[1].trim() : from) || from; }
     function shortDate(d) { const t = new Date(d); return isNaN(t) ? d.slice(0, 16) : `${t.getMonth() + 1}/${t.getDate()}`; }
 
     async function openMessage(uid, accountId) {
       const accId = accountId || currentId;
       if (!accId || accId === 'all') { ctx.toast('这封来自聚合收件箱，请切到对应邮箱再看正文。'); return; }
+      view = 'message';
       body.innerHTML = '<p class="module-empty">正在打开…</p>';
       try {
         const m = await ctx.api(`/api/mail/message?account=${accId}&uid=${encodeURIComponent(uid)}`);
         if (disposed) return;
         sub.textContent = current()?.name || '';
+        const htmlPart = m.html
+          ? `<iframe class="mail-html-frame" sandbox="" title="邮件正文" src="/api/mail/message-html?account=${accId}&uid=${encodeURIComponent(uid)}"></iframe>`
+          : `<pre class="mail-message-body">${esc(m.body || '(无正文)')}</pre>`;
+        const attachments = (m.attachments || []).length
+          ? `<div class="mail-attach-list"><strong>附件（${m.attachments.length}）</strong>${m.attachments.map((a) => `
+              <a class="mail-attach" href="/api/mail/attachment?account=${accId}&uid=${encodeURIComponent(uid)}&index=${a.index}" download="${esc(a.filename)}">
+                📎 ${esc(a.filename)} <small>${formatSize(a.size)}</small></a>`).join('')}</div>`
+          : '';
         body.innerHTML = `
           <div class="mail-message">
             <div class="mail-message-head">
@@ -114,14 +132,23 @@ export default {
                 <small>${esc(m.from)} · ${esc(m.date)}</small>
               </div>
             </div>
-            <pre class="mail-message-body">${esc(m.body || '(无正文)')}</pre>
+            ${htmlPart}
+            ${attachments}
           </div>`;
       } catch (err) {
         body.innerHTML = `<p class="module-empty">${esc(err.message || '读取失败')}</p>`;
       }
     }
 
+    function formatSize(n) {
+      n = Number(n) || 0;
+      if (n > 1048576) return (n / 1048576).toFixed(1) + ' MB';
+      if (n > 1024) return Math.round(n / 1024) + ' KB';
+      return n + ' B';
+    }
+
     function renderCompose() {
+      view = 'compose';
       const acc = current() || accounts[0];
       body.innerHTML = `
         <form class="mail-compose" data-mail-compose-form>
@@ -129,6 +156,7 @@ export default {
           <input class="module-input" name="to" type="email" placeholder="收件人（多个逗号隔开）" required></div>
           <input class="module-input" name="subject" placeholder="主题" required>
           <textarea class="module-input" name="body" rows="6" placeholder="正文…"></textarea>
+          <label class="mail-attach-pick"><input type="file" name="files" multiple hidden><span>📎 添加附件（单个 ≤10MB）</span><span data-mail-files class="mail-files"></span></label>
           <div class="mail-compose-foot">
             <button class="module-icon-button" type="button" data-mail-back title="返回">←</button>
             <button class="module-primary-button" type="submit">发送</button>
@@ -153,6 +181,7 @@ export default {
     }
 
     function renderManage() {
+      view = 'manage';
       sub.textContent = '管理邮箱';
       body.innerHTML = accounts.length
         ? `<div class="mail-manage-list">${accounts.map((a) => `
@@ -170,12 +199,12 @@ export default {
       if (event.target.closest('[data-mail-back]')) { loadInbox(); return; }
       if (event.target.closest('[data-mail-refresh]')) { loadInbox(); return; }
       if (event.target.closest('[data-mail-compose]')) { renderCompose(); return; }
-      if (event.target.closest('[data-mail-add]')) { body.innerHTML = accountForm(null); sub.textContent = '添加邮箱'; return; }
+      if (event.target.closest('[data-mail-add]')) { view = 'addAccount'; body.innerHTML = accountForm(null); sub.textContent = '添加邮箱'; return; }
       if (event.target.closest('[data-mail-manage]')) { renderManage(); return; }
       const editBtn = event.target.closest('[data-mail-edit]');
       if (editBtn) {
         const acc = accounts.find((a) => a.id === Number(editBtn.dataset.mailEdit));
-        if (acc) { body.innerHTML = accountForm(acc); sub.textContent = '修改邮箱'; }
+        if (acc) { view = 'addAccount'; body.innerHTML = accountForm(acc); sub.textContent = '修改邮箱'; }
         return;
       }
       const delBtn = event.target.closest('[data-mail-del]');
@@ -200,8 +229,16 @@ export default {
       if (composeForm) {
         event.preventDefault();
         const f = composeForm.elements;
+        // 附件转 base64（单个 ≤10MB）
+        const files = [...(f.files?.files || [])];
+        const attachments = [];
+        for (const file of files) {
+          if (file.size > 10 * 1024 * 1024) { ctx.toast(`${file.name} 超过 10MB，没带上`, 'error'); continue; }
+          const buf = await file.arrayBuffer();
+          attachments.push({ name: file.name, type: file.type || 'application/octet-stream', content_base64: arrayBufferToBase64(buf) });
+        }
         try {
-          await ctx.api('/api/mail/send', 'POST', { account: Number(f.fromAccount.value), to: f.to.value.trim(), subject: f.subject.value.trim(), body: f.body.value });
+          await ctx.api('/api/mail/send', 'POST', { account: Number(f.fromAccount.value), to: f.to.value.trim(), subject: f.subject.value.trim(), body: f.body.value, attachments });
           ctx.toast('已发送。');
           loadInbox();
         } catch (err) { ctx.toast(err.message || '发送失败', 'error'); }
@@ -230,7 +267,21 @@ export default {
       }
     });
 
+    // 附件选择后显示文件名
+    body.addEventListener('change', (event) => {
+      if (event.target.matches('input[type="file"][name="files"]')) {
+        const label = body.querySelector('[data-mail-files]');
+        const files = [...(event.target.files || [])];
+        if (label) label.textContent = files.length ? ' · ' + files.map((f) => f.name).join('、') : '';
+      }
+    });
+
+    // 近实时收件：停在收件箱视图时每 60 秒自动拉一次（真正的推送要用 IMAP IDLE，后面有需要再说）
+    const refreshTimer = setInterval(() => {
+      if (!disposed && view === 'inbox') loadInbox();
+    }, 60000);
+
     loadAccounts();
-    return () => { disposed = true; };
+    return () => { disposed = true; clearInterval(refreshTimer); };
   },
 };

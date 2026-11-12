@@ -1733,6 +1733,12 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/mail/message":
                 self.mail_message()
                 return
+            if path == "/api/mail/message-html":
+                self.mail_message_html()
+                return
+            if path == "/api/mail/attachment":
+                self.mail_attachment()
+                return
             if path == "/api/ekko/poll":
                 query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 poll_key = str((query.get("key") or ["general"])[0]).strip()[:80]
@@ -3339,6 +3345,71 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         except mail_service.MailError as exc:
             self.send_error_json(502, str(exc))
 
+    def mail_message_html(self):
+        """HTML 邮件正文（给 iframe 用；响应带严格 CSP，禁脚本）。"""
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            account_id = int((query.get("account") or ["0"])[0])
+        except (TypeError, ValueError):
+            self.send_error_json(400, "参数无效。")
+            return
+        uid = str((query.get("uid") or [""])[0]).strip()
+        if not uid:
+            self.send_error_json(400, "缺少邮件 uid。")
+            return
+        with db_connect() as conn:
+            try:
+                account = self._mail_account(conn, account_id)
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+        try:
+            html = mail_service.fetch_message_html(account, self._mail_password(account), uid)
+        except mail_service.MailError as exc:
+            self.send_error_json(502, str(exc))
+            return
+        body = html.encode("utf-8", errors="replace")[:500_000]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        # 邮件 HTML 不可信：禁脚本/表单/跳转，只放行图片和样式
+        self.send_header("Content-Security-Policy", "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def mail_attachment(self):
+        """下载附件：流式返回原始字节。"""
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            account_id = int((query.get("account") or ["0"])[0])
+            index = int((query.get("index") or ["-1"])[0])
+        except (TypeError, ValueError):
+            self.send_error_json(400, "参数无效。")
+            return
+        uid = str((query.get("uid") or [""])[0]).strip()
+        if not uid or index < 0:
+            self.send_error_json(400, "参数无效。")
+            return
+        with db_connect() as conn:
+            try:
+                account = self._mail_account(conn, account_id)
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+        try:
+            filename, content_type, payload = mail_service.fetch_attachment(account, self._mail_password(account), uid, index)
+        except mail_service.MailError as exc:
+            self.send_error_json(502, str(exc))
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type or "application/octet-stream")
+        self.send_header("Content-Length", str(len(payload)))
+        safe_name = urllib.parse.quote(filename, safe="")
+        self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{safe_name}")
+        self.end_headers()
+        self.wfile.write(payload)
+
     def mail_send(self, data: dict):
         try:
             account_id = int(data.get("account") or 0)
@@ -3354,6 +3425,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if len(body) > 100_000:
             self.send_error_json(400, "正文太长。")
             return
+        attachments = data.get("attachments")
+        if attachments is not None and not isinstance(attachments, list):
+            self.send_error_json(400, "附件格式无效。")
+            return
         with db_connect() as conn:
             try:
                 account = self._mail_account(conn, account_id)
@@ -3361,7 +3436,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(404, str(exc))
                 return
         try:
-            mail_service.send_mail(account, self._mail_password(account), to, subject, body)
+            mail_service.send_mail(account, self._mail_password(account), to, subject, body, attachments)
             self.send_json(200, {"ok": True})
         except mail_service.MailError as exc:
             self.send_error_json(502, str(exc))

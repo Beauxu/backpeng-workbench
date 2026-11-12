@@ -78,33 +78,74 @@ def fetch_inbox(account: dict, password: str, limit: int = 20) -> list[dict]:
 
 
 def fetch_message(account: dict, password: str, uid: str) -> dict:
-    """读一封信的正文（优先 text/plain）。"""
+    """读一封信：text 正文 + html 正文（若有）+ 附件清单。"""
     conn = _open_imap(account, password)
     try:
         conn.select("INBOX", readonly=True)
         _, msg_data = conn.fetch(uid.encode(), "(RFC822)")
         raw = msg_data[0][1] if msg_data and msg_data[0] else b""
         msg = BytesParser(policy=policy.default).parsebytes(raw)
-        body = ""
-        if msg.is_multipart():
-            for part in msg.walk():
-                if part.get_content_type() == "text/plain" and part.get_content_disposition() != "attachment":
-                    body = part.get_content()
-                    break
-            else:
-                for part in msg.walk():
-                    if part.get_content_type() == "text/html" and part.get_content_disposition() != "attachment":
-                        import re
-                        body = re.sub(r"<[^>]+>", "", part.get_content())
-                        break
-        else:
-            body = msg.get_content()
+        text_body = ""
+        html_body = ""
+        attachments = []
+        for index, part in enumerate(msg.walk()):
+            ctype = part.get_content_type()
+            disposition = part.get_content_disposition()
+            filename = part.get_filename()
+            if disposition == "attachment" or filename:
+                attachments.append({
+                    "index": index,
+                    "filename": _decode_header_value(filename) or f"附件{index}",
+                    "size": len(part.get_payload(decode=True) or b""),
+                    "type": ctype,
+                })
+                continue
+            if ctype == "text/plain" and not text_body:
+                text_body = part.get_content()
+            elif ctype == "text/html" and not html_body:
+                html_body = part.get_content()
         return {
             "from": _decode_header_value(msg.get("From")),
             "subject": _decode_header_value(msg.get("Subject")) or "(无主题)",
             "date": str(msg.get("Date") or ""),
-            "body": body[:20000],
+            "body": (text_body or "")[:20000],
+            "html": bool(html_body),
+            "attachments": attachments,
         }
+    finally:
+        _safe_logout(conn)
+
+
+def fetch_message_html(account: dict, password: str, uid: str) -> str:
+    """取 HTML 正文原文（给 iframe 渲染用，调用方负责沙箱隔离）。"""
+    conn = _open_imap(account, password)
+    try:
+        conn.select("INBOX", readonly=True)
+        _, msg_data = conn.fetch(uid.encode(), "(RFC822)")
+        raw = msg_data[0][1] if msg_data and msg_data[0] else b""
+        msg = BytesParser(policy=policy.default).parsebytes(raw)
+        for part in msg.walk():
+            if part.get_content_type() == "text/html" and part.get_content_disposition() != "attachment":
+                return part.get_content()
+        return ""
+    finally:
+        _safe_logout(conn)
+
+
+def fetch_attachment(account: dict, password: str, uid: str, index: int) -> tuple[str, str, bytes]:
+    """取某个附件：返回 (filename, content_type, bytes)。"""
+    conn = _open_imap(account, password)
+    try:
+        conn.select("INBOX", readonly=True)
+        _, msg_data = conn.fetch(uid.encode(), "(RFC822)")
+        raw = msg_data[0][1] if msg_data and msg_data[0] else b""
+        msg = BytesParser(policy=policy.default).parsebytes(raw)
+        for i, part in enumerate(msg.walk()):
+            if i == index:
+                filename = _decode_header_value(part.get_filename()) or f"附件{index}"
+                payload = part.get_payload(decode=True) or b""
+                return filename, part.get_content_type(), payload
+        raise MailError("附件不存在。")
     finally:
         _safe_logout(conn)
 
@@ -138,13 +179,19 @@ def _date_key(value: str) -> float:
         return 0.0
 
 
-def send_mail(account: dict, password: str, to: str, subject: str, body: str) -> None:
-    """SMTP 发信。to 支持逗号分隔多个。"""
+def send_mail(account: dict, password: str, to: str, subject: str, body: str, attachments: list[dict] | None = None) -> None:
+    """SMTP 发信。to 支持逗号分隔多个；attachments 是 [{name, content_base64, type}]。"""
+    import base64
     msg = EmailMessage()
     msg["From"] = formataddr((account["name"] or account["username"], account["username"]))
     msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(body)
+    for att in attachments or []:
+        payload = base64.b64decode(att.get("content_base64") or b"")
+        maintype, _, subtype = (att.get("type") or "application/octet-stream").partition("/")
+        msg.add_attachment(payload, maintype=maintype or "application", subtype=subtype or "octet-stream",
+                           filename=str(att.get("name") or "attachment"))
     host, port = account["smtp_host"], int(account["smtp_port"])
     try:
         if port == 465:
