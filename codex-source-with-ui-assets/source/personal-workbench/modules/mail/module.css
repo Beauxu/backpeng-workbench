@@ -71,3 +71,13 @@
 .mail-skel i:last-child { width: 85%; height: 10px; }
 @keyframes mail-shimmer { to { background-position: -200% 0; } }
 .mail-failnote { margin: 8px 0 0; font-size: 12px; color: var(--muted, #8b7e6d); }
+
+/* 未读邮件：发件人加粗 + 前面一个橙点 */
+.mail-item.unread .mail-from { font-weight: 700; }
+.mail-item.unread .mail-subject { color: var(--text, #2a2119); font-weight: 600; }
+.mail-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #f99732); margin-right: 5px; vertical-align: middle; }
+
+/* 读信页的「＋待办」按钮和身份选择 */
+.mail-add-task { flex-shrink: 0; margin-left: auto; }
+.mail-task-target { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted, #8b7e6d); margin-bottom: 8px; flex-shrink: 0; }
+.mail-task-target .module-input { max-width: 140px; }

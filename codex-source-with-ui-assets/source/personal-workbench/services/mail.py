@@ -73,14 +73,20 @@ def fetch_inbox(account: dict, password: str, limit: int = 20) -> list[dict]:
         latest.reverse()
         items = []
         for uid in latest:
-            _, msg_data = conn.fetch(uid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
-            raw = msg_data[0][1] if msg_data and msg_data[0] else b""
+            _, msg_data = conn.fetch(uid, "(FLAGS BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+            flags = ""
+            raw = b""
+            for part_data in msg_data:
+                if isinstance(part_data, tuple) and part_data[0] and b"FLAGS" in part_data[0]:
+                    flags = part_data[0].decode(errors="replace")
+                    raw = part_data[1]
             msg = BytesParser(policy=policy.default).parsebytes(raw)
             items.append({
                 "uid": uid.decode(),
                 "from": _decode_header_value(msg.get("From")),
                 "subject": _decode_header_value(msg.get("Subject")) or "(无主题)",
                 "date": str(msg.get("Date") or ""),
+                "seen": "\\Seen" in flags,
             })
         return items
     finally:

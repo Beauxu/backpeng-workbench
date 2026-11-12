@@ -93,8 +93,8 @@ export default {
         const failNote = failed.length ? `<p class="mail-failnote">「${esc(failed.join('、'))}」这次没连上，其他邮箱不受影响。</p>` : '';
         body.innerHTML = (items.length
           ? `<div class="mail-list">${items.map((m) => `
-              <button class="mail-item" type="button" data-mail-open="${esc(m.uid)}" data-mail-account="${m.account_id || (isAll() ? '' : currentId)}">
-                <span class="mail-from">${esc(shortFrom(m.from))}</span>
+              <button class="mail-item ${m.seen ? '' : 'unread'}" type="button" data-mail-open="${esc(m.uid)}" data-mail-account="${m.account_id || (isAll() ? '' : currentId)}">
+                <span class="mail-from">${m.seen ? '' : '<i class="mail-dot"></i>'}${esc(shortFrom(m.from))}</span>
                 <span class="mail-subject">${esc(m.subject)}</span>
                 <span class="mail-date">${esc(shortDate(m.date))}${isAll() && m.account_name ? ` · ${esc(m.account_name)}` : ''}</span>
               </button>`).join('')}</div>`
@@ -120,6 +120,11 @@ export default {
       if (!accId || accId === 'all') { ctx.toast('这封来自聚合收件箱，请切到对应邮箱再看正文。'); return; }
       view = 'message';
       body.innerHTML = '<p class="module-empty">正在打开…</p>';
+      // 总览上没有身份上下文，读信时提前把身份列表拿来给「＋待办」用
+      let identities = [];
+      if (isAll() || !ctx.identity) {
+        try { identities = (await ctx.api('/api/data')).identities || []; } catch { /* 忽略 */ }
+      }
       try {
         const m = await ctx.api(`/api/mail/message?account=${accId}&uid=${encodeURIComponent(uid)}`);
         if (disposed) return;
@@ -140,7 +145,9 @@ export default {
                 <strong>${esc(m.subject)}</strong>
                 <small>${esc(m.from)} · ${esc(m.date)}</small>
               </div>
+              <button class="sp-add-btn mail-add-task" type="button" data-mail-add-task="${esc(m.subject)}">＋待办</button>
             </div>
+            ${(!ctx.identity) ? `<div class="mail-task-target">加到身份：<select class="module-input" data-mail-task-identity>${identities.map((i) => `<option value="${Number(i.id)}">${esc(i.name)}</option>`).join('')}</select></div>` : ''}
             ${htmlPart}
             ${attachments}
           </div>`;
@@ -203,6 +210,24 @@ export default {
     }
 
     element.addEventListener('click', async (event) => {
+      const addTask = event.target.closest('[data-mail-add-task]');
+      if (addTask) {
+        const title = addTask.dataset.mailAddTask;
+        // 身份页直接归当前身份；总览用读信页里的下拉选
+        let identityId = ctx.identity ? Number(ctx.identity.id) : 0;
+        if (!identityId) {
+          const sel = body.querySelector('[data-mail-task-identity]');
+          identityId = sel ? Number(sel.value) : 0;
+        }
+        if (!identityId) { ctx.toast('选择归属身份。', 'error'); return; }
+        addTask.disabled = true;
+        try {
+          await ctx.api('/api/tasks', 'POST', { identity_id: identityId, title, due_at: '' });
+          ctx.toast('已加入待办。');
+        } catch (err) { ctx.toast(err.message || '加入失败', 'error'); }
+        finally { addTask.disabled = false; }
+        return;
+      }
       const open = event.target.closest('[data-mail-open]');
       if (open) { openMessage(open.dataset.mailOpen, open.dataset.mailAccount); return; }
       if (event.target.closest('[data-mail-back]')) { loadInbox(); return; }
