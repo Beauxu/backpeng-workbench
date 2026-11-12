@@ -9,6 +9,7 @@ from __future__ import annotations
 import imaplib
 import smtplib
 import socket
+import time
 from concurrent.futures import ThreadPoolExecutor
 from email.header import decode_header, make_header
 from email.message import EmailMessage
@@ -168,25 +169,47 @@ def fetch_attachment(account: dict, password: str, uid: str, index: int) -> tupl
         _safe_logout(conn)
 
 
-def fetch_inbox_multi(accounts_with_passwords: list[tuple[dict, str]], limit: int = 20) -> list[dict]:
-    """聚合收件箱：并发拉多个账号的收件箱，按日期倒序合并。单个账号失败不影响其他。"""
+# 收件箱短缓存：45 秒内重复拉同一账号直接返回缓存（聚合/切换/自动刷新都快）
+_inbox_cache: dict[int, tuple[float, list[dict]]] = {}
+INBOX_CACHE_TTL = 45
+
+
+def fetch_inbox_cached(account: dict, password: str, limit: int = 20) -> list[dict]:
+    key = int(account["id"])
+    cached = _inbox_cache.get(key)
+    if cached and time.time() - cached[0] < INBOX_CACHE_TTL:
+        return [dict(item) for item in cached[1]]
+    items = fetch_inbox(account, password, limit)
+    _inbox_cache[key] = (time.time(), items)
+    return [dict(item) for item in items]
+
+
+def fetch_inbox_multi(accounts_with_passwords: list[tuple[dict, str]], limit: int = 20) -> tuple[list[dict], list[str]]:
+    """聚合收件箱：并发拉多个账号、按日期倒序合并。单个账号任何失败都不影响其他，
+    失败的账号名单独返回给前端提示。返回 (邮件列表, 失败账号名列表)。"""
 
     def one(pair):
         account, password = pair
         try:
-            items = fetch_inbox(account, password, limit)
+            items = fetch_inbox_cached(account, password, limit)
             for item in items:
                 item["account_id"] = account["id"]
                 item["account_name"] = account["name"]
-            return items
-        except MailError:
-            return []
+            return items, None
+        except Exception:
+            return [], account.get("name", "未知账号")
 
+    failed = []
     with ThreadPoolExecutor(max_workers=min(8, max(1, len(accounts_with_passwords)))) as pool:
         groups = list(pool.map(one, accounts_with_passwords))
-    merged = [item for group in groups for item in group]
+    merged = []
+    for items, fail_name in groups:
+        if fail_name:
+            failed.append(fail_name)
+        else:
+            merged.extend(items)
     merged.sort(key=lambda item: _date_key(item.get("date", "")), reverse=True)
-    return merged[:limit]
+    return merged[:limit], failed
 
 
 def _date_key(value: str) -> float:

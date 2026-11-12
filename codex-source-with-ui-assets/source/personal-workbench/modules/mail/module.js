@@ -73,26 +73,35 @@ export default {
       }
     }
 
-    async function loadInbox() {
+    function skeletonRows() {
+      return `<div class="mail-list">${Array.from({ length: 6 }, () => '<div class="mail-skel"><i></i><i></i></div>').join('')}</div>`;
+    }
+
+    async function loadInbox(silent = false) {
       view = 'inbox';
-      sub.textContent = '正在收信…';
+      if (!silent) sub.textContent = '正在收信…';
+      // 首次加载给骨架屏；静默刷新（自动轮询/手动刷新）不清空旧内容，避免闪
+      const hadContent = body.querySelector('.mail-list');
+      if (!hadContent) body.innerHTML = skeletonRows();
       try {
         const accountParam = isAll() ? 'all' : String(currentId);
         const data = await ctx.api(`/api/mail/inbox?account=${accountParam}&limit=${limit}`);
         if (disposed) return;
         const items = data.items || [];
+        const failed = data.failed || [];
         sub.textContent = isAll() ? `全部邮箱 · ${items.length} 封` : `${current()?.name || ''} · ${items.length} 封`;
-        body.innerHTML = items.length
+        const failNote = failed.length ? `<p class="mail-failnote">「${esc(failed.join('、'))}」这次没连上，其他邮箱不受影响。</p>` : '';
+        body.innerHTML = (items.length
           ? `<div class="mail-list">${items.map((m) => `
               <button class="mail-item" type="button" data-mail-open="${esc(m.uid)}" data-mail-account="${m.account_id || (isAll() ? '' : currentId)}">
                 <span class="mail-from">${esc(shortFrom(m.from))}</span>
                 <span class="mail-subject">${esc(m.subject)}</span>
                 <span class="mail-date">${esc(shortDate(m.date))}${isAll() && m.account_name ? ` · ${esc(m.account_name)}` : ''}</span>
               </button>`).join('')}</div>`
-          : '<p class="module-empty">收件箱是空的。</p>';
+          : '<p class="module-empty">收件箱是空的。</p>') + failNote;
       } catch (err) {
         sub.textContent = '收信失败';
-        body.innerHTML = `<p class="module-empty">${esc(err.message || '收信失败')}</p>`;
+        if (!hadContent) body.innerHTML = `<p class="module-empty">${esc(err.message || '收信失败')}</p>`;
       }
     }
 
@@ -278,7 +287,7 @@ export default {
 
     // 近实时收件：停在收件箱视图时每 60 秒自动拉一次（真正的推送要用 IMAP IDLE，后面有需要再说）
     const refreshTimer = setInterval(() => {
-      if (!disposed && view === 'inbox') loadInbox();
+      if (!disposed && view === 'inbox') loadInbox(true);
     }, 30000);
 
     loadAccounts();

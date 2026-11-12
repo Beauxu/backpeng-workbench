@@ -3298,15 +3298,21 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             limit = 20
         if account_param == "all":
-            # 聚合收件箱：所有账号并发拉取合并
+            # 聚合收件箱：所有账号并发拉取合并；单个账号失败不影响其他（含解密失败）
             with db_connect() as conn:
                 accounts = [dict(row) for row in conn.execute("SELECT * FROM mail_accounts ORDER BY id").fetchall()]
             if not accounts:
-                self.send_json(200, {"items": []})
+                self.send_json(200, {"items": [], "failed": []})
                 return
-            pairs = [(account, self._mail_password(account)) for account in accounts]
-            items = mail_service.fetch_inbox_multi(pairs, limit)
-            self.send_json(200, {"items": items})
+            pairs = []
+            failed = []
+            for account in accounts:
+                try:
+                    pairs.append((account, self._mail_password(account)))
+                except mail_service.MailError:
+                    failed.append(account["name"])
+            items, fetch_failed = mail_service.fetch_inbox_multi(pairs, limit)
+            self.send_json(200, {"items": items, "failed": failed + fetch_failed})
             return
         try:
             account_id = int(account_param)
@@ -3320,8 +3326,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(404, str(exc))
                 return
         try:
-            items = mail_service.fetch_inbox(account, self._mail_password(account), limit)
-            self.send_json(200, {"items": items})
+            items = mail_service.fetch_inbox_cached(account, self._mail_password(account), limit)
+            self.send_json(200, {"items": items, "failed": []})
         except mail_service.MailError as exc:
             self.send_error_json(502, str(exc))
 

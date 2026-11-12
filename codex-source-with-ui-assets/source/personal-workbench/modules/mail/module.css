@@ -63,3 +63,11 @@
 .mail-attach:hover { border-color: var(--accent, #f99732); }
 .mail-attach small { color: var(--muted, #8b7e6d); }
 .mail-attach-pick { display: block; font-size: 12px; color: var(--muted, #8b7e6d); cursor: pointer; padding: 6px 0; }
+
+/* 骨架屏：加载时不空白 */
+.mail-skel { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line, #e6dccb); border-radius: 10px; }
+.mail-skel i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--line, #ece5d8) 25%, #f5efe6 50%, var(--line, #ece5d8) 75%); background-size: 200% 100%; animation: mail-shimmer 1.2s infinite; }
+.mail-skel i:first-child { width: 60%; }
+.mail-skel i:last-child { width: 85%; height: 10px; }
+@keyframes mail-shimmer { to { background-position: -200% 0; } }
+.mail-failnote { margin: 8px 0 0; font-size: 12px; color: var(--muted, #8b7e6d); }
