@@ -8,6 +8,7 @@ card never destroys the data behind it.
 import copy
 import json
 import re
+import urllib.parse
 from pathlib import Path
 
 WIDGETS_DIR = Path(__file__).resolve().parent / 'widgets'
@@ -214,8 +215,9 @@ def registered_cards(surface, role):
                 'width': w,
                 'height': h,
                 'multiple': bool(spec.get('multiple')),
-                'entry': f'/modules/{module_id}/{entry}',
-                'style': f'/modules/{module_id}/{spec["style"]}' if spec.get('style') else '',
+                # 带上 manifest 版本：模块内容变了 URL 就变，浏览器缓存可靠失效
+                'entry': f'/modules/{module_id}/{entry}?v={urllib.parse.quote(str(spec.get("version", "0.0.0"))[:40], safe="")}',
+                'style': f'/modules/{module_id}/{spec["style"]}?v={urllib.parse.quote(str(spec.get("version", "0.0.0"))[:40], safe="")}' if spec.get('style') else '',
                 'settings': schema,
                 'settings_defaults': _defaults_for(schema),
                 'views': spec.get('views') if isinstance(spec.get('views'), list) else [],
