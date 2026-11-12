@@ -190,6 +190,20 @@ def fetch_inbox_cached(account: dict, password: str, limit: int = 20) -> list[di
     return [dict(item) for item in items]
 
 
+def invalidate_inbox_cache(account_id: int) -> None:
+    _inbox_cache.pop(int(account_id), None)
+
+
+def mark_seen(account: dict, password: str, uid: str) -> None:
+    """把某封邮件标记为已读（IMAP \\Seen）。失败不影响读信。"""
+    conn = _open_imap(account, password)
+    try:
+        conn.select("INBOX", readonly=False)
+        conn.store(uid.encode(), "+FLAGS", "(\\Seen)")
+    finally:
+        _safe_logout(conn)
+
+
 def fetch_inbox_multi(accounts_with_passwords: list[tuple[dict, str]], limit: int = 20) -> tuple[list[dict], list[str]]:
     """聚合收件箱：并发拉多个账号、按日期倒序合并。单个账号任何失败都不影响其他，
     失败的账号名单独返回给前端提示。返回 (邮件列表, 失败账号名列表)。"""

@@ -3349,7 +3349,14 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(404, str(exc))
                 return
         try:
-            self.send_json(200, mail_service.fetch_message(account, self._mail_password(account), uid))
+            result = mail_service.fetch_message(account, self._mail_password(account), uid)
+            # 读了就顺手在邮箱服务器上标已读，并让该账号的收件箱缓存失效（下次列表会显示已读）
+            try:
+                mail_service.mark_seen(account, self._mail_password(account), uid)
+                mail_service.invalidate_inbox_cache(account_id)
+            except mail_service.MailError:
+                pass
+            self.send_json(200, result)
         except mail_service.MailError as exc:
             self.send_error_json(502, str(exc))
 
