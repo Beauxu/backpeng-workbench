@@ -145,6 +145,97 @@ def list_identities(ctx, args, dry_run):
     return {"result": {"identities": [_row_to_dict(row) for row in rows]}, "diff": None, "undo": None}
 
 
+def customers_tree(ctx, args, dry_run):
+    from services import customers as svc
+    return {"result": {"nodes": svc.tree(ctx["conn"], int(args["identity_id"]))}, "diff": None, "undo": None}
+
+
+def customers_fields(ctx, args, dry_run):
+    from services import customers as svc
+    return {"result": {"fields": svc.list_fields(ctx["conn"], int(args["identity_id"]))}, "diff": None, "undo": None}
+
+
+def customers_search(ctx, args, dry_run):
+    from services import customers as svc
+    rows = svc.search_for_ai(ctx["conn"], int(args["identity_id"]), str(args["query"]), int(args.get("limit", 20)))
+    return {"result": {"results": rows}, "diff": None, "undo": None}
+
+
+def customers_list(ctx, args, dry_run):
+    from services import customers as svc
+    rows = svc.list_customers(ctx["conn"], int(args["identity_id"]), args.get("node_id"), "", int(args.get("limit", 100)))
+    return {"result": {"customers": rows}, "diff": None, "undo": None}
+
+
+def customers_add(ctx, args, dry_run):
+    from services import customers as svc
+    payload = {
+        "identity_id": int(args["identity_id"]),
+        "node_id": args.get("node_id"),
+        "name": str(args["name"]).strip(),
+        "phone": str(args.get("phone") or ""),
+        "fields": args.get("fields") if isinstance(args.get("fields"), dict) else {},
+        "note": str(args.get("note") or ""),
+    }
+    if dry_run:
+        return {"result": {"would_create": payload}, "diff": {"create": {"table": "customers", **payload}}, "undo": None}
+    cid = svc.add_customer(ctx["conn"], payload["identity_id"], payload["node_id"], payload["name"], payload["phone"], payload["fields"], payload["note"])
+    return {"result": {"ok": True, "id": cid}, "diff": {"create": {"table": "customers", "id": cid}}, "undo": {"op": "delete_customer_row", "id": cid}}
+
+
+def customers_update(ctx, args, dry_run):
+    from services import customers as svc
+    cid = int(args["customer_id"])
+    conn = ctx["conn"]
+    before = conn.execute("SELECT * FROM customers WHERE id=?", (cid,)).fetchone()
+    if not before:
+        raise ValueError("客户不存在。")
+    before = dict(before)
+    payload = {
+        "name": str(args.get("name") or before["name"]),
+        "phone": str(args.get("phone") if args.get("phone") is not None else before["phone"]),
+        "fields": args.get("fields") if isinstance(args.get("fields"), dict) else json.loads(before["fields"] or "{}"),
+        "note": str(args.get("note") if args.get("note") is not None else before["note"]),
+        "node_id": args.get("node_id") if args.get("node_id") is not None else before["node_id"],
+    }
+    if dry_run:
+        return {"result": {"would_update": {"id": cid, **payload}}, "diff": {"update": {"table": "customers", "id": cid, **payload}}, "undo": None}
+    svc.update_customer(conn, cid, payload["name"], payload["phone"], payload["fields"], payload["note"], payload["node_id"])
+    return {"result": {"ok": True}, "diff": {"update": {"table": "customers", "id": cid}}, "undo": {"op": "restore_customer_row", "before": before}}
+
+
+def customers_add_node(ctx, args, dry_run):
+    from services import customers as svc
+    payload = {"identity_id": int(args["identity_id"]), "parent_id": args.get("parent_id"), "name": str(args["name"]).strip()}
+    if dry_run:
+        return {"result": {"would_create": payload}, "diff": {"create": {"table": "customer_nodes", **payload}}, "undo": None}
+    nid = svc.add_node(ctx["conn"], payload["identity_id"], payload["parent_id"], payload["name"])
+    return {"result": {"ok": True, "id": nid}, "diff": {"create": {"table": "customer_nodes", "id": nid}}, "undo": {"op": "delete_customer_node_row", "id": nid}}
+
+
+def customers_add_field(ctx, args, dry_run):
+    from services import customers as svc
+    payload = {"identity_id": int(args["identity_id"]), "name": str(args["name"]).strip(),
+               "type": str(args.get("type") or "text"), "options": str(args.get("options") or "")}
+    if dry_run:
+        return {"result": {"would_create": payload}, "diff": {"create": {"table": "customer_fields", **payload}}, "undo": None}
+    fid = svc.add_field(ctx["conn"], payload["identity_id"], payload["name"], payload["type"], payload["options"])
+    return {"result": {"ok": True, "id": fid}, "diff": {"create": {"table": "customer_fields", "id": fid}}, "undo": {"op": "delete_customer_field_row", "id": fid}}
+
+
+def customers_delete(ctx, args, dry_run):
+    from services import customers as svc
+    cid = int(args["customer_id"])
+    before = ctx["conn"].execute("SELECT * FROM customers WHERE id=?", (cid,)).fetchone()
+    if not before:
+        raise ValueError("客户不存在。")
+    before = dict(before)
+    if dry_run:
+        return {"result": {"would_delete": {"id": cid, "name": before["name"]}}, "diff": {"delete": {"table": "customers", "id": cid, "name": before["name"]}}, "undo": None}
+    svc.delete_customer(ctx["conn"], cid)
+    return {"result": {"ok": True}, "diff": {"delete": {"table": "customers", "id": cid}}, "undo": {"op": "restore_customer_row", "before": dict(before)}}
+
+
 def list_tasks(ctx, args, dry_run):
     rows, total = tasks_service.list_tasks(
         ctx["conn"],
@@ -295,6 +386,15 @@ HANDLERS = {
     "workbench.update_task": update_task,
     "workbench.notify_user": notify_user,
     "workbench.delete_task": delete_task,
+    "workbench.customers_tree": customers_tree,
+    "workbench.customers_fields": customers_fields,
+    "workbench.customers_search": customers_search,
+    "workbench.customers_list": customers_list,
+    "workbench.customers_add": customers_add,
+    "workbench.customers_update": customers_update,
+    "workbench.customers_add_node": customers_add_node,
+    "workbench.customers_add_field": customers_add_field,
+    "workbench.customers_delete": customers_delete,
 }
 
 
@@ -344,6 +444,25 @@ def apply_undo(conn, payload: dict) -> dict:
         return {"op": op, "restored_id": int(row["id"])}
     if op == "delete_notification":
         conn.execute("DELETE FROM notifications WHERE id=?", (int(payload["id"]),))
+        return {"op": op, "affected": 1}
+    # ---- 客户档案 ----
+    if op == "delete_customer_row":
+        conn.execute("DELETE FROM customers WHERE id=?", (int(payload["id"]),))
+        return {"op": op, "affected": 1}
+    if op == "restore_customer_row":
+        row = payload["before"]
+        conn.execute(
+            "INSERT INTO customers(id,identity_id,node_id,name,phone,fields,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (int(row["id"]), int(row["identity_id"]), row.get("node_id"), row["name"], row.get("phone") or "",
+             row.get("fields") or "{}", row.get("note") or "", row.get("created_at") or _iso_now(), row.get("updated_at") or _iso_now()),
+        )
+        return {"op": op, "restored_id": int(row["id"])}
+    if op == "delete_customer_node_row":
+        conn.execute("UPDATE customers SET node_id=NULL WHERE node_id=?", (int(payload["id"]),))
+        conn.execute("DELETE FROM customer_nodes WHERE id=?", (int(payload["id"]),))
+        return {"op": op, "affected": 1}
+    if op == "delete_customer_field_row":
+        conn.execute("DELETE FROM customer_fields WHERE id=?", (int(payload["id"]),))
         return {"op": op, "affected": 1}
     raise ValueError(f"unknown undo op: {op}")
 

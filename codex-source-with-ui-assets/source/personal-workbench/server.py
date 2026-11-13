@@ -3276,6 +3276,27 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                         f"身份描述：{row['description'] or '无'}\n本周未完成待办：{task_lines}\n"
                         "之后的对话都围绕这个身份展开。\n\n"
                     )
+                elif key.startswith("customers:"):
+                    try:
+                        identity_id = int(key.split(":", 1)[1])
+                    except ValueError:
+                        self.send_error_json(400, "无效的身份标识。")
+                        return
+                    row = conn.execute("SELECT name,description FROM identities WHERE id=?", (identity_id,)).fetchone()
+                    if not row:
+                        self.send_error_json(404, "身份不存在。")
+                        return
+                    title = f"客户档案·{row['name']}"
+                    context_block = (
+                        f"[工作台上下文] 这是身份「{row['name']}」的客户档案管理专用会话。你能用 workbench 的 customers 系列工具"
+                        "（customers_tree/customers_fields/customers_search/customers_list/customers_add/customers_update/"
+                        "customers_add_node/customers_add_field/customers_delete）直接读和改这个身份的客户档案。\n"
+                        "规则：\n"
+                        "1. 用户口头报客户信息（如「5栋404王阿姨，养猫，性别女」）→ 先 customers_tree/customers_fields 拿分组和字段，再 customers_add 建好；拿不准的分组就问用户，别瞎建。\n"
+                        "2. 查询/筛选用 customers_search 或 customers_list，回答要简洁、直接给结果。\n"
+                        "3. 改信息用 customers_update；删除是破坏性操作，必须先跟用户确认。\n"
+                        "4. 每次操作后简短确认你做了什么。\n\n"
+                    )
                 elif key == "general":
                     title = "工作台琐事"
                     context_block = "[工作台上下文] 这是工作台的琐事处理会话，回答保持简洁务实。\n\n"

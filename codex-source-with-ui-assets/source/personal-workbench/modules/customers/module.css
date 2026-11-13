@@ -76,3 +76,8 @@
 .cust-field-manage-foot { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
 .cust-form-foot .button, .cust-field-manage-foot .button { display: inline-flex; align-items: center; gap: 6px; }
 .cust-form-foot .button svg, .cust-field-manage-foot .button svg { width: 14px; height: 14px; }
+
+/* AI 档案助手输入条 */
+.cust-ai-row { display: flex; gap: 6px; flex: none; }
+.cust-ai-row .module-input { flex: 1; }
+.cust-ai-reply { font-size: 12px; color: var(--muted, #8b7e6d); padding: 6px 10px; border: 1px solid var(--line, #e6dccb); border-radius: 8px; background: var(--surface, #f5efe6); white-space: pre-wrap; flex: none; }

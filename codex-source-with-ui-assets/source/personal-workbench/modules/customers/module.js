@@ -25,6 +25,11 @@ export default {
         </div>
       </div>
       <input class="module-input cust-search" data-cust-search placeholder="搜索姓名/电话/字段/备注…">
+      <div class="cust-ai-row">
+        <input class="module-input" data-cust-ai placeholder="对 AI 说：比如「5栋404王阿姨，养猫，性别女」" aria-label="对 AI 说">
+        <button class="module-icon-button" type="button" data-cust-ai-send title="发给档案助手">${ctx.icon('sparkles')}</button>
+      </div>
+      <div class="cust-ai-reply" data-cust-ai-reply hidden></div>
       <div class="cust-main">
         <div class="cust-tree" data-cust-tree></div>
         <div class="cust-content" data-cust-content><p class="module-empty">读取中…</p></div>
@@ -271,6 +276,33 @@ export default {
         if (row) row.hidden = event.target.value !== 'select';
       }
     });
+
+    /* ---------- AI 档案助手（专用 Ekko 会话） ---------- */
+    const aiInput = element.querySelector('[data-cust-ai]');
+    const aiReply = element.querySelector('[data-cust-ai-reply]');
+    let aiBusy = false;
+
+    async function askAi() {
+      const text = aiInput.value.trim();
+      if (!text || aiBusy) return;
+      aiBusy = true;
+      aiReply.hidden = false;
+      aiReply.textContent = '档案助手正在处理…';
+      try {
+        const res = await ctx.api('/api/ekko/chat', 'POST', { key: `customers:${identityId}`, text, timeout_ms: 120000 });
+        if (disposed) return;
+        if (res.pending) { aiReply.textContent = res.message || '还在处理，稍后可到 Ekko 会话里看。'; return; }
+        aiReply.textContent = res.reply || '';
+        aiInput.value = '';
+        await loadAll(); // agent 可能改了档案，刷新
+      } catch (err) {
+        aiReply.textContent = err.message || '助手出错了';
+      } finally {
+        aiBusy = false;
+      }
+    }
+    element.querySelector('[data-cust-ai-send]').addEventListener('click', askAi);
+    aiInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') askAi(); });
 
     let searchTimer = null;
     searchInput.addEventListener('input', () => {
