@@ -39,6 +39,7 @@ from services import settings as settings_service
 from services import tasks as tasks_service
 from services import ekko_chat
 from services import mail as mail_service
+from services import customers as customers_service
 from hermes_diagnostics import (
     accept_client_attempt_event,
     associate_hermes_session,
@@ -723,6 +724,35 @@ def initialize_db() -> None:
                 password_encrypted BLOB NOT NULL,
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS customer_nodes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+                parent_id INTEGER REFERENCES customer_nodes(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                sort INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_customer_nodes_parent ON customer_nodes(identity_id, parent_id);
+            -- 用户自定义的信息类别（如 房号/面积/户型/缴费状态），按身份管理
+            CREATE TABLE IF NOT EXISTS customer_fields (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                sort INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS customers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+                node_id INTEGER REFERENCES customer_nodes(id) ON DELETE SET NULL,
+                name TEXT NOT NULL,
+                phone TEXT NOT NULL DEFAULT '',
+                fields TEXT NOT NULL DEFAULT '{}',
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_customers_node ON customers(identity_id, node_id);
         """)
         toolbox_columns = {row[1] for row in conn.execute("PRAGMA table_info(toolbox_items)")}
         for column in ("external_url", "external_id", "external_owner"):
@@ -1726,6 +1756,18 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/ekko/sessions":
                 self.ekko_sessions_list()
                 return
+            if path == "/api/customers/tree":
+                self.customers_tree()
+                return
+            if path == "/api/customers/list":
+                self.customers_list()
+                return
+            if path == "/api/customers/search":
+                self.customers_search()
+                return
+            if path == "/api/customers/fields":
+                self.customers_fields()
+                return
             if path == "/api/mail/accounts":
                 self.mail_accounts_list()
                 return
@@ -2043,6 +2085,12 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.ekko_chat_bridge(data)
         elif path == "/api/ekko/sessions/rebuild":
             self.ekko_session_rebuild(data)
+        elif path == "/api/customers":
+            self.customer_add(data)
+        elif path == "/api/customers/nodes":
+            self.customer_node_add(data)
+        elif path == "/api/customers/fields":
+            self.customer_field_add(data)
         elif path == "/api/mail/accounts":
             self.mail_account_add(data)
         elif path == "/api/mail/send":
@@ -2115,6 +2163,22 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             with db_connect() as conn:
                 cursor = conn.execute("UPDATE notifications SET read_at=? WHERE id=?", (read_at, notification_id))
             self.send_json(200 if cursor.rowcount else 404, {"ok": bool(cursor.rowcount)})
+        elif path.startswith("/api/customers/nodes/"):
+            try:
+                node_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid node id.")
+                return
+            self.customer_node_edit(node_id, data)
+            return
+        elif path.startswith("/api/customers/"):
+            try:
+                customer_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid customer id.")
+                return
+            self.customer_edit(customer_id, data)
+            return
         elif path.startswith("/api/mail/accounts/"):
             try:
                 mail_account_id = int(path.rsplit("/", 1)[1])
@@ -2214,6 +2278,36 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error_json(403, "Origin check failed.")
             return
         if not self.require_auth():
+            return
+        if path.startswith("/api/customers/nodes/"):
+            try:
+                node_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid node id.")
+                return
+            with db_connect() as conn:
+                customers_service.delete_node(conn, node_id)
+            self.send_json(200, {"ok": True})
+            return
+        if path.startswith("/api/customers/fields/"):
+            try:
+                field_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid field id.")
+                return
+            with db_connect() as conn:
+                customers_service.delete_field(conn, field_id)
+            self.send_json(200, {"ok": True})
+            return
+        if path.startswith("/api/customers/"):
+            try:
+                customer_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid customer id.")
+                return
+            with db_connect() as conn:
+                customers_service.delete_customer(conn, customer_id)
+            self.send_json(200, {"ok": True})
             return
         if path.startswith("/api/mail/accounts/"):
             try:
@@ -3456,6 +3550,117 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_json(200, {"ok": True})
         except mail_service.MailError as exc:
             self.send_error_json(502, str(exc))
+
+    def _customers_identity(self) -> int | None:
+        """从 query 里取并校验 identity_id。"""
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            return int((query.get("identity") or ["0"])[0])
+        except (TypeError, ValueError):
+            return None
+
+    def customers_tree(self):
+        identity_id = self._customers_identity()
+        if not identity_id:
+            self.send_error_json(400, "缺少 identity 参数。")
+            return
+        with db_connect() as conn:
+            self.send_json(200, {"nodes": customers_service.tree(conn, identity_id)})
+
+    def customers_list(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        identity_id = self._customers_identity()
+        if not identity_id:
+            self.send_error_json(400, "缺少 identity 参数。")
+            return
+        try:
+            node_id = int((query.get("node") or ["0"])[0]) or None
+        except ValueError:
+            node_id = None
+        q = str((query.get("q") or [""])[0]).strip()
+        with db_connect() as conn:
+            self.send_json(200, {"customers": customers_service.list_customers(conn, identity_id, node_id, q)})
+
+    def customers_search(self):
+        """给 AI 用：按关键词搜客户（含节点路径和自定义字段）。"""
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        identity_id = self._customers_identity()
+        q = str((query.get("q") or [""])[0]).strip()
+        if not identity_id or not q:
+            self.send_error_json(400, "缺少参数。")
+            return
+        with db_connect() as conn:
+            self.send_json(200, {"results": customers_service.search_for_ai(conn, identity_id, q)})
+
+    def customers_fields(self):
+        identity_id = self._customers_identity()
+        if not identity_id:
+            self.send_error_json(400, "缺少 identity 参数。")
+            return
+        with db_connect() as conn:
+            self.send_json(200, {"fields": customers_service.list_fields(conn, identity_id)})
+
+    def customer_add(self, data: dict):
+        identity_id = int(data.get("identity_id") or 0)
+        name = str(data.get("name") or "").strip()[:80]
+        if not identity_id or not name:
+            self.send_error_json(400, "姓名必填。")
+            return
+        node_id = data.get("node_id") or None
+        if node_id:
+            node_id = int(node_id)
+        fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
+        with db_connect() as conn:
+            cid = customers_service.add_customer(conn, identity_id, node_id, name,
+                                                 str(data.get("phone") or "")[:60],
+                                                 fields, str(data.get("note") or "")[:5000])
+        self.send_json(200, {"ok": True, "id": cid})
+
+    def customer_edit(self, customer_id: int, data: dict):
+        name = str(data.get("name") or "").strip()[:80]
+        if not name:
+            self.send_error_json(400, "姓名必填。")
+            return
+        node_id = data.get("node_id") or None
+        if node_id:
+            node_id = int(node_id)
+        fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
+        with db_connect() as conn:
+            customers_service.update_customer(conn, customer_id, name, str(data.get("phone") or "")[:60],
+                                              fields, str(data.get("note") or "")[:5000], node_id)
+        self.send_json(200, {"ok": True})
+
+    def customer_node_add(self, data: dict):
+        identity_id = int(data.get("identity_id") or 0)
+        name = str(data.get("name") or "").strip()[:60]
+        if not identity_id or not name:
+            self.send_error_json(400, "节点名必填。")
+            return
+        parent_id = data.get("parent_id") or None
+        if parent_id:
+            parent_id = int(parent_id)
+        with db_connect() as conn:
+            nid = customers_service.add_node(conn, identity_id, parent_id, name)
+        self.send_json(200, {"ok": True, "id": nid})
+
+    def customer_node_edit(self, node_id: int, data: dict):
+        name = str(data.get("name") or "").strip()[:60]
+        if not name:
+            self.send_error_json(400, "节点名必填。")
+            return
+        with db_connect() as conn:
+            customers_service.rename_node(conn, node_id, name)
+        self.send_json(200, {"ok": True})
+
+    def customer_field_add(self, data: dict):
+        identity_id = int(data.get("identity_id") or 0)
+        name = str(data.get("name") or "").strip()[:60]
+        if not identity_id or not name:
+            self.send_error_json(400, "字段名必填。")
+            return
+        with db_connect() as conn:
+            fid = customers_service.add_field(conn, identity_id, name)
+        self.send_json(200, {"ok": True, "id": fid})
 
     def generate_ai_summary(self):
         with db_connect() as conn:

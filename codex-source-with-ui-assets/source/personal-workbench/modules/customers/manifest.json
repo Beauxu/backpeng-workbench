@@ -1,0 +1,20 @@
+{
+  "id": "customers",
+  "name": "客户档案",
+  "version": "1.0.0",
+  "description": "自由层级的客户档案：按楼栋/楼层/房号任意分级，自定义信息字段，人和 AI 都能快速找到客户。",
+  "kind": "card",
+  "api_version": 2,
+  "surface": [
+    "identity"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 12,
+    "h": 18
+  },
+  "entry": "module.js",
+  "style": "module.css",
+  "settings": [],
+  "icon": "identity"
+}

@@ -369,7 +369,8 @@ def validate(value, canvas_id, surface, role, strict=True):
                 normalized_config[flag] = config[flag]
         if 'settings' in config:
             schema = definition.get('settings') or []
-            if not schema:
+            # 没有设置项的模块带个空 settings 是允许的（比如客户档案），只有真带了内容又没 schema 才拒绝
+            if not schema and config['settings']:
                 raise ValueError('该模块没有可配置项。')
             normalized_config['settings'] = normalize_settings(config['settings'], schema)
         result = {'instance_id': iid, 'type_id': tid, 'config': normalized_config}
