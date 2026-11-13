@@ -2097,14 +2097,6 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.customer_add(data)
         elif path == "/api/customers/nodes":
             self.customer_node_add(data)
-        elif path.startswith("/api/customers/fields/"):
-            try:
-                field_id = int(path.rsplit("/", 1)[1])
-            except ValueError:
-                self.send_error_json(400, "Invalid field id.")
-                return
-            self.customer_field_edit(field_id, data)
-            return
         elif path == "/api/customers/fields":
             self.customer_field_add(data)
         elif path == "/api/mail/accounts":
@@ -2179,6 +2171,14 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             with db_connect() as conn:
                 cursor = conn.execute("UPDATE notifications SET read_at=? WHERE id=?", (read_at, notification_id))
             self.send_json(200 if cursor.rowcount else 404, {"ok": bool(cursor.rowcount)})
+        elif path.startswith("/api/customers/fields/"):
+            try:
+                field_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid field id.")
+                return
+            self.customer_field_edit(field_id, data)
+            return
         elif path.startswith("/api/customers/nodes/"):
             try:
                 node_id = int(path.rsplit("/", 1)[1])
