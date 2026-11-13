@@ -24,7 +24,7 @@ export default {
           <button class="module-icon-button" type="button" data-sp-mic title="语音输入" aria-label="语音输入">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
           </button>
-          <button class="module-icon-button sp-organize" type="button" data-sp-organize title="一键整理：拆出情绪/事实/需求/待办" aria-label="一键整理">✦</button>
+          <button class="module-icon-button sp-organize" type="button" data-sp-organize title="一键整理：拆出情绪/事实/需求/待办" aria-label="一键整理">${ctx.icon('sparkles')}</button>
         </div>
       </div>
       <textarea class="sp-editor" rows="7"
@@ -52,6 +52,7 @@ export default {
     const status = element.querySelector('[data-sp-status]');
     const micButton = element.querySelector('[data-sp-mic]');
     const organizeButton = element.querySelector('[data-sp-organize]');
+    const organizeIcon = organizeButton.innerHTML;
     const resultBox = element.querySelector('[data-sp-result]');
     const resultBody = element.querySelector('[data-sp-result-body]');
     const resultFoot = element.querySelector('[data-sp-foot]');
@@ -281,7 +282,7 @@ export default {
         ctx.toast(err.message || '整理失败', 'error');
       } finally {
         organizeButton.disabled = false;
-        organizeButton.textContent = '✦';
+      organizeButton.innerHTML = organizeIcon;
       }
     });
     addTasksButton.addEventListener('click', addTasks);

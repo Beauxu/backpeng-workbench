@@ -18,10 +18,10 @@ export default {
           <p class="module-card-sub" data-mail-sub>读取中…</p>
         </div>
         <div class="mail-actions">
-          <button class="module-icon-button" type="button" data-mail-refresh title="刷新">↻</button>
-          <button class="module-icon-button" type="button" data-mail-compose title="写信">✎</button>
-          <button class="module-icon-button" type="button" data-mail-manage title="管理邮箱">⚙</button>
-          <button class="module-icon-button" type="button" data-mail-add title="添加邮箱">＋</button>
+          <button class="module-icon-button" type="button" data-mail-refresh title="刷新">${ctx.icon('refreshCw')}</button>
+          <button class="module-icon-button" type="button" data-mail-compose title="写信">${ctx.icon('penLine')}</button>
+          <button class="module-icon-button" type="button" data-mail-manage title="管理邮箱">${ctx.icon('settings')}</button>
+          <button class="module-icon-button" type="button" data-mail-add title="添加邮箱">${ctx.icon('plus')}</button>
         </div>
       </div>
       <div class="mail-account-row" data-mail-account-row hidden>
@@ -140,7 +140,7 @@ export default {
         body.innerHTML = `
           <div class="mail-message">
             <div class="mail-message-head">
-              <button class="module-icon-button" type="button" data-mail-back title="返回">←</button>
+              <button class="module-icon-button" type="button" data-mail-back title="返回">${ctx.icon('arrowLeft')}</button>
               <div class="mail-message-meta">
                 <strong>${esc(m.subject)}</strong>
                 <small>${esc(m.from)} · ${esc(m.date)}</small>
@@ -174,7 +174,7 @@ export default {
           <textarea class="module-input" name="body" rows="6" placeholder="正文…"></textarea>
           <label class="mail-attach-pick"><input type="file" name="files" multiple hidden><span>📎 添加附件（单个 ≤10MB）</span><span data-mail-files class="mail-files"></span></label>
           <div class="mail-compose-foot">
-            <button class="module-icon-button" type="button" data-mail-back title="返回">←</button>
+            <button class="module-icon-button" type="button" data-mail-back title="返回">${ctx.icon('arrowLeft')}</button>
             <button class="module-primary-button" type="submit">发送</button>
           </div>
         </form>`;
@@ -190,7 +190,7 @@ export default {
           <div class="mail-two"><input class="module-input" name="imap_host" placeholder="收件服务器 imap.xxx.com" value="${esc(a.imap_host || '')}" required><input class="module-input" name="imap_port" type="number" placeholder="993" value="${a.imap_port || 993}"></div>
           <div class="mail-two"><input class="module-input" name="smtp_host" placeholder="发件服务器 smtp.xxx.com" value="${esc(a.smtp_host || '')}" required><input class="module-input" name="smtp_port" type="number" placeholder="465" value="${a.smtp_port || 465}"></div>
           <div class="mail-compose-foot">
-            <button class="module-icon-button" type="button" data-mail-back title="返回">←</button>
+            <button class="module-icon-button" type="button" data-mail-back title="返回">${ctx.icon('arrowLeft')}</button>
             <button class="module-primary-button" type="submit">${a.id ? '保存修改' : '保存'}</button>
           </div>
         </form>`;
@@ -204,7 +204,7 @@ export default {
             <div class="mail-manage-row">
               <div class="mail-manage-copy"><strong>${esc(a.name)}</strong><small>${esc(a.username)}</small></div>
               <button class="module-icon-button" type="button" data-mail-edit="${a.id}" title="修改">✎</button>
-              <button class="module-icon-button module-tile-button-danger" type="button" data-mail-del="${a.id}" title="删除">×</button>
+              <button class="module-icon-button module-tile-button-danger" type="button" data-mail-del="${a.id}" title="删除">${ctx.icon('trash2')}</button>
             </div>`).join('')}</div>`
         : '<p class="module-empty">还没有邮箱。</p>';
     }

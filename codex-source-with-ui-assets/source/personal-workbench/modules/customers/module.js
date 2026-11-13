@@ -20,9 +20,9 @@ export default {
           <p class="module-card-sub" data-cust-sub>读取中…</p>
         </div>
         <div class="cust-actions">
-          <button class="module-icon-button" type="button" data-cust-fields title="管理信息字段">⚙</button>
-          <button class="module-icon-button" type="button" data-cust-addnode title="加分组">⧉＋</button>
-          <button class="module-icon-button" type="button" data-cust-add title="加客户">＋</button>
+          <button class="module-icon-button" type="button" data-cust-fields title="管理信息字段">${ctx.icon('settings')}</button>
+          <button class="module-icon-button" type="button" data-cust-addnode title="加分组">${ctx.icon('folderPlus')}</button>
+          <button class="module-icon-button" type="button" data-cust-add title="加客户">${ctx.icon('plus')}</button>
         </div>
       </div>
       <input class="module-input cust-search" data-cust-search placeholder="搜索姓名/电话/字段/备注…">
@@ -125,7 +125,7 @@ export default {
           ${fieldInputs}
           <label class="cust-field"><span>备注</span><textarea class="module-input" name="note" rows="2" placeholder="真正杂的、特殊的信息写这里">${esc(cust.note || '')}</textarea></label>
           <div class="cust-form-foot">
-            <button class="module-icon-button" type="button" data-cust-back>←</button>
+            <button class="module-icon-button" type="button" data-cust-back>${ctx.icon('arrowLeft')}</button>
             <button class="module-primary-button" type="submit">${cust.id ? '保存' : '添加'}</button>
           </div>
         </form>`;
@@ -152,7 +152,7 @@ export default {
             <input class="module-input" name="name" placeholder="新字段名" required>
             <button class="module-primary-button" type="submit">加</button>
           </form>
-          <button class="module-icon-button" type="button" data-cust-back>← 返回</button>
+          <button class="module-icon-button" type="button" data-cust-back>${ctx.icon('arrowLeft')} 返回</button>
         </div>`;
     }
 
