@@ -73,7 +73,7 @@ export default {
       let html = `<button class="cust-node ${selectedNode === null ? 'active' : ''}" data-node="">全部客户</button>`;
       function walk(parentId, depth) {
         nodeChildren(parentId).forEach((n) => {
-          html += `<button class="cust-node ${selectedNode === n.id ? 'active' : ''}" data-node="${n.id}" style="padding-left:${10 + depth * 14}px">${esc(n.name)} <span class="cust-count">${n.customer_count || ''}</span></button>`;
+          html += `<button class="cust-node ${selectedNode === n.id ? 'active' : ''}" data-node="${n.id}" style="padding-left:${10 + depth * 14}px"><span class="cust-node-name">${esc(n.name)}</span><span class="cust-count">${n.customer_count || ''}</span></button>`;
           walk(n.id, depth + 1);
         });
       }

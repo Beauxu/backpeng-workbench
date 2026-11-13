@@ -1,16 +1,20 @@
 .cust-card { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; }
-.cust-actions { display: flex; gap: 6px; flex: none; }
-.cust-actions .module-icon-button { width: 30px; height: 30px; }
+
+/* 头部操作按钮：统一尺寸、统一图标风格，不再用宽窄不一的字符 */
+.cust-actions { display: flex; gap: 6px; flex: none; align-items: center; }
+.cust-actions .module-icon-button { width: 30px; height: 30px; display: inline-grid; place-items: center; font-size: 13px; }
+.cust-actions .module-icon-button svg { width: 15px; height: 15px; display: block; }
 .cust-search { flex: none; }
 
 .cust-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(110px, 150px) 1fr; gap: 10px; overflow: hidden; }
 
 .cust-tree { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line, #e6dccb); padding-right: 6px; }
-.cust-node { text-align: left; border: none; background: transparent; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: var(--text, inherit); cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.cust-node { text-align: left; border: none; background: transparent; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: var(--text, inherit); cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.cust-node .cust-node-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cust-node:hover { background: var(--surface, #f5efe6); }
 .cust-node.active { background: var(--accent, #f99732); color: #fff; }
-.cust-node.active .cust-count { color: #ffe7cc; }
-.cust-count { font-size: 11px; color: var(--muted, #8b7e6d); }
+.cust-node.active .cust-count { color: #ffe7cc; background: rgba(255,255,255,.18); }
+.cust-count { font-size: 11px; color: var(--muted, #8b7e6d); flex: none; min-width: 16px; text-align: center; }
 
 .cust-content { overflow-y: auto; min-height: 0; }
 
@@ -21,7 +25,8 @@
 .cust-fields-line { font-size: 12px; color: var(--text, #2a2119); margin-top: 3px; }
 .cust-note { font-size: 12px; color: var(--muted, #8b7e6d); margin-top: 2px; }
 .cust-item-actions { margin-top: 6px; display: flex; gap: 6px; }
-.cust-item-actions button { font-size: 11px; border: 1px solid var(--line, #e6dccb); background: transparent; border-radius: 6px; padding: 2px 8px; cursor: pointer; color: var(--text, inherit); }
+.cust-item-actions button { font-size: 11px; border: 1px solid var(--line, #e6dccb); background: transparent; border-radius: 6px; padding: 3px 10px; cursor: pointer; color: var(--text, inherit); }
+.cust-item-actions button:hover { border-color: var(--accent, #f99732); color: var(--accent, #f99732); }
 
 .cust-form { display: flex; flex-direction: column; gap: 8px; }
 .cust-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
