@@ -738,6 +738,8 @@ def initialize_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
                 name TEXT NOT NULL,
+                type TEXT NOT NULL DEFAULT 'text',
+                options TEXT NOT NULL DEFAULT '',
                 sort INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
@@ -758,6 +760,12 @@ def initialize_db() -> None:
         for column in ("external_url", "external_id", "external_owner"):
             if column not in toolbox_columns:
                 conn.execute(f"ALTER TABLE toolbox_items ADD COLUMN {column} TEXT")
+        # 客户字段加类型/选项（老库迁移）
+        cf_columns = {row[1] for row in conn.execute("PRAGMA table_info(customer_fields)")}
+        if "type" not in cf_columns:
+            conn.execute("ALTER TABLE customer_fields ADD COLUMN type TEXT NOT NULL DEFAULT 'text'")
+        if "options" not in cf_columns:
+            conn.execute("ALTER TABLE customer_fields ADD COLUMN options TEXT NOT NULL DEFAULT ''")
         identity_columns = {row[1] for row in conn.execute("PRAGMA table_info(identities)")}
         if "module_id" not in identity_columns:
             conn.execute("ALTER TABLE identities ADD COLUMN module_id TEXT NOT NULL DEFAULT 'identity'")
@@ -2089,6 +2097,14 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.customer_add(data)
         elif path == "/api/customers/nodes":
             self.customer_node_add(data)
+        elif path.startswith("/api/customers/fields/"):
+            try:
+                field_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid field id.")
+                return
+            self.customer_field_edit(field_id, data)
+            return
         elif path == "/api/customers/fields":
             self.customer_field_add(data)
         elif path == "/api/mail/accounts":
@@ -3655,12 +3671,29 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
     def customer_field_add(self, data: dict):
         identity_id = int(data.get("identity_id") or 0)
         name = str(data.get("name") or "").strip()[:60]
+        ftype = str(data.get("type") or "text")
+        options = str(data.get("options") or "")[:500]
+        if ftype not in ("text", "select"):
+            ftype = "text"
         if not identity_id or not name:
             self.send_error_json(400, "字段名必填。")
             return
         with db_connect() as conn:
-            fid = customers_service.add_field(conn, identity_id, name)
+            fid = customers_service.add_field(conn, identity_id, name, ftype, options)
         self.send_json(200, {"ok": True, "id": fid})
+
+    def customer_field_edit(self, field_id: int, data: dict):
+        name = str(data.get("name") or "").strip()[:60]
+        ftype = str(data.get("type") or "text")
+        options = str(data.get("options") or "")[:500]
+        if ftype not in ("text", "select"):
+            ftype = "text"
+        if not name:
+            self.send_error_json(400, "字段名必填。")
+            return
+        with db_connect() as conn:
+            customers_service.update_field(conn, field_id, name, ftype, options)
+        self.send_json(200, {"ok": True})
 
     def generate_ai_summary(self):
         with db_connect() as conn:

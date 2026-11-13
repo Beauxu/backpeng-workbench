@@ -41,3 +41,24 @@
   .cust-main { grid-template-columns: 1fr; }
   .cust-tree { border-right: none; border-bottom: 1px solid var(--line, #e6dccb); padding-bottom: 6px; flex-direction: row; flex-wrap: wrap; }
 }
+
+/* 树：层级缩进 + 展开/收起箭头 + 文件夹图标 */
+.cust-node-row { display: flex; align-items: center; gap: 2px; }
+.cust-tw { width: 16px; flex: none; font-size: 11px; color: var(--muted, #8b7e6d); cursor: pointer; text-align: center; user-select: none; }
+.cust-tw:empty { cursor: default; }
+.cust-node-row .cust-node { flex: 1; min-width: 0; }
+.cust-node-icon { flex: none; display: inline-flex; }
+.cust-node-icon svg { width: 13px; height: 13px; display: block; }
+
+/* 字段管理：行 = 名字 + 类型徽章 + 操作 */
+.cust-field-name { flex: 1; min-width: 0; font-size: 13px; }
+.cust-field-type { flex: none; font-size: 11px; color: var(--muted, #8b7e6d); border: 1px solid var(--line, #e6dccb); border-radius: 999px; padding: 1px 8px; }
+.cust-field-ops { flex: none; display: flex; gap: 4px; }
+.cust-field-ops button { border: none; background: transparent; cursor: pointer; color: var(--muted, #8b7e6d); padding: 2px 4px; }
+.cust-field-ops button:hover { color: var(--accent, #f99732); }
+.cust-field-ops svg { width: 14px; height: 14px; display: block; }
+
+/* 树里所有 SVG 图标统一 13px（含「全部客户」里的图标），防止无尺寸 SVG 撑爆按钮 */
+.cust-tree svg { width: 13px; height: 13px; flex: none; }
+.cust-fields-manage .module-icon-button { white-space: nowrap; width: auto; padding: 0 10px; }
+.cust-fields-manage .module-icon-button svg { display: inline; vertical-align: -2px; }

@@ -27,7 +27,7 @@ def tree(conn, identity_id: int) -> list[dict]:
 
 def list_fields(conn, identity_id: int) -> list[dict]:
     rows = conn.execute(
-        "SELECT id, name, sort FROM customer_fields WHERE identity_id=? ORDER BY sort, id",
+        "SELECT id, name, type, options, sort FROM customer_fields WHERE identity_id=? ORDER BY sort, id",
         (identity_id,),
     ).fetchall()
     return [dict(r) for r in rows]
@@ -97,12 +97,16 @@ def delete_node(conn, node_id: int) -> None:
     conn.execute("DELETE FROM customer_nodes WHERE id=?", (node_id,))
 
 
-def add_field(conn, identity_id: int, name: str) -> int:
+def add_field(conn, identity_id: int, name: str, ftype: str = 'text', options: str = '') -> int:
     cur = conn.execute(
-        "INSERT INTO customer_fields(identity_id,name,sort,created_at) VALUES(?,?,0,?)",
-        (identity_id, name, _now()),
+        "INSERT INTO customer_fields(identity_id,name,type,options,sort,created_at) VALUES(?,?,?,?,0,?)",
+        (identity_id, name, ftype, options, _now()),
     )
     return cur.lastrowid
+
+
+def update_field(conn, field_id: int, name: str, ftype: str, options: str) -> None:
+    conn.execute("UPDATE customer_fields SET name=?, type=?, options=? WHERE id=?", (name, ftype, options, field_id))
 
 
 def delete_field(conn, field_id: int) -> None:

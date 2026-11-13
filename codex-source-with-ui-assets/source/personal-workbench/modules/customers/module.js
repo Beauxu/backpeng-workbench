@@ -1,9 +1,8 @@
 /* 客户档案模块：自由层级树 + 自定义字段 + 搜索。
  *
- * - 左边是树（随便建层级，比如 5栋/3楼/404），右边是该节点的客户列表；
- * - 字段可自己管理（房号/面积/户型…），真正杂的信息进备注；
- * - 顶部搜索框全文搜（姓名/电话/字段值/备注）。
- * 后端走 /api/customers/*，按身份隔离。
+ * - 左边是树（可展开/收起，带缩进和文件夹图标），右边是客户列表；
+ * - 字段可自己管理（增/改/删），字段支持「文本」和「下拉选择」两种类型；
+ * - 真正杂的信息进备注；顶部搜索框全文搜（姓名/电话/字段值/备注）。
  */
 
 export default {
@@ -43,8 +42,9 @@ export default {
     let nodes = [];
     let fields = [];
     let customers = [];
-    let selectedNode = null; // null = 全部
+    let selectedNode = null;
     let query = '';
+    let collapsed = new Set();
     let disposed = false;
     const esc = ctx.escape;
 
@@ -67,15 +67,32 @@ export default {
     }
 
     function nodeChildren(parentId) { return nodes.filter((n) => (n.parent_id || null) === parentId); }
+    function hasChildren(id) { return nodes.some((n) => (n.parent_id || null) === id); }
 
+    /* ---------- 树（带展开/收起 + 缩进 + 文件夹图标） ---------- */
     function renderTree() {
-      const total = customers.length;
-      let html = `<button class="cust-node ${selectedNode === null ? 'active' : ''}" data-node="">全部客户</button>`;
+      let html = `<button class="cust-node ${selectedNode === null ? 'active' : ''}" data-node="">
+        <span class="cust-node-tw">${ctx.icon('identity')}</span><span class="cust-node-name">全部客户</span></button>`;
       function walk(parentId, depth) {
         nodeChildren(parentId).forEach((n) => {
-          html += `<button class="cust-node ${selectedNode === n.id ? 'active' : ''}" data-node="${n.id}" style="padding-left:${10 + depth * 14}px"><span class="cust-node-name">${esc(n.name)}</span><span class="cust-count">${n.customer_count || ''}</span></button>`;
-          walk(n.id, depth + 1);
+          const kids = hasChildren(n.id);
+          const isCollapsed = collapsed.has(n.id);
+          const arrow = kids
+            ? `<span class="cust-tw" data-cust-toggle="${n.id}">${isCollapsed ? '▸' : '▾'}</span>`
+            : '<span class="cust-tw cust-tw-empty"></span>';
+          html += `<div class="cust-node-row" style="padding-left:${depth * 16}px">
+            ${arrowOrLeaf(kids, isCollapsed, n)}
+            <button class="cust-node ${selectedNode === n.id ? 'active' : ''}" data-node="${n.id}">
+              <span class="cust-node-icon">${ctx.icon(kids ? 'folderPlus' : 'identity')}</span>
+              <span class="cust-node-name">${esc(n.name)}</span>
+              <span class="cust-count">${n.customer_count || ''}</span>
+            </button>
+          </div>`;
+          if (!isCollapsed) walk(n.id, depth + 1);
         });
+      }
+      function arrowOrLeaf(kids, isCollapsed, n) {
+        return kids ? `<span class="cust-tw" data-cust-toggle="${n.id}">${isCollapsed ? '▸' : '▾'}</span>` : '<span class="cust-tw"></span>';
       }
       walk(null, 0);
       treeEl.innerHTML = html;
@@ -105,18 +122,29 @@ export default {
           ${fieldSummary(c) ? `<div class="cust-fields-line">${esc(fieldSummary(c))}</div>` : ''}
           ${c.note ? `<div class="cust-note">${esc(c.note)}</div>` : ''}
           <div class="cust-item-actions">
-            <button type="button" data-cust-edit="${c.id}">编辑</button>
-            <button type="button" data-cust-del="${c.id}">删除</button>
+            <button type="button" data-cust-edit="${c.id}">${ctx.icon('penLine')} 编辑</button>
+            <button type="button" data-cust-del="${c.id}">${ctx.icon('trash2')} 删除</button>
           </div>
         </div>`).join('');
     }
 
+    /* ---------- 客户表单（字段按类型渲染：文本 / 下拉） ---------- */
     function customerForm(c) {
       const cust = c || {};
       const cf = cust.fields || {};
-      const fieldInputs = fields.map((f) => `
-        <label class="cust-field"><span>${esc(f.name)}</span>
-          <input class="module-input" name="field_${f.id}" value="${esc(cf[f.name] || '')}"></label>`).join('');
+      const fieldInputs = fields.map((f) => {
+        const val = cf[f.name] || '';
+        if (f.type === 'select') {
+          const opts = String(f.options || '').split(',').map((s) => s.trim()).filter(Boolean);
+          return `<label class="cust-field"><span>${esc(f.name)}</span>
+            <select class="module-input" name="field_${f.id}">
+              <option value="">（未选）</option>
+              ${opts.map((o) => `<option value="${esc(o)}" ${val === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+            </select></label>`;
+        }
+        return `<label class="cust-field"><span>${esc(f.name)}</span>
+          <input class="module-input" name="field_${f.id}" value="${esc(val)}"></label>`;
+      }).join('');
       return `
         <form class="cust-form" data-cust-form data-cust-id="${cust.id || ''}">
           <div class="cust-two"><input class="module-input" name="name" placeholder="姓名" value="${esc(cust.name || '')}" required>
@@ -143,23 +171,51 @@ export default {
       return opts;
     }
 
+    /* ---------- 字段管理（增/改/删 + 类型） ---------- */
+    function fieldForm(f) {
+      const fld = f || {};
+      const isSelect = fld.type === 'select';
+      return `
+        <form class="cust-form" data-cust-fieldform data-field-id="${fld.id || ''}">
+          <label class="cust-field"><span>字段名</span><input class="module-input" name="name" placeholder="如 房号 / 面积 / 性别" value="${esc(fld.name || '')}" required></label>
+          <label class="cust-field"><span>类型</span><select class="module-input" name="type">
+            <option value="text" ${!isSelect ? 'selected' : ''}>文本</option>
+            <option value="select" ${isSelect ? 'selected' : ''}>下拉选择</option>
+          </select></label>
+          <label class="cust-field" data-cust-options-row ${isSelect ? '' : 'hidden'}><span>选项（逗号隔开，如 男,女）</span>
+            <input class="module-input" name="options" value="${esc(fld.options || '')}" placeholder="男,女"></label>
+          <div class="cust-form-foot">
+            <button class="module-icon-button" type="button" data-cust-back>${ctx.icon('arrowLeft')}</button>
+            <button class="module-primary-button" type="submit">${fld.id ? '保存' : '加字段'}</button>
+          </div>
+        </form>`;
+    }
+
     function renderFieldManage() {
       contentEl.innerHTML = `
         <div class="cust-fields-manage">
-          <p class="cust-fields-tip">自定义信息类别（如 房号 / 面积 / 户型 / 缴费状态）。客户表单会按这些字段来填。</p>
-          ${fields.map((f) => `<div class="cust-field-row"><span>${esc(f.name)}</span><button type="button" data-cust-delfield="${f.id}">删除</button></div>`).join('') || '<p class="module-empty">还没有字段。</p>'}
-          <form class="cust-field-add" data-cust-fieldform>
-            <input class="module-input" name="name" placeholder="新字段名" required>
-            <button class="module-primary-button" type="submit">加</button>
-          </form>
+          <p class="cust-fields-tip">自定义信息类别（如 房号 / 面积 / 性别）。「下拉选择」类型的字段在客户表单里会变成下拉框。</p>
+          ${fields.map((f) => `<div class="cust-field-row">
+            <span class="cust-field-name">${esc(f.name)}</span>
+            <span class="cust-field-type">${f.type === 'select' ? '下拉' : '文本'}</span>
+            <span class="cust-field-ops">
+              <button type="button" data-cust-editfield="${f.id}">${ctx.icon('penLine')}</button>
+              <button type="button" data-cust-delfield="${f.id}">${ctx.icon('trash2')}</button>
+            </span>
+          </div>`).join('') || '<p class="module-empty">还没有字段。</p>'}
+          <button class="module-primary-button" type="button" data-cust-addfield>${ctx.icon('plus')} 加字段</button>
           <button class="module-icon-button" type="button" data-cust-back>${ctx.icon('arrowLeft')} 返回</button>
         </div>`;
     }
 
     element.addEventListener('click', async (event) => {
-      const nodeBtn = event.target.closest('[data-node]');
-      if (nodeBtn_guard(event)) return;
-      function nodeBtn_guard(e) { return false; }
+      const toggle = event.target.closest('[data-cust-toggle]');
+      if (toggle) {
+        const id = Number(toggle.dataset.custToggle);
+        if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+        renderTree();
+        return;
+      }
       if (event.target.closest('[data-cust-add]')) { contentEl.innerHTML = customerForm(null); return; }
       if (event.target.closest('[data-cust-addnode]')) {
         const name = prompt('分组名（比如 5栋 / 3楼 / 404）：');
@@ -172,6 +228,13 @@ export default {
       }
       if (event.target.closest('[data-cust-fields]')) { renderFieldManage(); return; }
       if (event.target.closest('[data-cust-back]')) { loadAll(); return; }
+      if (event.target.closest('[data-cust-addfield]')) { contentEl.innerHTML = fieldForm(null); return; }
+      const editFieldBtn = event.target.closest('[data-cust-editfield]');
+      if (editFieldBtn) {
+        const fld = fields.find((f) => f.id === Number(editFieldBtn.dataset.custEditfield));
+        if (fld) contentEl.innerHTML = fieldForm(fld);
+        return;
+      }
       const editBtn = event.target.closest('[data-cust-edit]');
       if (editBtn) {
         const cust = customers.find((c) => c.id === Number(editBtn.dataset.custEdit));
@@ -191,6 +254,7 @@ export default {
         catch (err) { ctx.toast(err.message || '删除失败', 'error'); }
         return;
       }
+      const nodeBtn = event.target.closest('[data-node]');
       if (nodeBtn) {
         selectedNode = nodeBtn.dataset.node ? Number(nodeBtn.dataset.node) : null;
         query = '';
@@ -199,21 +263,27 @@ export default {
       }
     });
 
-    // 搜索
+    // 字段类型切换时显示/隐藏选项输入
+    contentEl.addEventListener('change', (event) => {
+      if (event.target.matches('select[name="type"]')) {
+        const row = contentEl.querySelector('[data-cust-options-row]');
+        if (row) row.hidden = event.target.value !== 'select';
+      }
+    });
+
     let searchTimer = null;
     searchInput.addEventListener('input', () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { query = searchInput.value.trim(); selectedNode = null; loadAll(); }, 400);
     });
 
-    // 表单提交（加/改客户 + 加字段）
     contentEl.addEventListener('submit', async (event) => {
       event.preventDefault();
       const custForm = event.target.closest('[data-cust-form]');
       if (custForm) {
         const f = custForm.elements;
         const fieldsPayload = {};
-        fields.forEach((fd) => { const v = f[`field_${fd.id}`]?.value.trim(); if (v) fieldsPayload[fd.name] = v; });
+        fields.forEach((fd) => { const v = f[`field_${fd.id}`]?.value.trim?.() ?? f[`field_${fd.id}`]?.value; if (v) fieldsPayload[fd.name] = v; });
         const custId = custForm.dataset.custId;
         const payload = {
           identity_id: identityId,
@@ -233,13 +303,15 @@ export default {
       }
       const fieldForm = event.target.closest('[data-cust-fieldform]');
       if (fieldForm) {
-        const name = fieldForm.elements.name.value.trim();
-        if (!name) return;
+        const f = fieldForm.elements;
+        const fieldId = fieldForm.dataset.fieldId;
+        const payload = { identity_id: identityId, name: f.name.value.trim(), type: f.type.value, options: f.options?.value.trim() || '' };
         try {
-          await ctx.api('/api/customers/fields', 'POST', { identity_id: identityId, name });
+          if (fieldId) await ctx.api(`/api/customers/fields/${fieldId}`, 'PUT', payload);
+          else await ctx.api('/api/customers/fields', 'POST', payload);
           await loadAll();
           renderFieldManage();
-        } catch (err) { ctx.toast(err.message || '添加失败', 'error'); }
+        } catch (err) { ctx.toast(err.message || '保存失败', 'error'); }
       }
     });
 
