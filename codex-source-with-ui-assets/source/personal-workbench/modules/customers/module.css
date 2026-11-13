@@ -62,3 +62,17 @@
 .cust-tree svg { width: 13px; height: 13px; flex: none; }
 .cust-fields-manage .module-icon-button { white-space: nowrap; width: auto; padding: 0 10px; }
 .cust-fields-manage .module-icon-button svg { display: inline; vertical-align: -2px; }
+
+/* 树按层级分级：一级大且粗、二级中、三级小且淡，一眼看出谁是谁的下级 */
+.cust-lv1 { font-size: 14px; font-weight: 700; }
+.cust-lv1 .cust-node-icon svg { width: 15px; height: 15px; }
+.cust-lv2 { font-size: 13px; font-weight: 600; }
+.cust-lv2 .cust-node-icon svg { width: 13px; height: 13px; }
+.cust-lv3 { font-size: 12px; font-weight: 500; color: var(--muted, #8b7e6d); }
+.cust-lv3 .cust-node-icon svg { width: 12px; height: 12px; }
+.cust-lv3 .cust-count { font-size: 10px; }
+
+/* 字段管理底部按钮排 */
+.cust-field-manage-foot { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+.cust-form-foot .button, .cust-field-manage-foot .button { display: inline-flex; align-items: center; gap: 6px; }
+.cust-form-foot .button svg, .cust-field-manage-foot .button svg { width: 14px; height: 14px; }

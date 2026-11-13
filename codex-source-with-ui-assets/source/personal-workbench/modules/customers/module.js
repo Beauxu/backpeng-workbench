@@ -80,9 +80,10 @@ export default {
           const arrow = kids
             ? `<span class="cust-tw" data-cust-toggle="${n.id}">${isCollapsed ? '▸' : '▾'}</span>`
             : '<span class="cust-tw cust-tw-empty"></span>';
+          const lv = Math.min(depth + 1, 3);
           html += `<div class="cust-node-row" style="padding-left:${depth * 16}px">
             ${arrowOrLeaf(kids, isCollapsed, n)}
-            <button class="cust-node ${selectedNode === n.id ? 'active' : ''}" data-node="${n.id}">
+            <button class="cust-node cust-lv${lv} ${selectedNode === n.id ? 'active' : ''}" data-node="${n.id}">
               <span class="cust-node-icon">${ctx.icon(kids ? 'folderPlus' : 'identity')}</span>
               <span class="cust-node-name">${esc(n.name)}</span>
               <span class="cust-count">${n.customer_count || ''}</span>
@@ -153,8 +154,8 @@ export default {
           ${fieldInputs}
           <label class="cust-field"><span>备注</span><textarea class="module-input" name="note" rows="2" placeholder="真正杂的、特殊的信息写这里">${esc(cust.note || '')}</textarea></label>
           <div class="cust-form-foot">
-            <button class="module-icon-button" type="button" data-cust-back>${ctx.icon('arrowLeft')}</button>
-            <button class="module-primary-button" type="submit">${cust.id ? '保存' : '添加'}</button>
+            <button class="button" type="button" data-cust-back>${ctx.icon('arrowLeft')} 返回</button>
+            <button class="button primary" type="submit">${cust.id ? '保存' : '添加'}</button>
           </div>
         </form>`;
     }
@@ -185,8 +186,8 @@ export default {
           <label class="cust-field" data-cust-options-row ${isSelect ? '' : 'hidden'}><span>选项（逗号隔开，如 男,女）</span>
             <input class="module-input" name="options" value="${esc(fld.options || '')}" placeholder="男,女"></label>
           <div class="cust-form-foot">
-            <button class="module-icon-button" type="button" data-cust-back>${ctx.icon('arrowLeft')}</button>
-            <button class="module-primary-button" type="submit">${fld.id ? '保存' : '加字段'}</button>
+            <button class="button" type="button" data-cust-back>${ctx.icon('arrowLeft')} 返回</button>
+            <button class="button primary" type="submit">${fld.id ? '保存' : '加字段'}</button>
           </div>
         </form>`;
     }
@@ -203,8 +204,8 @@ export default {
               <button type="button" data-cust-delfield="${f.id}">${ctx.icon('trash2')}</button>
             </span>
           </div>`).join('') || '<p class="module-empty">还没有字段。</p>'}
-          <button class="module-primary-button" type="button" data-cust-addfield>${ctx.icon('plus')} 加字段</button>
-          <button class="module-icon-button" type="button" data-cust-back>${ctx.icon('arrowLeft')} 返回</button>
+          <div class="cust-field-manage-foot"><button class="button primary" type="button" data-cust-addfield>${ctx.icon('plus')} 加字段</button>
+          <button class="button" type="button" data-cust-back>${ctx.icon('arrowLeft')} 返回</button></div>
         </div>`;
     }
 
