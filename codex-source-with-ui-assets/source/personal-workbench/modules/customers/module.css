@@ -81,3 +81,14 @@
 .cust-ai-row { display: flex; gap: 6px; flex: none; }
 .cust-ai-row .module-input { flex: 1; }
 .cust-ai-reply { font-size: 12px; color: var(--muted, #8b7e6d); padding: 6px 10px; border: 1px solid var(--line, #e6dccb); border-radius: 8px; background: var(--surface, #f5efe6); white-space: pre-wrap; flex: none; }
+
+/* 树节点悬浮操作按钮（改名/删除），默认半透明，悬停显现 */
+.cust-node-ops { display: none; flex: none; gap: 2px; }
+.cust-node-row:hover .cust-node-ops { display: inline-flex; }
+.cust-node-ops button { border: none; background: transparent; cursor: pointer; color: var(--muted, #8b7e6d); padding: 2px; }
+.cust-node-ops button:hover { color: var(--accent, #f99732); }
+.cust-node-ops svg { width: 13px; height: 13px; display: block; }
+.cust-node.active .cust-node-ops button { color: #ffe7cc; }
+.cust-addnode { margin-top: 6px; flex: none; }
+.cust-addnode .module-input { font-size: 12px; padding: 6px 10px; }
+.cust-rename { font-size: 13px; padding: 2px 6px; }
