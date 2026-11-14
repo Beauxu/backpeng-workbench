@@ -80,7 +80,7 @@ export default {
         const isToday = dateStr === todayStr;
         html += `<button type="button" class="shift-day ${isToday ? 'today' : ''} ${shift ? 'marked' : ''}"
           data-shift-day="${dateStr}"
-          style="${shift ? `--shift-color:${esc(shift.color)}` : ''}">
+          style="${shift ? `background:${esc(shift.color)};border-color:${esc(shift.color)};color:#fff` : ''}">
           <span class="shift-num">${d}</span>
           ${shift ? `<span class="shift-tag">${esc(shift.name)}</span>` : ''}
         </button>`;
