@@ -6,10 +6,10 @@
 .cust-actions .module-icon-button svg { width: 15px; height: 15px; display: block; }
 .cust-search { flex: none; }
 
-.cust-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(110px, 150px) 1fr; gap: 10px; overflow: hidden; }
+.cust-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(150px, 200px) 1fr; gap: 10px; overflow: hidden; }
 
-.cust-tree { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line, #e6dccb); padding-right: 6px; }
-.cust-node { text-align: left; border: none; background: transparent; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: var(--text, inherit); cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.cust-tree { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line, #e6dccb); padding-right: 8px; }
+.cust-node { text-align: left; border: none; background: transparent; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--text, inherit); cursor: pointer; display: flex; align-items: center; gap: 6px; }
 .cust-node .cust-node-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cust-node:hover { background: var(--surface, #f5efe6); }
 .cust-node.active { background: var(--accent, #f99732); color: #fff; }
@@ -43,7 +43,7 @@
 }
 
 /* 树：层级缩进 + 展开/收起箭头 + 文件夹图标 */
-.cust-node-row { display: flex; align-items: center; gap: 2px; }
+.cust-node-row { display: flex; align-items: center; gap: 2px; padding: 2px 0; }
 .cust-tw { width: 16px; flex: none; font-size: 11px; color: var(--muted, #8b7e6d); cursor: pointer; text-align: center; user-select: none; }
 .cust-tw:empty { cursor: default; }
 .cust-node-row .cust-node { flex: 1; min-width: 0; }
@@ -82,9 +82,9 @@
 .cust-ai-row .module-input { flex: 1; }
 .cust-ai-reply { font-size: 12px; color: var(--muted, #8b7e6d); padding: 6px 10px; border: 1px solid var(--line, #e6dccb); border-radius: 8px; background: var(--surface, #f5efe6); white-space: pre-wrap; flex: none; }
 
-/* 树节点悬浮操作按钮（改名/删除），默认半透明，悬停显现 */
-.cust-node-ops { display: none; flex: none; gap: 2px; }
-.cust-node-row:hover .cust-node-ops { display: inline-flex; }
+/* 树节点操作按钮（改名/删除）常显但低调，一眼能看到、不碍事 */
+.cust-node-ops { display: inline-flex; flex: none; gap: 2px; opacity: .45; }
+.cust-node-row:hover .cust-node-ops { opacity: 1; }
 .cust-node-ops button { border: none; background: transparent; cursor: pointer; color: var(--muted, #8b7e6d); padding: 2px; }
 .cust-node-ops button:hover { color: var(--accent, #f99732); }
 .cust-node-ops svg { width: 13px; height: 13px; display: block; }
