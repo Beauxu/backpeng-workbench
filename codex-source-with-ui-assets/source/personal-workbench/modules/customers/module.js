@@ -72,6 +72,17 @@ export default {
     }
 
     function nodeChildren(parentId) { return nodes.filter((n) => (n.parent_id || null) === parentId); }
+    /* CSP 的 style-src 不含 'unsafe-inline'：HTML 里的 style 属性会被浏览器丢弃，
+     * 树的层级缩进只能通过 CSSOM 赋值。 */
+    function paintIndent(scope) {
+      scope.querySelectorAll('[data-cust-pad]').forEach((el) => {
+        el.style.setProperty('padding-left', `${Number(el.getAttribute('data-cust-pad')) || 0}px`);
+      });
+      scope.querySelectorAll('[data-cust-margin]').forEach((el) => {
+        el.style.setProperty('margin-left', `${Number(el.getAttribute('data-cust-margin')) || 0}px`);
+      });
+    }
+
     function hasChildren(id) { return nodes.some((n) => (n.parent_id || null) === id); }
 
     /* ---------- 树（带展开/收起 + 缩进 + 文件夹图标） ---------- */
@@ -86,7 +97,7 @@ export default {
             ? `<span class="cust-tw" data-cust-toggle="${n.id}">${isCollapsed ? '▸' : '▾'}</span>`
             : '<span class="cust-tw cust-tw-empty"></span>';
           const lv = Math.min(depth + 1, 3);
-          html += `<div class="cust-node-row" style="padding-left:${depth * 16}px">
+          html += `<div class="cust-node-row" data-cust-pad="${depth * 16}">
             ${arrowOrLeaf(kids, isCollapsed, n)}
             <button class="cust-node cust-lv${lv} ${selectedNode === n.id ? 'active' : ''}" data-node="${n.id}">
               <span class="cust-node-icon">${ctx.icon(kids ? 'folderPlus' : 'identity')}</span>
@@ -102,6 +113,7 @@ export default {
       }
       walk(null, 0);
       treeEl.innerHTML = html;
+      paintIndent(treeEl);
       sub.textContent = `${nodes.length} 个分组 · ${customers.length} 位客户`;
     }
 
@@ -213,7 +225,7 @@ export default {
       function walk(parentId, depth) {
         nodeChildren(parentId).forEach((n) => {
           const lv = Math.min(depth + 1, 3);
-          rows += `<div class="cust-field-row cust-node-lv${lv}" style="margin-left:${depth * 18}px">
+          rows += `<div class="cust-field-row cust-node-lv${lv}" data-cust-margin="${depth * 18}">
             <span class="cust-field-name">${ctx.icon(hasChildren(n.id) ? 'folderPlus' : 'identity')} ${esc(n.name)}</span>
             <span class="cust-field-type">${n.customer_count || 0} 位</span>
             <span class="cust-field-ops">
@@ -238,6 +250,7 @@ export default {
             </div>
           </form>
         </div>`;
+      paintIndent(contentEl);
     }
 
     function renderFieldManage() {

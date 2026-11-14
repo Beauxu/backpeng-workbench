@@ -63,7 +63,7 @@ export default {
         list.innerHTML = identities.map((item) => {
           const s = statsFor(item, tasks);
           const color = /^#[0-9a-fA-F]{6}$/.test(item.color || '') ? item.color : '';
-          const colorStyle = color ? ` style="--plan-accent:${ctx.escape(color)}"` : '';
+          const colorStyle = color ? ` data-plan-accent="${ctx.escape(color)}"` : '';
           return `<article class="plan-row" data-open-identity="${Number(item.id)}" tabindex="0" role="button" aria-label="打开身份：${ctx.escape(item.name)}"${colorStyle}>
             <div class="plan-row-top">
               <span class="plan-row-dot"></span>
@@ -71,15 +71,28 @@ export default {
               <span class="plan-row-percent">${s.progress}%</span>
             </div>
             <div class="plan-row-meta">本周 ${s.weekly} 项 · 已完成 ${s.completed} · 剩余 ${s.open}</div>
-            <div class="plan-row-track"><span style="width:${s.progress}%"></span></div>
+            <div class="plan-row-track"><span data-plan-width="${s.progress}"></span></div>
           </article>`;
         }).join('');
+        paintStyles(list);
       } catch (error) {
         if (!disposed) {
           sub.textContent = '读取失败';
           list.innerHTML = `<p class="module-empty">${ctx.escape(error.message || '读取失败')}</p>`;
         }
       }
+    }
+
+    /* CSP 的 style-src 不含 'unsafe-inline'，HTML 里的 style 属性会被丢弃，
+     * 颜色与进度条宽度只能走 CSSOM 赋值。 */
+    function paintStyles(scope) {
+      scope.querySelectorAll('[data-plan-accent]').forEach((el) => {
+        el.style.setProperty('--plan-accent', el.getAttribute('data-plan-accent'));
+      });
+      scope.querySelectorAll('[data-plan-width]').forEach((el) => {
+        const pct = Number(el.getAttribute('data-plan-width'));
+        el.style.setProperty('width', `${Number.isFinite(pct) ? pct : 0}%`);
+      });
     }
 
     root.addEventListener('click', (event) => {

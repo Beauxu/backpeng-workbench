@@ -79,8 +79,7 @@ export default {
         const shift = days[dateStr];
         const isToday = dateStr === todayStr;
         html += `<button type="button" class="shift-day ${isToday ? 'today' : ''} ${shift ? 'marked' : ''}"
-          data-shift-day="${dateStr}"
-          style="${shift ? `background:${esc(shift.color)}!important;border-color:${esc(shift.color)}!important;color:#fff` : ''}">
+          data-shift-day="${dateStr}"${shift ? ` data-shift-color="${esc(shift.color)}"` : ''}>
           <span class="shift-num">${d}</span>
           ${shift ? `<span class="shift-tag">${esc(shift.name)}</span>` : ''}
         </button>`;
@@ -88,8 +87,24 @@ export default {
       grid.innerHTML = html;
 
       legend.innerHTML = types.map((t) => `
-        <span class="shift-legend-item" style="--shift-color:${esc(t.color)}">
+        <span class="shift-legend-item" data-shift-color="${esc(t.color)}">
           <i></i>${esc(t.name)}${t.note ? `<small class="shift-note">${esc(t.note)}</small>` : ''}</span>`).join('');
+      paintColors(element);
+    }
+
+    /* CSP 的 style-src 不含 'unsafe-inline'：HTML 里的 style="..." 会被浏览器丢弃，
+     * 只能通过 CSSOM 赋值。这里统一把 data-shift-color 落到元素样式上。 */
+    function paintColors(scope) {
+      scope.querySelectorAll('[data-shift-color]').forEach((el) => {
+        const color = el.getAttribute('data-shift-color');
+        if (!color) return;
+        el.style.setProperty('--shift-color', color);
+        if (el.classList.contains('shift-day')) {
+          el.style.setProperty('background', color, 'important');
+          el.style.setProperty('border-color', color, 'important');
+          el.style.setProperty('color', '#fff', 'important');
+        }
+      });
     }
 
     /* 点一天 → 弹一个班种选择条 */
@@ -102,9 +117,10 @@ export default {
       picker.innerHTML = `
         <div class="shift-picker-head">给 ${dateStr.slice(5)} 标班：</div>
         <div class="shift-picker-row">
-          ${types.map((t) => `<button type="button" class="shift-type-pick ${current === t.id ? 'active' : ''}" data-shift-set="${t.id}" data-day="${dateStr}" style="--shift-color:${esc(t.color)}"><i></i>${esc(t.name)}</button>`).join('')}
+          ${types.map((t) => `<button type="button" class="shift-type-pick ${current === t.id ? 'active' : ''}" data-shift-set="${t.id}" data-day="${dateStr}" data-shift-color="${esc(t.color)}"><i></i>${esc(t.name)}</button>`).join('')}
           <button type="button" class="shift-type-pick clear" data-shift-clear data-day="${dateStr}">清除</button>
         </div>`;
+      paintColors(picker);
     });
 
     picker.addEventListener('click', async (event) => {
@@ -134,7 +150,7 @@ export default {
       grid.innerHTML = `<div class="shift-manage">
         <p class="cust-fields-tip">班种就是「常班/夜班/休息」这些。颜色点一下选。</p>
         ${types.map((t) => `<div class="cust-field-row">
-          <span class="cust-field-name"><i class="shift-dot" style="--shift-color:${esc(t.color)}"></i>${esc(t.name)}</span>
+          <span class="cust-field-name"><i class="shift-dot" data-shift-color="${esc(t.color)}"></i>${esc(t.name)}</span>
           <span class="cust-field-ops">
             <button type="button" data-shift-edittype="${t.id}">${ctx.icon('penLine')}</button>
             <button type="button" data-shift-deltype="${t.id}">${ctx.icon('trash2')}</button>
@@ -150,6 +166,7 @@ export default {
           </div>
         </form>
       </div>`;
+      paintColors(grid);
     }
 
     grid.addEventListener('click', async (event) => {

@@ -53,5 +53,4 @@ artifacts/
 # 预览专用本地覆盖（勿入库）
 dev-env.override
 .preview/
-*_TODO.md
 .ssh-keys
