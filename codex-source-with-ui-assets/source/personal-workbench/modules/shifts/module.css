@@ -45,3 +45,4 @@
   .shift-day { font-size: 11px; }
   .shift-day.marked .shift-tag { font-size: 9px; }
 }
+.shift-legend-item small.shift-note { color: var(--muted, #8b7e6d); margin-left: 3px; }

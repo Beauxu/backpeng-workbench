@@ -760,6 +760,7 @@ def initialize_db() -> None:
                 identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
                 name TEXT NOT NULL,
                 color TEXT NOT NULL DEFAULT '#f99732',
+                note TEXT NOT NULL DEFAULT '',
                 sort INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
@@ -783,6 +784,10 @@ def initialize_db() -> None:
             conn.execute("ALTER TABLE customer_fields ADD COLUMN type TEXT NOT NULL DEFAULT 'text'")
         if "options" not in cf_columns:
             conn.execute("ALTER TABLE customer_fields ADD COLUMN options TEXT NOT NULL DEFAULT ''")
+        # 班种加备注（如 常班 8:00-17:00）
+        st_columns = {row[1] for row in conn.execute("PRAGMA table_info(shift_types)")}
+        if "note" not in st_columns:
+            conn.execute("ALTER TABLE shift_types ADD COLUMN note TEXT NOT NULL DEFAULT ''")
         identity_columns = {row[1] for row in conn.execute("PRAGMA table_info(identities)")}
         if "module_id" not in identity_columns:
             conn.execute("ALTER TABLE identities ADD COLUMN module_id TEXT NOT NULL DEFAULT 'identity'")
@@ -3795,21 +3800,23 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         identity_id = int(data.get("identity_id") or 0)
         name = str(data.get("name") or "").strip()[:30]
         color = str(data.get("color") or "#f99732").strip()[:20]
+        note = str(data.get("note") or "").strip()[:120]
         if not identity_id or not name:
             self.send_error_json(400, "班种名必填。")
             return
         with db_connect() as conn:
-            tid = shifts_service.add_type(conn, identity_id, name, color)
+            tid = shifts_service.add_type(conn, identity_id, name, color, note)
         self.send_json(200, {"ok": True, "id": tid})
 
     def shift_type_edit(self, type_id: int, data: dict):
         name = str(data.get("name") or "").strip()[:30]
         color = str(data.get("color") or "#f99732").strip()[:20]
+        note = str(data.get("note") or "").strip()[:120]
         if not name:
             self.send_error_json(400, "班种名必填。")
             return
         with db_connect() as conn:
-            shifts_service.update_type(conn, type_id, name, color)
+            shifts_service.update_type(conn, type_id, name, color, note)
         self.send_json(200, {"ok": True})
 
     def shift_day_set(self, data: dict):

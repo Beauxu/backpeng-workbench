@@ -11,22 +11,22 @@ def _now() -> str:
 
 def list_types(conn, identity_id: int) -> list[dict]:
     rows = conn.execute(
-        "SELECT id, name, color, sort FROM shift_types WHERE identity_id=? ORDER BY sort, id",
+        "SELECT id, name, color, note, sort FROM shift_types WHERE identity_id=? ORDER BY sort, id",
         (identity_id,),
     ).fetchall()
     return [dict(r) for r in rows]
 
 
-def add_type(conn, identity_id: int, name: str, color: str) -> int:
+def add_type(conn, identity_id: int, name: str, color: str, note: str = '') -> int:
     cur = conn.execute(
-        "INSERT INTO shift_types(identity_id,name,color,sort,created_at) VALUES(?,?,?,0,?)",
-        (identity_id, name, color, _now()),
+        "INSERT INTO shift_types(identity_id,name,color,note,sort,created_at) VALUES(?,?,?,?,0,?)",
+        (identity_id, name, color, note, _now()),
     )
     return cur.lastrowid
 
 
-def update_type(conn, type_id: int, name: str, color: str) -> None:
-    conn.execute("UPDATE shift_types SET name=?, color=? WHERE id=?", (name, color, type_id))
+def update_type(conn, type_id: int, name: str, color: str, note: str = '') -> None:
+    conn.execute("UPDATE shift_types SET name=?, color=?, note=? WHERE id=?", (name, color, note, type_id))
 
 
 def delete_type(conn, type_id: int) -> None:

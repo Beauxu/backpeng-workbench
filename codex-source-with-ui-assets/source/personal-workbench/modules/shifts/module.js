@@ -88,7 +88,7 @@ export default {
 
       legend.innerHTML = types.map((t) => `
         <span class="shift-legend-item" style="--shift-color:${esc(t.color)}">
-          <i></i>${esc(t.name)}</span>`).join('');
+          <i></i>${esc(t.name)}${t.note ? `<small class="shift-note">${esc(t.note)}</small>` : ''}</span>`).join('');
     }
 
     /* 点一天 → 弹一个班种选择条 */
@@ -141,6 +141,7 @@ export default {
         </div>`).join('') || '<p class="module-empty">还没有班种，加一个（如 常班 / 夜班 / 休息）。</p>'}
         <form class="cust-form" data-shift-typeform>
           <label class="cust-field"><span>班种名</span><input class="module-input" name="name" placeholder="如 常班 / 夜班 / 休息" required></label>
+          <label class="cust-field"><span>备注（如时间段）</span><input class="module-input" name="note" placeholder="如 8:00-17:00"></label>
           <label class="cust-field"><span>颜色</span><input class="module-input shift-color" name="color" type="color" value="#f99732"></label>
           <div class="cust-form-foot">
             <button class="button" type="button" data-shift-back>${ctx.icon('arrowLeft')} 返回</button>
@@ -164,6 +165,7 @@ export default {
         const form = grid.querySelector('[data-shift-typeform]');
         form.elements.name.value = t.name;
         form.elements.color.value = t.color;
+        form.elements.note.value = t.note || '';
         form.dataset.editId = t.id;
         form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
@@ -175,7 +177,7 @@ export default {
       if (!form) return;
       event.preventDefault();
       const f = form.elements;
-      const payload = { identity_id: identityId, name: f.name.value.trim(), color: f.color.value };
+      const payload = { identity_id: identityId, name: f.name.value.trim(), color: f.color.value, note: f.note.value.trim() };
       if (!payload.name) return;
       try {
         if (form.dataset.editId) await ctx.api(`/api/shifts/types/${form.dataset.editId}`, 'PUT', payload);
