@@ -208,15 +208,23 @@ export default {
     }
 
     function renderNodeManage() {
-      const rows = nodes.map((n) => `
-        <div class="cust-field-row">
-          <span class="cust-field-name">${esc(nodePath(n))}</span>
-          <span class="cust-field-type">${n.customer_count || 0} 位</span>
-          <span class="cust-field-ops">
-            <button type="button" data-cust-editnode="${n.id}" title="改名">${ctx.icon('penLine')}</button>
-            <button type="button" data-cust-delnode="${n.id}" title="删除分组">${ctx.icon('trash2')}</button>
-          </span>
-        </div>`).join('');
+      // 树状展示：按层级缩进，子分组直接嵌在父分组下面
+      let rows = '';
+      function walk(parentId, depth) {
+        nodeChildren(parentId).forEach((n) => {
+          const lv = Math.min(depth + 1, 3);
+          rows += `<div class="cust-field-row cust-node-lv${lv}" style="margin-left:${depth * 18}px">
+            <span class="cust-field-name">${ctx.icon(hasChildren(n.id) ? 'folderPlus' : 'identity')} ${esc(n.name)}</span>
+            <span class="cust-field-type">${n.customer_count || 0} 位</span>
+            <span class="cust-field-ops">
+              <button type="button" data-cust-editnode="${n.id}" title="改名">${ctx.icon('penLine')}</button>
+              <button type="button" data-cust-delnode="${n.id}" title="删除分组">${ctx.icon('trash2')}</button>
+            </span>
+          </div>`;
+          walk(n.id, depth + 1);
+        });
+      }
+      walk(null, 0);
       contentEl.innerHTML = `
         <div class="cust-fields-manage">
           <p class="cust-fields-tip">分组就是左边的层级（如 5栋 / 3楼 / 404）。改名、删除都在这里；要加就在下面填，选个父分组。</p>
