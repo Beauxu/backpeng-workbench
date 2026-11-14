@@ -46,3 +46,8 @@
   .shift-day.marked .shift-tag { font-size: 9px; }
 }
 .shift-legend-item small.shift-note { color: var(--muted, #8b7e6d); margin-left: 3px; }
+
+/* 月份大标题 + 今天按钮（长方形，不顶框） */
+.shift-month { font-size: 15px; font-weight: 700; }
+.shift-today-btn { white-space: nowrap; }
+.shift-week span { display: block; text-align: center; }

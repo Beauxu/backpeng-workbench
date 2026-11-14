@@ -13,12 +13,12 @@ export default {
     root.innerHTML = `
       <div class="module-card-head">
         <div>
-          <h3 class="module-card-title">${ctx.escape(ctx.config?.label || '排班表')}</h3>
+          <h3 class="module-card-title">${ctx.escape(ctx.config?.label || '日历')}</h3>
           <p class="module-card-sub" data-shift-sub></p>
         </div>
         <div class="cust-actions">
           <button class="module-icon-button" type="button" data-shift-prev title="上个月">‹</button>
-          <button class="module-icon-button" type="button" data-shift-today title="回到本月">今天</button>
+          <button class="button small shift-today-btn" type="button" data-shift-today>今天</button>
           <button class="module-icon-button" type="button" data-shift-next title="下个月">›</button>
           <button class="module-icon-button" type="button" data-shift-types title="管理班种">${ctx.icon('settings')}</button>
         </div>
@@ -67,7 +67,8 @@ export default {
       const monthName = `${viewYear}年${viewMonth}月`;
       const todayStr = new Date().toISOString().slice(0, 10);
       const todayMarked = days[todayStr];
-      sub.textContent = todayMarked ? `今天：${todayMarked.name}` : '今天没排班';
+      const monthLabel = `${viewYear}年${viewMonth}月`;
+      sub.innerHTML = `<strong class="shift-month">${esc(monthLabel)}</strong> · ${todayMarked ? `今天：${esc(todayMarked.name)}` : '今天没排班'}`;
 
       const total = daysInMonth(viewYear, viewMonth);
       const lead = firstWeekday(viewYear, viewMonth);
@@ -102,7 +103,7 @@ export default {
         <div class="shift-picker-head">给 ${dateStr.slice(5)} 标班：</div>
         <div class="shift-picker-row">
           ${types.map((t) => `<button type="button" class="shift-type-pick ${current === t.id ? 'active' : ''}" data-shift-set="${t.id}" data-day="${dateStr}" style="--shift-color:${esc(t.color)}"><i></i>${esc(t.name)}</button>`).join('')}
-          <button type="button" class="shift-type-pick clear" data-shift-clear="${dateStr}">清除</button>
+          <button type="button" class="shift-type-pick clear" data-shift-clear data-day="${dateStr}">清除</button>
         </div>`;
     });
 
