@@ -1,0 +1,47 @@
+.shift-card { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
+
+.shift-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; flex: none; }
+.shift-week span { text-align: center; font-size: 11px; color: var(--muted, #8b7e6d); }
+
+.shift-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; flex: 1; min-height: 0; align-content: start; overflow-y: auto; }
+.shift-day {
+  aspect-ratio: 1;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 8px;
+  background: var(--surface, transparent);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-size: 12px;
+  color: var(--text, inherit);
+  padding: 2px;
+  font-family: inherit;
+}
+.shift-day:hover { border-color: var(--accent, #f99732); }
+.shift-day.empty { border: none; background: transparent; cursor: default; }
+.shift-day.today { outline: 2px solid var(--accent, #f99732); outline-offset: -2px; }
+.shift-day.marked { background: var(--shift-color, #f99732); border-color: var(--shift-color, #f99732); color: #fff; }
+.shift-day.marked .shift-tag { font-size: 10px; line-height: 1; }
+.shift-num { font-weight: 600; }
+
+.shift-legend { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
+.shift-legend-item { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted, #8b7e6d); }
+.shift-legend-item i, .shift-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--shift-color, #f99732); }
+
+.shift-picker { flex: none; border: 1px solid var(--line, #e6dccb); border-radius: 10px; padding: 8px 10px; background: var(--surface, #f5efe6); }
+.shift-picker-head { font-size: 12px; color: var(--muted, #8b7e6d); margin-bottom: 6px; }
+.shift-picker-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.shift-type-pick { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--line, #e6dccb); border-radius: 999px; background: transparent; cursor: pointer; font-size: 12px; color: var(--text, inherit); }
+.shift-type-pick i { width: 8px; height: 8px; border-radius: 50%; background: var(--shift-color, #f99732); }
+.shift-type-pick.active { border-color: var(--shift-color, #f99732); }
+.shift-type-pick.clear { color: var(--muted, #8b7e6d); }
+
+.shift-color { padding: 2px; height: 38px; }
+
+@media (max-width: 768px) {
+  .shift-day { font-size: 11px; }
+  .shift-day.marked .shift-tag { font-size: 9px; }
+}

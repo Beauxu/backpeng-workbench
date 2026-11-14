@@ -40,6 +40,7 @@ from services import tasks as tasks_service
 from services import ekko_chat
 from services import mail as mail_service
 from services import customers as customers_service
+from services import shifts as shifts_service
 from hermes_diagnostics import (
     accept_client_attempt_event,
     associate_hermes_session,
@@ -754,6 +755,22 @@ def initialize_db() -> None:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS shift_types (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                color TEXT NOT NULL DEFAULT '#f99732',
+                sort INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS shift_days (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+                day TEXT NOT NULL,
+                type_id INTEGER REFERENCES shift_types(id) ON DELETE CASCADE,
+                UNIQUE(identity_id, day)
+            );
+            CREATE INDEX IF NOT EXISTS idx_shift_days ON shift_days(identity_id, day);
             CREATE INDEX IF NOT EXISTS idx_customers_node ON customers(identity_id, node_id);
         """)
         toolbox_columns = {row[1] for row in conn.execute("PRAGMA table_info(toolbox_items)")}
@@ -1776,6 +1793,12 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/customers/fields":
                 self.customers_fields()
                 return
+            if path == "/api/shifts/types":
+                self.shifts_types()
+                return
+            if path == "/api/shifts/month":
+                self.shifts_month()
+                return
             if path == "/api/mail/accounts":
                 self.mail_accounts_list()
                 return
@@ -2099,6 +2122,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.customer_node_add(data)
         elif path == "/api/customers/fields":
             self.customer_field_add(data)
+        elif path == "/api/shifts/types":
+            self.shift_type_add(data)
         elif path == "/api/mail/accounts":
             self.mail_account_add(data)
         elif path == "/api/mail/send":
@@ -2171,6 +2196,17 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             with db_connect() as conn:
                 cursor = conn.execute("UPDATE notifications SET read_at=? WHERE id=?", (read_at, notification_id))
             self.send_json(200 if cursor.rowcount else 404, {"ok": bool(cursor.rowcount)})
+        elif path == "/api/shifts/day":
+            self.shift_day_set(data)
+            return
+        elif path.startswith("/api/shifts/types/"):
+            try:
+                shift_type_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid shift type id.")
+                return
+            self.shift_type_edit(shift_type_id, data)
+            return
         elif path.startswith("/api/customers/fields/"):
             try:
                 field_id = int(path.rsplit("/", 1)[1])
@@ -2303,6 +2339,16 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             with db_connect() as conn:
                 customers_service.delete_node(conn, node_id)
+            self.send_json(200, {"ok": True})
+            return
+        if path.startswith("/api/shifts/types/"):
+            try:
+                shift_type_id = int(path.rsplit("/", 1)[1])
+            except ValueError:
+                self.send_error_json(400, "Invalid shift type id.")
+                return
+            with db_connect() as conn:
+                shifts_service.delete_type(conn, shift_type_id)
             self.send_json(200, {"ok": True})
             return
         if path.startswith("/api/customers/fields/"):
@@ -3714,6 +3760,72 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         with db_connect() as conn:
             customers_service.update_field(conn, field_id, name, ftype, options)
+        self.send_json(200, {"ok": True})
+
+    def _shift_identity(self) -> int | None:
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        try:
+            return int((query.get("identity") or ["0"])[0])
+        except (TypeError, ValueError):
+            return None
+
+    def shifts_types(self):
+        identity_id = self._shift_identity()
+        if not identity_id:
+            self.send_error_json(400, "缺少 identity 参数。")
+            return
+        with db_connect() as conn:
+            self.send_json(200, {"types": shifts_service.list_types(conn, identity_id)})
+
+    def shifts_month(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        identity_id = self._shift_identity()
+        try:
+            year = int((query.get("year") or ["0"])[0])
+            month = int((query.get("month") or ["0"])[0])
+        except (TypeError, ValueError):
+            year = month = 0
+        if not identity_id or not (2000 <= year <= 2100) or not (1 <= month <= 12):
+            self.send_error_json(400, "参数无效。")
+            return
+        with db_connect() as conn:
+            self.send_json(200, {"days": shifts_service.month_days(conn, identity_id, year, month)})
+
+    def shift_type_add(self, data: dict):
+        identity_id = int(data.get("identity_id") or 0)
+        name = str(data.get("name") or "").strip()[:30]
+        color = str(data.get("color") or "#f99732").strip()[:20]
+        if not identity_id or not name:
+            self.send_error_json(400, "班种名必填。")
+            return
+        with db_connect() as conn:
+            tid = shifts_service.add_type(conn, identity_id, name, color)
+        self.send_json(200, {"ok": True, "id": tid})
+
+    def shift_type_edit(self, type_id: int, data: dict):
+        name = str(data.get("name") or "").strip()[:30]
+        color = str(data.get("color") or "#f99732").strip()[:20]
+        if not name:
+            self.send_error_json(400, "班种名必填。")
+            return
+        with db_connect() as conn:
+            shifts_service.update_type(conn, type_id, name, color)
+        self.send_json(200, {"ok": True})
+
+    def shift_day_set(self, data: dict):
+        identity_id = int(data.get("identity_id") or 0)
+        day = str(data.get("day") or "").strip()
+        type_id = data.get("type_id")
+        if type_id is not None:
+            try:
+                type_id = int(type_id)
+            except (TypeError, ValueError):
+                type_id = None
+        if not identity_id or not day:
+            self.send_error_json(400, "参数无效。")
+            return
+        with db_connect() as conn:
+            shifts_service.set_day(conn, identity_id, day, type_id)
         self.send_json(200, {"ok": True})
 
     def generate_ai_summary(self):

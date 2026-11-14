@@ -1,0 +1,20 @@
+{
+  "id": "shifts",
+  "name": "排班表",
+  "version": "1.0.0",
+  "description": "月历上一眼看清哪天休息、哪天常班、哪天夜班。点一天就标班，班种名字和颜色自己定。",
+  "kind": "card",
+  "api_version": 2,
+  "surface": [
+    "identity"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 8,
+    "h": 14
+  },
+  "entry": "module.js",
+  "style": "module.css",
+  "settings": [],
+  "icon": "plans"
+}
