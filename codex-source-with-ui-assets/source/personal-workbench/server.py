@@ -4136,9 +4136,22 @@ def _start_dev_reloader() -> None:
             current = snapshot()
             if current != seen:
                 changed = sorted(p for p, ts in current.items() if seen.get(p) != ts)
+                # 编译不过的中间态不重启：保住还能跑的进程，别因为一个未完成的编辑把预览弄挂
+                import py_compile
+                bad = []
+                for p in changed:
+                    try:
+                        py_compile.compile(p, doraise=True)
+                    except Exception:
+                        bad.append(p)
+                if bad:
+                    print("[dev-reload] 有语法错误，暂不重启: " + ", ".join(bad)[:200], flush=True)
+                    seen = current
+                    continue
                 print("[dev-reload] 源码变动，进程自重启: " + ", ".join(changed)[:300], flush=True)
                 sys.stdout.flush()
                 sys.stderr.flush()
+                seen = current
                 os.execv(sys.executable, [sys.executable] + sys.argv)
 
     threading.Thread(target=watch, name="dev-reloader", daemon=True).start()
