@@ -93,10 +93,6 @@ export default {
               <span class="cust-node-name">${esc(n.name)}</span>
               <span class="cust-count">${n.customer_count || ''}</span>
             </button>
-            <span class="cust-node-ops">
-              <button type="button" data-cust-editnode="${n.id}" title="改名">${ctx.icon('penLine')}</button>
-              <button type="button" data-cust-delnode="${n.id}" title="删除分组">${ctx.icon('trash2')}</button>
-            </span>
           </div>`;
           if (!isCollapsed) walk(n.id, depth + 1);
         });
@@ -105,10 +101,6 @@ export default {
         return kids ? `<span class="cust-tw" data-cust-toggle="${n.id}">${isCollapsed ? '▸' : '▾'}</span>` : '<span class="cust-tw"></span>';
       }
       walk(null, 0);
-      // 树底部常驻一个内联「加分组」输入框，不再弹窗
-      html += `<form class="cust-addnode" data-cust-nodeform>
-        <input class="module-input" name="name" placeholder="在当前分组下加子分组…" autocomplete="off">
-      </form>`;
       treeEl.innerHTML = html;
       sub.textContent = `${nodes.length} 个分组 · ${customers.length} 位客户`;
     }
@@ -205,6 +197,41 @@ export default {
         </form>`;
     }
 
+    /* ---------- 分组管理（内容区表单式，跟加客户/加字段一个套路） ---------- */
+    function nodePath(n) {
+      const byId = Object.fromEntries(nodes.map((x) => [x.id, x]));
+      const parts = [];
+      let cur = n;
+      const seen = new Set();
+      while (cur && !seen.has(cur.id)) { seen.add(cur.id); parts.unshift(cur.name); cur = byId[cur.parent_id]; }
+      return parts.join(' / ');
+    }
+
+    function renderNodeManage() {
+      const rows = nodes.map((n) => `
+        <div class="cust-field-row">
+          <span class="cust-field-name">${esc(nodePath(n))}</span>
+          <span class="cust-field-type">${n.customer_count || 0} 位</span>
+          <span class="cust-field-ops">
+            <button type="button" data-cust-editnode="${n.id}" title="改名">${ctx.icon('penLine')}</button>
+            <button type="button" data-cust-delnode="${n.id}" title="删除分组">${ctx.icon('trash2')}</button>
+          </span>
+        </div>`).join('');
+      contentEl.innerHTML = `
+        <div class="cust-fields-manage">
+          <p class="cust-fields-tip">分组就是左边的层级（如 5栋 / 3楼 / 404）。改名、删除都在这里；要加就在下面填，选个父分组。</p>
+          ${rows || '<p class="module-empty">还没有分组。</p>'}
+          <form class="cust-form" data-cust-nodeform>
+            <label class="cust-field"><span>分组名</span><input class="module-input" name="name" placeholder="如 5栋 / 3楼 / 404" required></label>
+            <label class="cust-field"><span>父分组（不选 = 顶级）</span><select class="module-input" name="parent_id">${nodeOptions(null)}</select></label>
+            <div class="cust-form-foot">
+              <button class="button" type="button" data-cust-back>${ctx.icon('arrowLeft')} 返回</button>
+              <button class="button primary" type="submit">${ctx.icon('plus')} 加分组</button>
+            </div>
+          </form>
+        </div>`;
+    }
+
     function renderFieldManage() {
       contentEl.innerHTML = `
         <div class="cust-fields-manage">
@@ -231,20 +258,19 @@ export default {
         return;
       }
       if (event.target.closest('[data-cust-add]')) { contentEl.innerHTML = customerForm(null); return; }
-      if (event.target.closest('[data-cust-addnode]')) {
-        // 聚焦树底部的内联输入框（真正添加走那个表单的提交）
-        treeEl.querySelector('[data-cust-nodeform] input')?.focus();
-        return;
-      }
+      if (event.target.closest('[data-cust-addnode]')) { renderNodeManage(); return; }
       if (event.target.closest('[data-cust-fields]')) { renderFieldManage(); return; }
+
+
+      if (event.target.closest('[data-cust-back]')) { loadAll(); return; }
+      if (event.target.closest('[data-cust-addfield]')) { contentEl.innerHTML = fieldForm(null); return; }
       const editNodeBtn = event.target.closest('[data-cust-editnode]');
       if (editNodeBtn) {
         const id = Number(editNodeBtn.dataset.custEditnode);
         const node = nodes.find((n) => n.id === id);
         if (!node) return;
-        const row = editNodeBtn.closest('.cust-node-row');
-        // 内联改名：把节点名换成一个输入框
-        const nameEl = row.querySelector('.cust-node-name');
+        const row = editNodeBtn.closest('.cust-field-row');
+        const nameEl = row.querySelector('.cust-field-name');
         const current = node.name;
         nameEl.innerHTML = `<input class="module-input cust-rename" value="${esc(node.name)}" data-node-rename="${id}">`;
         const input = nameEl.querySelector('input');
@@ -256,8 +282,9 @@ export default {
             try { await ctx.api(`/api/customers/nodes/${id}`, 'PUT', { name: v }); } catch (err) { ctx.toast(err.message || '改名失败', 'error'); }
           }
           await loadAll();
+          renderNodeManage();
         };
-        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') loadAll(); });
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { loadAll().then(renderNodeManage); } });
         input.addEventListener('blur', commit);
         return;
       }
@@ -268,12 +295,10 @@ export default {
         if (!node) return;
         const cnt = node.customer_count || 0;
         if (!confirm(`删除分组「${node.name}」？${cnt ? `（里面的 ${cnt} 位客户会移到未分组）` : ''}子分组会一并删除。`)) return;
-        try { await ctx.api(`/api/customers/nodes/${id}`, 'DELETE'); if (selectedNode === id) selectedNode = null; await loadAll(); }
+        try { await ctx.api(`/api/customers/nodes/${id}`, 'DELETE'); if (selectedNode === id) selectedNode = null; await loadAll(); renderNodeManage(); }
         catch (err) { ctx.toast(err.message || '删除失败', 'error'); }
         return;
       }
-      if (event.target.closest('[data-cust-back]')) { loadAll(); return; }
-      if (event.target.closest('[data-cust-addfield]')) { contentEl.innerHTML = fieldForm(null); return; }
       const editFieldBtn = event.target.closest('[data-cust-editfield]');
       if (editFieldBtn) {
         const fld = fields.find((f) => f.id === Number(editFieldBtn.dataset.custEditfield));
@@ -349,18 +374,6 @@ export default {
       searchTimer = setTimeout(() => { query = searchInput.value.trim(); selectedNode = null; loadAll(); }, 400);
     });
 
-    // 树底部内联加分组
-    treeEl.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const form = event.target.closest('[data-cust-nodeform]');
-      if (!form) return;
-      const name = form.elements.name.value.trim();
-      if (!name) return;
-      try {
-        await ctx.api('/api/customers/nodes', 'POST', { identity_id: identityId, parent_id: selectedNode, name });
-        await loadAll();
-      } catch (err) { ctx.toast(err.message || '添加失败', 'error'); }
-    });
 
     contentEl.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -397,6 +410,19 @@ export default {
           await loadAll();
           renderFieldManage();
         } catch (err) { ctx.toast(err.message || '保存失败', 'error'); }
+        return;
+      }
+      const nodeForm = event.target.closest('[data-cust-nodeform]');
+      if (nodeForm) {
+        const f = nodeForm.elements;
+        const name = f.name.value.trim();
+        if (!name) return;
+        try {
+          await ctx.api('/api/customers/nodes', 'POST', { identity_id: identityId, parent_id: f.parent_id.value || null, name });
+          ctx.toast('分组已添加。');
+          await loadAll();
+          renderNodeManage();
+        } catch (err) { ctx.toast(err.message || '添加失败', 'error'); }
       }
     });
 
