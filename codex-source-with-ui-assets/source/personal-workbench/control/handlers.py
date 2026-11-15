@@ -373,6 +373,115 @@ def delete_task(ctx, args, dry_run):
     }
 
 
+# ---------------------------------------------------------------- hand（用户本机执行端）
+_HAND_HUB = "http://127.0.0.1:8770"
+
+
+def _hand_terminals():
+    import urllib.request
+
+    with urllib.request.urlopen(_HAND_HUB + "/terminals", timeout=10) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _hand_online_device(preferred=None):
+    try:
+        data = _hand_terminals()
+    except Exception as exc:
+        return None, f"hand hub 不可用：{exc}"
+    items = [t for t in (data.get("terminals") or []) if t.get("status") == "online"]
+    if preferred:
+        for t in items:
+            if t.get("device_id") == preferred:
+                return t.get("device_id"), None
+        return None, f"设备 {preferred} 不在线"
+    if not items:
+        return None, "没有在线的本机设备（用户需要先在自己电脑上打开 EkkoHand 并连接）"
+    return items[0].get("device_id"), None
+
+
+def hand_list_devices(ctx, args, dry_run):
+    try:
+        return {"result": _hand_terminals(), "diff": None, "undo": None}
+    except Exception as exc:
+        return {"result": {"terminals": [], "error": f"hand hub 不可用：{exc}"}, "diff": None, "undo": None}
+
+
+def hand_screenshot(ctx, args, dry_run):
+    import base64
+    import os
+    import urllib.request
+    import uuid
+
+    device, err = _hand_online_device(args.get("device"))
+    if err:
+        return {"result": {"error": err}, "diff": None, "undo": None}
+    body = json.dumps({"device_id": device, "method": "screenshot", "params": {}, "timeout": 25}).encode("utf-8")
+    req = urllib.request.Request(
+        _HAND_HUB + "/rpc", data=body, headers={"Content-Type": "application/json"}, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"result": {"error": f"截图请求失败：{exc}"}, "diff": None, "undo": None}
+    if not payload.get("ok"):
+        return {"result": {"error": str(payload.get("error") or payload)[:300]}, "diff": None, "undo": None}
+    result = payload.get("result") or {}
+    b64 = result.get("png_b64") or ""
+    if not b64:
+        return {"result": {"error": "设备没有返回图像"}, "diff": None, "undo": None}
+    # 与 server.py 的 /shots/ 路由保持同一口径：优先环境变量，其次按项目层级回退。
+    shots = os.path.normpath(
+        os.environ.get("HAND_SHOTS_DIR")
+        or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "hand", "shots")
+    )
+    os.makedirs(shots, exist_ok=True)
+    shot_name = f"{uuid.uuid4().hex}.png"
+    path = os.path.join(shots, shot_name)
+    with open(path, "wb") as fh:
+        fh.write(base64.b64decode(b64))
+    try:  # 过期截图（72h）先清，再按数量兜底保留最近 200 张
+        import time
+
+        cutoff = time.time() - 72 * 3600
+        kept = []
+        for name in os.listdir(shots):
+            if not name.endswith(".png"):
+                continue
+            full = os.path.join(shots, name)
+            try:
+                mtime = os.path.getmtime(full)
+            except OSError:
+                continue
+            if mtime < cutoff:
+                try:
+                    os.remove(full)
+                except OSError:
+                    pass
+                continue
+            kept.append((mtime, full))
+        kept.sort(reverse=True)
+        for _, stale in kept[200:]:
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
+    except Exception:
+        pass
+    caption = result.get("caption") or "我的屏幕"
+    return {
+        "result": {
+            "device": device,
+            "path": path,
+            "markdown": "![%s](/shots/%s)" % (caption, shot_name),
+            "hint": "把 markdown 原样贴进回复正文，用户才能直接看到这张图。",
+        },
+        "diff": None,
+        "undo": None,
+    }
+
+
 HANDLERS = {
     "workbench.search_capabilities": search_capabilities,
     "workbench.get_context": get_context,
@@ -395,6 +504,8 @@ HANDLERS = {
     "workbench.customers_add_node": customers_add_node,
     "workbench.customers_add_field": customers_add_field,
     "workbench.customers_delete": customers_delete,
+    "hand.list_devices": hand_list_devices,
+    "hand.screenshot": hand_screenshot,
 }
 
 

@@ -84,7 +84,29 @@ if ! port_up 8090; then
       "$VENV/bin/python" server.py >> "$PREVIEW/logs/wb-8090.log" 2>&1 & )
 fi
 
-# 3) cloudflared 隧道（指向工作台；/ekko/ 由工作台反代到 18782）
+# 3) EkkoHand hub + 本机设备 agent（容器虚拟桌面）
+# hub 只提供 /health，没有 /，所以不能用 port_up 判断。
+hub_up() {
+  curl -s -o /dev/null --max-time 2 "http://127.0.0.1:8770/health" && return 0
+  return 1
+}
+
+if ! hub_up; then
+  echo "[preview] 启动 EkkoHand hub :8770"
+  ( cd "$ROOT" && setsid python3 hand/hub.py >> "$PREVIEW/logs/hand-hub.log" 2>&1 & )
+  sleep 2
+fi
+# 设备 agent：凭据在 /root/.ekkohand/device.json（容器重建会丢，丢了就跳过并提示重新配对）
+if [ -f /root/.ekkohand/device.json ] && ! pgrep -f "[h]and/agent.py --state /root/.ekkohand" >/dev/null 2>&1; then
+  echo "[preview] 启动 EkkoHand 设备 agent"
+  ( cd "$ROOT" && setsid python3 hand/agent.py --state /root/.ekkohand/device.json \
+      --hub http://127.0.0.1:8770 >> "$PREVIEW/logs/hand-agent.log" 2>&1 & )
+  sleep 2
+elif [ ! -f /root/.ekkohand/device.json ]; then
+  echo "[preview] 提示：/root/.ekkohand/device.json 不存在，hand 设备需重新配对"
+fi
+
+# 4) cloudflared 隧道（指向工作台；/ekko/ 由工作台反代到 18782）
 # 首选固定域名的 named tunnel：地址恒为 https://preview.backpeng.cv/，
 # tunnel id 8e3a912b-b19b-444e-86e6-b4c3fbffb4cd，配置在 /root/.cloudflared/config.yml。
 # 凭据不存在时回退到 quick tunnel（地址随机，仅作兜底）。
@@ -112,3 +134,4 @@ sleep 2
 echo "Ekko      : http://127.0.0.1:18782 ($(port_up 18782 && echo up || echo DOWN))"
 echo "工作台    : http://127.0.0.1:8090 ($(port_up 8090 && echo up || echo DOWN))"
 echo "公网入口  : ${PUBLIC_URL:-隧道未就绪，看 $PREVIEW/logs/tunnel.log}"
+echo "EkkoHand  : http://127.0.0.1:8770 ($(hub_up && echo up || echo DOWN))"

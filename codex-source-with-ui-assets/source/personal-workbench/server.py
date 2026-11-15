@@ -77,6 +77,10 @@ if os.environ.get("WORKBENCH_DEV_RELOAD") == "1":
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 MODULES_DIR = ROOT / "modules"
+# EkkoHand 截图落地目录：MCP 桥把 PNG 写这里，会话里的 markdown 图片按 /shots/<hex>.png 取回。
+# 预览默认 = <项目>/hand/shots（和 mcp_server.py 的默认一致），生产由环境变量指定。
+HAND_SHOTS_DIR = Path(os.environ.get("HAND_SHOTS_DIR") or (ROOT.parents[2] / "hand" / "shots")).expanduser()
+HAND_SHOT_NAME_RE = re.compile(r"^(/shots/[0-9a-f]{32}\.png)$")
 DATA_DIR = Path(os.environ.get("WORKBENCH_DATA_DIR", ROOT / "data")).expanduser().resolve()
 DB_PATH = DATA_DIR / "workbench.db"
 KEY_PATH = DATA_DIR / "encryption.key"
@@ -1612,6 +1616,32 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         if route_control(self):
             return
+        if path == "/api/hand/terminals":
+            # 会话执行位置选择器用：只读、登录态可见，只透出设备名/在线/最后活跃，
+            # 永远不带 token 与 fingerprint。
+            if not self.authenticated():
+                self.send_json(401, {"error": "unauthorized"})
+                return
+            try:
+                from control.handlers import _hand_terminals
+
+                raw = _hand_terminals()
+            except Exception as exc:  # hub 没起也不该把工作台带崩
+                self.send_json(200, {"terminals": [], "hub_error": str(exc)})
+                return
+            items = []
+            for term in raw.get("terminals") or []:
+                items.append({
+                    "device_id": term.get("device_id"),
+                    "name": term.get("name"),
+                    "kind": term.get("kind"),
+                    "status": term.get("status"),
+                    "last_seen": term.get("last_seen"),
+                    "idle_seconds": term.get("idle_seconds"),
+                    "caps": term.get("caps") or [],
+                })
+            self.send_json(200, {"terminals": items})
+            return
         if path == "/health":
             self.send_json(200, {"ok": True})
             return
@@ -1844,6 +1874,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path in ("/app.css", "/app.js", "/app-icon.svg", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.png", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/layout.js", "/manifest.webmanifest", "/mobile.css", "/module-canvas.css", "/module-canvas.js", "/module-settings.js", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
             self.serve_static(path.lstrip("/"))
             return
+        if path.startswith("/shots/"):
+            self.serve_hand_shot(path)
+            return
         if path.startswith("/modules/"):
             self.serve_module(path)
             return
@@ -1875,6 +1908,20 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         file_path=(canvas_store.WIDGETS_DIR / parts[1] / parts[2]).resolve()
         if not file_path.is_relative_to(canvas_store.WIDGETS_DIR.resolve()) or not file_path.is_file(): self.send_error(404); return
         self._send_static_file(file_path, 'text/javascript; charset=utf-8')
+
+    def serve_hand_shot(self, url_path: str):
+        """EkkoHand 截图（只读）：文件名限定 32 位 hex + .png，杜绝路径穿越。"""
+        if not self.authenticated():
+            self.send_error(401)
+            return
+        if not HAND_SHOT_NAME_RE.match(url_path):
+            self.send_error(404)
+            return
+        file_path = (HAND_SHOTS_DIR / url_path.rsplit("/", 1)[-1]).resolve()
+        if not file_path.is_relative_to(HAND_SHOTS_DIR.resolve()) or not file_path.is_file():
+            self.send_error(404)
+            return
+        self._send_static_file(file_path, "image/png")
 
     def serve_module(self, url_path: str):
         parts = url_path.strip("/").split("/")

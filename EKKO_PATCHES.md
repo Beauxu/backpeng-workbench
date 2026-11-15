@@ -50,6 +50,21 @@
 **教训**：P2 改了上游的安全头却没同步检查代理的白名单，两个补丁在代理层互相拆台。
 以后动 `frame-ancestors` / `X-Frame-Options`，必须同时跑 `tests/test_ekko_proxy.py`。
 
+### P4 — 执行终端选择器：写死三类 → 实时设备列表（2026-11-15）
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 输入框的「执行终端」只有 服务器/我的电脑/云电脑 三个写死选项，用户看不到自己那台 Mac；新会话首屏（draft）更是连按钮都不渲染，等于**永远选不到机器** |
+| 根因 | ①`terminalOptions` 是常量数组 ②`ChatInput` 的 `NDropdown` 带 `v-if="!props.draft"`，而 New Chat 首屏就是 draft ③`terminal` 只到「类型」粒度，没有设备维度，多机账号无法指定打哪台 |
+| 源码 | `packages/client/src/components/hermes/chat/ChatInput.vue`、`packages/client/src/stores/hermes/chat.ts`、`packages/client/src/api/studio/chat.ts`、`packages/server/src/modules/studio/sockets/chat-run.ts` |
+| 改法 | ①选择器改成 fetch `/api/hand/terminals`（30s 轮询），分组 + 彩色状态点 + 离线置灰 + 真实设备名 ②去掉 draft 限制，draft 选择存 `pendingTerminal`，`runPayload` 里兜底落到新会话 ③store 加 `sessionTerminalDevices`/`pinnedTerminalDevice`/`pendingTerminal` ④`StartRunRequest` 加 `terminal_device` ⑤server 在 `terminal === 'hand'` 且带 device 时把 device_id 写进 instructions，要求 `hand.*` 显式传 device_id、离线即停不许换机器 |
+| 工作台侧 | `personal-workbench/server.py` 新增 `GET /api/hand/terminals`（登录态，只透出 name/status/last_seen/idle，不含 token 与 fingerprint） |
+| 验证 | `vue-tsc --noEmit` EXIT=0 零输出；`tsc --noEmit -p packages/server` 仅剩 2 条既有基线错误（`services/devices`、`services/pets` 目录本就不存在）；临时探针实测 `[terminal-device] hand e78836c0613e true`；新会话选设备后模型调 `hand__screenshot` 并回报「容器虚拟桌面（e78836c0613e）」、图片渲染成功 |
+| 生产状态 | **未同步**（仅预览 8090 生效） |
+
+**注意**：`vue-tsc -b` 会因 project references 卡死 15 分钟以上，日常类型检查用 `./node_modules/.bin/vue-tsc --noEmit`，60 秒内出结果。
+下拉菜单 teleport 到 body，scoped CSS 管不到——菜单里的样式必须写成内联。
+
 ---
 
 ## 同步规则（重要）

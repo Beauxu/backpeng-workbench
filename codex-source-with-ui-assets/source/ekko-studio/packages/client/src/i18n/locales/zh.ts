@@ -1002,6 +1002,21 @@ export default {
 
   // 对话
   chat: {
+    terminal: {
+      tooltip: '这条会话固定在哪个终端执行',
+      server: '服务器',
+      hand: '我的电脑',
+      box: '云电脑',
+      groupServer: '服务器',
+      groupHand: '我的设备',
+      groupBox: '云电脑',
+      offline: '离线',
+      noDevice: '没有在线的设备',
+      loading: '正在读取设备…',
+      minutesAgo: '{n} 分钟前',
+      hoursAgo: '{n} 小时前',
+      daysAgo: '{n} 天前',
+    },
     approvalMode: {
       tooltip: '按会话工具审批模式',
       manual: '手动审批',

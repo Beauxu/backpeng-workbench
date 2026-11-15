@@ -1002,6 +1002,21 @@ export default {
 
   // Chat
   chat: {
+    terminal: {
+      tooltip: 'Where this session runs',
+      server: 'Server',
+      hand: 'My computer',
+      box: 'Cloud computer',
+      groupServer: 'Server',
+      groupHand: 'My devices',
+      groupBox: 'Cloud computer',
+      offline: 'offline',
+      noDevice: 'No device online',
+      loading: 'Loading devices…',
+      minutesAgo: '{n}m ago',
+      hoursAgo: '{n}h ago',
+      daysAgo: '{n}d ago',
+    },
     approvalMode: {
       tooltip: 'Tool approval for this session',
       manual: 'Manual approval',

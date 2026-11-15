@@ -74,6 +74,169 @@ const submitting = ref(false)
 const approvalMode = computed<'manual' | 'auto'>(() => composerSession.value?.approvalMode === 'auto' ? 'auto' : 'manual')
 const approvalUpdating = ref(false)
 
+// ── 执行终端选择器 ──────────────────────────────────────────────────────
+// 这条会话固定在哪个终端执行。关键：「我的电脑」那一组不是写死的三个字符串，
+// 而是实时读工作台 /api/hand/terminals 拿到的设备列表——离线的置灰不可选，
+// 这样用户看到的就是真实在线的机器，而不是一个信道编号。
+const TERMINAL_KINDS = ['server', 'hand', 'box'] as const
+type TerminalKind = (typeof TERMINAL_KINDS)[number]
+
+interface HandTerminal {
+  device_id: string
+  name?: string
+  status?: string
+  last_seen?: number | null
+  idle_seconds?: number | null
+}
+
+const handTerminals = ref<HandTerminal[]>([])
+const handTerminalsLoaded = ref(false)
+let handTerminalTimer: number | undefined
+
+async function loadHandTerminals() {
+  try {
+    const res = await fetch('/api/hand/terminals', {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+    })
+    if (!res.ok) return
+    const data: unknown = await res.json()
+    const list = (data as { terminals?: unknown })?.terminals
+    handTerminals.value = Array.isArray(list) ? (list as HandTerminal[]) : []
+  } catch {
+    // hub 没起来不该打扰用户：这一组会显示成本地无设备
+  } finally {
+    handTerminalsLoaded.value = true
+  }
+}
+
+onMounted(() => {
+  void loadHandTerminals()
+  // 用户在别处开着 / 关掉 EkkoHand 时这里要跟上，30 秒一轮足够。
+  handTerminalTimer = window.setInterval(() => void loadHandTerminals(), 30000)
+})
+onUnmounted(() => {
+  if (handTerminalTimer) window.clearInterval(handTerminalTimer)
+})
+
+const currentTerminal = computed<TerminalKind>(() => {
+  // 首屏还没建会话时看待生效值，这样新建会话也能先挑机器。
+  const raw = props.draft
+    ? (chatStore.pendingTerminal || chatStore.activeTerminal)
+    : chatStore.activeTerminal
+  return (TERMINAL_KINDS as readonly string[]).includes(raw) ? (raw as TerminalKind) : 'server'
+})
+const currentTerminalDevice = computed<string | undefined>(() =>
+  props.draft ? chatStore.pendingTerminalDevice : chatStore.pinnedTerminalDevice)
+
+function terminalDeviceName(deviceId?: string): string {
+  if (!deviceId) return ''
+  return handTerminals.value.find(item => item.device_id === deviceId)?.name || ''
+}
+
+const terminalLabel = computed(() => {
+  if (currentTerminal.value === 'hand') {
+    const named = terminalDeviceName(currentTerminalDevice.value)
+    if (named) return named
+    const online = handTerminals.value.find(item => item.status === 'online')
+    return online?.name || t('chat.terminal.hand')
+  }
+  return t(`chat.terminal.${currentTerminal.value}`)
+})
+
+function formatIdle(seconds?: number | null): string {
+  if (!seconds || seconds < 90) return ''
+  const mins = Math.round(seconds / 60)
+  if (mins < 60) return t('chat.terminal.minutesAgo', { n: mins })
+  const hours = Math.round(mins / 60)
+  if (hours < 24) return t('chat.terminal.hoursAgo', { n: hours })
+  return t('chat.terminal.daysAgo', { n: Math.round(hours / 24) })
+}
+
+// 下拉菜单是 teleport 到 body 的，scoped 样式管不到它 —— 状态点全部写成内联样式。
+function statusDot(color: string) {
+  return () => h('span', {
+    style: {
+      display: 'inline-block',
+      width: '7px',
+      height: '7px',
+      borderRadius: '50%',
+      backgroundColor: color,
+      boxShadow: `0 0 0 1px ${color}33`,
+      flexShrink: '0',
+    },
+  })
+}
+
+const TERMINAL_DOT_ONLINE = '#22c55e'
+const TERMINAL_DOT_OFFLINE = '#9ca3af'
+
+const terminalOptions = computed(() => {
+  const handChildren = handTerminals.value.length
+    ? handTerminals.value.map(item => {
+        const online = item.status === 'online'
+        const idle = formatIdle(item.idle_seconds)
+        const name = item.name || item.device_id
+        return {
+          key: `hand:${item.device_id}`,
+          disabled: !online,
+          icon: statusDot(online ? TERMINAL_DOT_ONLINE : TERMINAL_DOT_OFFLINE),
+          label: online || !idle
+            ? (online ? name : `${name} · ${t('chat.terminal.offline')}`)
+            : `${name} · ${t('chat.terminal.offline')} ${idle}`,
+        }
+      })
+    : [{
+        key: 'hand:__none__',
+        disabled: true,
+        icon: statusDot(TERMINAL_DOT_OFFLINE),
+        label: handTerminalsLoaded.value
+          ? t('chat.terminal.noDevice')
+          : t('chat.terminal.loading'),
+      }]
+
+  return [
+    {
+      type: 'group',
+      key: 'grp-server',
+      label: t('chat.terminal.groupServer'),
+      children: [{ key: 'server', label: t('chat.terminal.server'), icon: statusDot(TERMINAL_DOT_ONLINE) }],
+    },
+    {
+      type: 'group',
+      key: 'grp-hand',
+      label: t('chat.terminal.groupHand'),
+      children: handChildren,
+    },
+    {
+      type: 'group',
+      key: 'grp-box',
+      label: t('chat.terminal.groupBox'),
+      children: [{ key: 'box', label: t('chat.terminal.box'), icon: statusDot(TERMINAL_DOT_ONLINE) }],
+    },
+  ]
+})
+
+function applyTerminalChoice(terminal: TerminalKind, deviceId?: string) {
+  // 首屏（draft）还没有会话可绑，先挂在 store 上，发送时随新会话落地。
+  if (props.draft) chatStore.setPendingTerminal(terminal, deviceId)
+  else chatStore.setSessionTerminal(chatStore.activeSessionId, terminal, deviceId)
+}
+
+function handleTerminalSelect(key: string | number) {
+  const value = String(key)
+  if (value.startsWith('hand:')) {
+    const deviceId = value.slice('hand:'.length)
+    if (!deviceId || deviceId === '__none__') return
+    const target = handTerminals.value.find(item => item.device_id === deviceId)
+    if (!target || target.status !== 'online') return
+    applyTerminalChoice('hand', deviceId)
+    return
+  }
+  if (!(TERMINAL_KINDS as readonly string[]).includes(value)) return
+  applyTerminalChoice(value as TerminalKind)
+}
+
 async function toggleApprovalMode() {
   const session = composerSession.value
   if (!session || approvalUpdating.value) return
@@ -1509,6 +1672,40 @@ function openAttachmentPreview(attachment: Attachment) {
             {{ t('chat.approvalMode.tooltip') }}
           </NTooltip>
 
+          <NDropdown
+            trigger="click"
+            :options="terminalOptions"
+            :show-arrow="true"
+            @select="handleTerminalSelect"
+          >
+            <NTooltip trigger="hover" :disabled="isMobileViewport">
+              <template #trigger>
+                <NButton
+                  quaternary
+                  size="tiny"
+                  class="input-terminal-button"
+                  :class="{ pinned: currentTerminal !== 'server' }"
+                  :aria-label="terminalLabel"
+                  :title="isMobileViewport ? undefined : terminalLabel"
+                  aria-haspopup="listbox"
+                >
+                  <template #icon>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="2" y="4" width="20" height="13" rx="2" />
+                      <path d="M8 21h8" />
+                      <path d="M12 17v4" />
+                      <path d="m6 8 2 2-2 2" />
+                      <path d="M12 12h4" />
+                    </svg>
+                  </template>
+                  <span class="terminal-label">{{ terminalLabel }}</span>
+                  <svg class="toolbar-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                </NButton>
+              </template>
+              {{ t('chat.terminal.tooltip') }}
+            </NTooltip>
+          </NDropdown>
+
         </div>
         <div class="input-actions">
           <VoiceDialogueControls
@@ -1852,6 +2049,47 @@ function openAttachmentPreview(attachment: Attachment) {
   text-overflow: ellipsis;
   vertical-align: top;
   white-space: nowrap;
+}
+
+/* 执行终端选择器：底栏项目本来就多，这里必须能自己收窄，
+   否则「服务器」会向右溢出、被发送按钮盖住点不动。 */
+.input-terminal-button {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: calc(120px * var(--spacing-scale, 1));
+  color: $text-secondary;
+  border-radius: 999px;
+  padding: 0 calc(4px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
+
+  &.pinned {
+    color: $text-primary;
+  }
+
+  .terminal-label {
+    display: inline-block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: top;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 1440px) {
+  /* 底栏在 1280 宽度下塞不下「服务器」三个字：模型名先让宽，
+     仍不够就只留终端图标，名字交给 tooltip 与下拉。 */
+  .input-model-button {
+    max-width: 150px;
+  }
+
+  .input-terminal-button {
+    max-width: none;
+
+    .terminal-label,
+    .toolbar-chevron {
+      display: none;
+    }
+  }
 }
 
 .reasoning-effort-button {

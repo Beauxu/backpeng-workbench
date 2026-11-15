@@ -51,6 +51,10 @@ export interface StartRunRequest {
   reasoning_effort?: string
   /** Whether completion messages from this session should be pushed. */
   push_enabled?: boolean
+  /** 会话级执行终端锚定：server（本机工作台）/ hand（用户自己的电脑）/ box（云电脑） */
+  terminal?: 'server' | 'hand' | 'box'
+  /** terminal === 'hand' 时钉住的具体设备 id（同一账号可能有多台机器） */
+  terminal_device?: string
 }
 
 export interface StartRunResponse {

@@ -261,6 +261,56 @@ function mobileHealthRunInstruction(sessionId: string | undefined, source: strin
     'Health data access is available only on iOS through Apple HealthKit. The App asks the user to share once and requests system permission. This tool is read-only and limited to its allowlisted activity, sleep, heart, oxygen and body metrics for at most 31 days. Never use it proactively, for diagnosis, advertising, background collection, delegated tasks, workflows, or group chats.',
   ].join(' ')
 }
+
+/**
+ * 会话级执行终端锚定。
+ *
+ * 前端在输入框那一排选「在哪台机器上执行」，随每次 run 带上来。
+ * 这里把它翻译成一句硬约束写进 instructions，避免模型在用户明明指定了
+ * 自己电脑的情况下，悄悄改用服务器或云电脑去"完成"任务。
+ */
+function terminalRunInstruction(
+  terminal: 'server' | 'hand' | 'box' | undefined,
+  source: string | undefined,
+): string {
+  if (!terminal || source === 'workflow' || source === 'group_chat') return ''
+  const rules: Record<'server' | 'hand' | 'box', string> = {
+    hand: 'Session execution target is locked to the user\'s OWN COMPUTER (EkkoHand device). Do every device action through the hand_* tools (hand.list_devices, hand.screenshot and the rest of that family). If no hand device is online, say so plainly and stop — do not silently fall back to the server or the cloud computer.',
+    box: 'Session execution target is locked to the CLOUD COMPUTER (the small box). Do device actions through the box_* tools. Do not substitute hand_* or local server tools for these steps. If the box is offline, say so plainly and stop instead of falling back silently.',
+    server: 'Session execution target is locked to the SERVER (this workbench host). Use the server-side tools (workbench_control_*). Do not act on the user\'s personal computer or the cloud computer unless the user explicitly switches the target.',
+  }
+  return [`The user pinned this session's execution target to "${terminal}".`, rules[terminal]].join(' ')
+}
+
+/**
+ * 按会话锚定的终端收窄 MCP 工具集。
+ *
+ * 光写 instructions 不够：box 和 hand 的 37 个工具都还挂在模型眼前，
+ * 模型完全可能"看见什么用什么"，把用户电脑上的任务丢到云电脑跑。
+ * 这里在工具发现层直接剔掉不属于当前终端的 server，换终端 = 换一套工具。
+ *
+ * 只剔 box / hand 这两类会互相顶替的执行后端；workbench-control、
+ * ekko-studio-api 这类基础设施照常保留，避免把会话自身跑挂。
+ */
+function scopeMcpServersByTerminal<T>(
+  servers: Record<string, T>,
+  terminal: 'server' | 'hand' | 'box' | undefined,
+): Record<string, T> {
+  if (!terminal) return servers
+  const kindOf = (name: string): 'box' | 'hand' | 'other' => {
+    const bare = name.toLowerCase()
+    if (bare === 'box' || bare.startsWith('box-') || bare.startsWith('box_')) return 'box'
+    if (bare === 'hand' || bare.startsWith('hand-') || bare.startsWith('hand_')) return 'hand'
+    return 'other'
+  }
+  const out: Record<string, T> = {}
+  for (const [name, config] of Object.entries(servers)) {
+    const kind = kindOf(name)
+    if (kind === 'other' || kind === terminal) out[name] = config
+  }
+  return out
+}
+
 type ChatRunBridgeReadiness =
   | { ok: true }
   | { ok: false; error: string; runtimeUnavailable?: true }
@@ -1839,6 +1889,10 @@ export class ChatRunSocket {
       allow_command_passthrough?: boolean
       reasoning_effort?: string
       push_enabled?: boolean
+      /** 会话级执行终端锚定：server（本机工作台）/ hand（用户自己的电脑）/ box（云电脑） */
+      terminal?: 'server' | 'hand' | 'box'
+      /** terminal === 'hand' 时钉住的具体设备 id */
+      terminal_device?: string
       background_delegation_enabled?: boolean
       context_compression_enabled?: boolean
       background_delegation_id?: string
@@ -1874,9 +1928,28 @@ export class ChatRunSocket {
         this.mobileRunTargets.set(data.session_id, { ...target })
       } else this.mobileRunTargets.delete(data.session_id)
     }
-    const ekkoMcpServers = isPersonSession(data.session_id) ? {} : isEkkoAgentExecution(data)
+    const ekkoMcpServersUnscoped = isPersonSession(data.session_id) ? {} : isEkkoAgentExecution(data)
       ? resolveChatEkkoMcpServers(profile, data.mcpServers || data.mcp_servers) || {}
       : undefined
+    const ekkoMcpServers = ekkoMcpServersUnscoped
+      ? scopeMcpServersByTerminal(ekkoMcpServersUnscoped, data.terminal)
+      : ekkoMcpServersUnscoped
+    // 用户在输入框里钉了具体某台 EkkoHand 设备时，必须把 device_id 交给模型，
+    // 否则 hand 工具会走「第一台在线设备」，多机用户会把动作打到错的机器上。
+    if (data.terminal === 'hand' && data.terminal_device) {
+      const pinned = String(data.terminal_device).trim()
+      if (pinned) {
+        const deviceInstruction = [
+          '本会话已由用户钉死执行设备：EkkoHand 的 device_id 是 ' + pinned + '。',
+          '调用 hand.* 工具（例如 hand.screenshot）时必须显式传 device_id 参数（或 device 参数）为该值，',
+          '不要依赖「默认第一台在线设备」；如果该设备不在线，直接如实报告并停止，改派到别的机器要用户自己确认。',
+          '服务器终端（shell/文件类工具）与云电脑工具不受此限制。',
+        ].join('')
+        data.instructions = [String(data.instructions || '').trim(), deviceInstruction]
+          .filter(Boolean)
+          .join('\n\n')
+      }
+    }
     const mcpCapabilities = ekkoMcpServers
       ? studioMcpCapabilities(ekkoMcpServers)
       : isProviderAgentExecution(source, data)
@@ -1899,6 +1972,10 @@ export class ChatRunSocket {
     const healthInstruction = mobileHealthRunInstruction(mobileTarget?.platform === 'ios' ? mobileSessionId : undefined, surface)
     if (healthInstruction) {
       data.instructions = [String(data.instructions || '').trim(), healthInstruction].filter(Boolean).join('\n\n')
+    }
+    const terminalInstruction = terminalRunInstruction(data.terminal, surface)
+    if (terminalInstruction) {
+      data.instructions = [String(data.instructions || '').trim(), terminalInstruction].filter(Boolean).join('\n\n')
     }
     if (data.session_id) {
       const state = getOrCreateSession(this.sessionMap, data.session_id)

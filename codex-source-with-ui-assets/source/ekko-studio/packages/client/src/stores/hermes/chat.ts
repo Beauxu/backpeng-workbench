@@ -1551,6 +1551,90 @@ function createChatState(scopedSessionId?: string) {
   const pushEnabledWriteTargets = new Map<string, boolean>()
   const pushEnabledConfirmedValues = new Map<string, boolean>()
 
+  // ── 会话级执行终端锚定 ────────────────────────────────────────────────
+  // 用户可在输入框那一排选择这条会话在哪台机器上执行：本机服务器 / 自己的电脑 / 云电脑。
+  // 绑定按 session 存并落 localStorage，刷新后仍然记得。
+  const TERMINAL_STORAGE_KEY = 'ekko.session.terminal.v1'
+  type TerminalKind = 'server' | 'hand' | 'box'
+  function readTerminalBindings(): Record<string, TerminalKind> {
+    try {
+      if (typeof localStorage === 'undefined') return {}
+      const raw = localStorage.getItem(TERMINAL_STORAGE_KEY)
+      if (!raw) return {}
+      const parsed: unknown = JSON.parse(raw)
+      const out: Record<string, TerminalKind> = {}
+      if (parsed && typeof parsed === 'object') {
+        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+          if (value === 'server' || value === 'hand' || value === 'box') out[key] = value
+        }
+      }
+      return out
+    } catch {
+      return {}
+    }
+  }
+  const sessionTerminals = ref<Record<string, TerminalKind>>(readTerminalBindings())
+  // hand 终端还要记住具体是哪台设备：一个账号可能有多台机器，钉住终端类型不够。
+  const TERMINAL_DEVICE_STORAGE_KEY = 'ekko.session.terminal.device.v1'
+  function readTerminalDeviceBindings(): Record<string, string> {
+    try {
+      if (typeof localStorage === 'undefined') return {}
+      const raw = localStorage.getItem(TERMINAL_DEVICE_STORAGE_KEY)
+      if (!raw) return {}
+      const parsed: unknown = JSON.parse(raw)
+      const out: Record<string, string> = {}
+      if (parsed && typeof parsed === 'object') {
+        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+          if (typeof value === 'string' && value) out[key] = value
+        }
+      }
+      return out
+    } catch {
+      return {}
+    }
+  }
+  const sessionTerminalDevices = ref<Record<string, string>>(readTerminalDeviceBindings())
+  /** 当前会话钉住的具体设备（只有 hand 终端才有）。 */
+  const pinnedTerminalDevice = computed<string | undefined>(() => {
+    const sid = activeSessionId.value
+    return sid ? sessionTerminalDevices.value[sid] : undefined
+  })
+  /** 当前会话实际生效的终端；没选过时按 server 显示。 */
+  const activeTerminal = computed<TerminalKind>(() => {
+    const sid = activeSessionId.value
+    return (sid && sessionTerminals.value[sid]) || 'server'
+  })
+  /** 用户显式钉过的终端；没钉过返回 undefined，这样默认会话不改变现有行为。 */
+  const pinnedTerminal = computed<TerminalKind | undefined>(() => {
+    const sid = activeSessionId.value
+    return sid ? sessionTerminals.value[sid] : undefined
+  })
+  // 新会话首屏（draft）还没有 session id，用户在这里选的终端先寄存在这，
+  // 等 sendMessage 真正建出会话再落到那条会话上，首条消息就不会掉回 server。
+  const pendingTerminal = ref<TerminalKind | null>(null)
+  const pendingTerminalDevice = ref<string | undefined>(undefined)
+  function setPendingTerminal(terminal: TerminalKind | null, deviceId?: string) {
+    pendingTerminal.value = terminal
+    pendingTerminalDevice.value = terminal === 'hand' ? deviceId : undefined
+  }
+
+  function setSessionTerminal(sessionId: string | null | undefined, terminal: TerminalKind, deviceId?: string) {
+    if (!sessionId) return
+    const next: Record<string, TerminalKind> = { ...sessionTerminals.value, [sessionId]: terminal }
+    sessionTerminals.value = next
+    // 切到非 hand 时清掉设备绑定，避免下次切回来还指着一台早就关机的机器。
+    const nextDevices: Record<string, string> = { ...sessionTerminalDevices.value }
+    if (terminal === 'hand' && deviceId) nextDevices[sessionId] = deviceId
+    else delete nextDevices[sessionId]
+    sessionTerminalDevices.value = nextDevices
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(TERMINAL_STORAGE_KEY, JSON.stringify(next))
+        localStorage.setItem(TERMINAL_DEVICE_STORAGE_KEY, JSON.stringify(nextDevices))
+      }
+    } catch {}
+  }
+
   function beginMessageLoad(sessionId: string, requestSequence: number) {
     const session = sessions.value.find(session => session.id === sessionId)
     if (session) session.messagesLoaded = false
@@ -3996,6 +4080,11 @@ function createChatState(scopedSessionId?: string) {
     if (!activeSession.value) {
       const session = createSession()
       switchSession(session.id)
+      // 首屏选过执行终端的，跟着这条新会话走。
+      if (pendingTerminal.value) {
+        setSessionTerminal(session.id, pendingTerminal.value, pendingTerminalDevice.value)
+        setPendingTerminal(null)
+      }
     }
 
     // Capture session ID at send time — all callbacks use this, not activeSessionId
@@ -4123,6 +4212,17 @@ function createChatState(scopedSessionId?: string) {
         ? appStore.profileModelGroups.find(entry => entry.profile === sessionProfile)?.groups
         : undefined
       const runModelGroups = profileModelGroups?.length ? profileModelGroups : appStore.modelGroups
+      // 首屏（draft）里先挑好终端的情况：会话刚建出来还没绑定，这一轮就认刚挑的那个，
+      // 顺手落到会话上；否则首条消息会掉回 server，用户以为选择没生效。
+      if (!pinnedTerminal.value && pendingTerminal.value && sid) {
+        setSessionTerminal(sid, pendingTerminal.value, pendingTerminalDevice.value)
+        setPendingTerminal(null)
+      }
+      const effectiveTerminalForRun: TerminalKind | undefined =
+        pinnedTerminal.value ?? pendingTerminal.value ?? undefined
+      const effectiveTerminalDeviceForRun: string | undefined =
+        pinnedTerminal.value === 'hand' ? pinnedTerminalDevice.value : pendingTerminalDevice.value
+
       const providerGroup = runModelGroups.find(group => group.provider === sessionProvider)
       const storedSource = activeSession.value?.source
       const sessionSource: StartRunRequest['source'] = storedSource === 'global_agent'
@@ -4189,6 +4289,10 @@ function createChatState(scopedSessionId?: string) {
         // An absent override preserves the agent's native reasoning setting.
         reasoning_effort: activeSession.value?.reasoningEffort || undefined,
         push_enabled: activeSession.value?.pushEnabled !== false,
+        ...(effectiveTerminalForRun ? { terminal: effectiveTerminalForRun } : {}),
+        ...(effectiveTerminalForRun === 'hand' && effectiveTerminalDeviceForRun
+          ? { terminal_device: effectiveTerminalDeviceForRun }
+          : {}),
       }
       if (shouldSendInitialSessionConfig && activeSession.value) {
         activeSession.value.messageCount = Math.max(activeSession.value.messageCount || 0, 1)
@@ -6007,6 +6111,15 @@ function createChatState(scopedSessionId?: string) {
 
   return {
     sessions,
+    sessionTerminals,
+    activeTerminal,
+    pinnedTerminal,
+    pinnedTerminalDevice,
+    pendingTerminal,
+    pendingTerminalDevice,
+    setPendingTerminal,
+    sessionTerminalDevices,
+    setSessionTerminal,
     runtimeMode,
     activeSessionId,
     activeSession,

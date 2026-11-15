@@ -322,6 +322,27 @@ CAPABILITIES: list[dict] = [
         "returns": "{deleted:{...}}",
         "undoable": True,
     },
+    # ---------------------------------------------------------------- hand（用户本机执行端）
+    {
+        "name": "hand.list_devices",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "列出用户自己电脑（Mac/Windows）上通过 EkkoHand 接入的设备与在线状态。",
+        "when": "要在用户的真实电脑上截图或操作前，先确认哪台设备在线。",
+        "when_not": "操作对象是容器/云电脑时不需要。",
+        "params": _schema(),
+        "returns": "{terminals:[{device_id,name,status,caps,idle_seconds}]}",
+    },
+    {
+        "name": "hand.screenshot",
+        "tier": "T0",
+        "scopes": ["workbench:read"],
+        "summary": "截取用户自己电脑的整屏画面，存成文件并返回可直接显示的图片 markdown。",
+        "when": "用户说「我的电脑」「我的屏幕」，或需要看用户本机当前画面时。",
+        "when_not": "只看容器虚拟桌面时用不到。",
+        "params": _schema(device={"type": "string", "maxLength": 64, "optional": True}),
+        "returns": "{device,path,markdown}（把 markdown 原样贴进回复）",
+    },
 ]
 
 _BY_NAME = {item["name"]: item for item in CAPABILITIES}
