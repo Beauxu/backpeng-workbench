@@ -61,3 +61,7 @@ hand/logs/
 hand/shots/
 hand/__pycache__/
 hand/*.bak-*
+hand/mac/.venv/
+hand/mac/build/
+hand/mac/dist/
+hand/mac/*.zip
