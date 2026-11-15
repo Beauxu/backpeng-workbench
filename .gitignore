@@ -65,3 +65,8 @@ hand/mac/.venv/
 hand/mac/build/
 hand/mac/dist/
 hand/mac/*.zip
+
+# 临时备份与构建残留（不入库）
+backups/
+*.bak-*
+codex-source-with-ui-assets/source/ekko-dist-client-bak-*/
