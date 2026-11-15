@@ -1,0 +1,36 @@
+name: Build EkkoHand.app
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'ekkohand-v*'
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyobjc-framework-Cocoa rumps pyinstaller
+
+      - name: Build .app
+        working-directory: hand/mac
+        run: |
+          pyinstaller --noconfirm --clean EkkoHand.spec
+          codesign --force --deep --sign - --identifier cv.backpeng.ekkohand dist/EkkoHand.app
+          ditto -c -k --keepParent dist/EkkoHand.app dist/EkkoHand-macOS.zip
+          ls -lh dist/EkkoHand-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EkkoHand-macOS
+          path: hand/mac/dist/EkkoHand-macOS.zip
+          retention-days: 14
