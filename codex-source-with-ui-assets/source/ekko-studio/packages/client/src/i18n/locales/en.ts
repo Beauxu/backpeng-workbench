@@ -1016,6 +1016,14 @@ export default {
       minutesAgo: '{n}m ago',
       hoursAgo: '{n}h ago',
       daysAgo: '{n}d ago',
+      online: 'online',
+      justNow: 'just now',
+      secondsAgo: '{n}s ago',
+      switchRunningTitle: 'Run in progress',
+      switchRunningBody:
+        'The current run is still working on "{from}". Switching stops it first — send your message again to continue on "{to}".',
+      switchRunningOk: 'Stop and switch',
+      switchRunningDone: 'Stopped. Switched to "{to}" — send again to continue.',
     },
     approvalMode: {
       tooltip: 'Tool approval for this session',

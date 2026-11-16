@@ -71,3 +71,7 @@ backups/
 *.bak-*
 codex-source-with-ui-assets/source/ekko-dist-client-bak-*/
 .secrets/
+
+# 本地签名材料（p12/证书/密码），绝不入库
+hand/mac/.signing/
+backon-signing/

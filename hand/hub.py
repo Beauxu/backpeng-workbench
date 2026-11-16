@@ -184,6 +184,22 @@ class Hub:
                 })
         return out
 
+    def sync_caps(self, device_id: str, caps: list) -> dict:
+        """心跳上报的能力：只在真的变了才写盘，避免每 25 秒刷一次 devices.json。"""
+        clean = [str(c).strip()[:40] for c in (caps or []) if str(c).strip()][:64]
+        if not clean:
+            raise ValueError("caps 不能为空")
+        with self.cond:
+            dev = self.devices.get(device_id)
+            if dev is None:
+                raise KeyError("未知设备")
+            if list(dev.get("caps") or []) == clean:
+                return {"ok": True, "device_id": device_id, "changed": False}
+            dev["caps"] = clean
+            self._save()
+            self.audit(event="caps_refresh", device=device_id, caps=len(clean))
+        return {"ok": True, "device_id": device_id, "changed": True, "caps": clean}
+
     def enqueue(self, device_id: str, method: str, params: dict, timeout: float) -> dict:
         task_id = uuid.uuid4().hex[:12]
         with self.cond:
@@ -305,12 +321,24 @@ class Handler(BaseHTTPRequestHandler):
                 res = HUB.pair(data.get("code", ""), data.get("name", ""), data.get("fingerprint", ""), data.get("caps"))
                 return self._json(200, res)
             if path == "/newcode":
-                return self._json(200, {"code": HUB.rotate_pair_code()})
+                # 换码也要带 expires_in，否则前端算出「0 分钟后失效」
+                code = HUB.rotate_pair_code()
+                return self._json(200, {"code": code,
+                                        "expires_in": max(0, round(HUB.pair_expires - time.time()))})
             if path == "/rename":
                 return self._json(200, HUB.rename(data.get("device_id", ""), data.get("name", "")))
+            if path == "/caps":
+                return self._json(200, HUB.sync_caps(data.get("device_id", ""), data.get("caps") or []))
             if path == "/poll":
                 dev = HUB.check(data.get("device_id", ""), data.get("token", ""))
                 dev["last_seen"] = time.time()
+                # 老 agent 不带 caps，带了就以心跳为准：升级 .app 后无需重新配对也能刷新能力表。
+                reported = data.get("caps")
+                if isinstance(reported, list) and reported:
+                    try:
+                        HUB.sync_caps(dev["device_id"], reported)
+                    except (ValueError, KeyError):
+                        pass
                 task = HUB.take(dev["device_id"], min(float(data.get("wait") or POLL_TIMEOUT), 60.0))
                 if task is None:
                     return self._empty(204)

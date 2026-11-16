@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EkkoHand agent — 装在用户自己电脑上的「手」。
+"""Backon agent — 装在用户自己电脑上的「手」。
 
 单文件、**零第三方依赖**（只用标准库 + 系统自带截屏命令），Mac / Linux 同一份。
 
@@ -13,7 +13,7 @@
     # 冒烟测试：不连 hub，直接截一张看看
     python3 agent.py --selftest
 
-通信：向 hub 长轮询（默认 http://127.0.0.1:8770），出站连接，不需要公网 IP、
+通信：向 hub 长轮询（默认 http://47.88.53.79/hand，只放行配对/轮询/回传三端点），出站连接，不需要公网 IP、
 端口映射或 DDNS。心跳 = 轮询本身（首字节即证明活着），hub 判离线阈值 90s。
 
 注意（macOS）：首次运行会弹「屏幕录制」授权，必须在
@@ -30,6 +30,7 @@ import platform
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -37,15 +38,32 @@ import time
 import urllib.error
 import urllib.request
 
-DEFAULT_HUB = os.environ.get("HAND_HUB_URL", "http://127.0.0.1:8770")
-DEFAULT_STATE = os.path.expanduser("~/.ekkohand/device.json")
+DEFAULT_HUB = os.environ.get("HAND_HUB_URL", "http://47.88.53.79/hand")
+DEFAULT_STATE = os.path.expanduser("~/.backon/device.json")
+LEGACY_STATE = os.path.expanduser("~/.ekkohand/device.json")  # 旧名时期的位置，只读兼容
 STATE_PATH = DEFAULT_STATE
 POLL_WAIT = 25.0
+# 心跳里上报的版本号：CI 打包时用 BACKON_VERSION 注入 tag，本地跑就用默认值。
+APP_VERSION = os.environ.get("BACKON_VERSION") or "1.1.8"
+
+
+LOG_PATH = (
+    os.path.join(os.path.expanduser("~/Library/Logs"), "Backon.log")
+    if sys.platform == "darwin"
+    else os.path.join(tempfile.gettempdir(), "backon.log")
+)
 
 
 def log(msg: str) -> None:
-    sys.stderr.write(time.strftime("%H:%M:%S ") + msg + "\n")
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + msg
+    sys.stderr.write(line + "\n")
     sys.stderr.flush()
+    try:
+        os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+        with open(LOG_PATH, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass
 
 
 def _machine_identity() -> str:
@@ -202,9 +220,10 @@ def _input_backend() -> str | None:
 
 
 def caps() -> list[str]:
-    out = ["screenshot", "fs.list", "fs.read", "fs.write", "script.run"]
+    out = ["screenshot", "fs.list", "fs.read", "fs.write", "fs.delete", "fs.move",
+           "script.run", "app.list", "app.launch"]
     if _input_backend():
-        out += ["input.click", "input.type", "input.key"]
+        out += ["input.click", "input.type", "input.key", "input.drag", "input.scroll"]
     return out
 
 
@@ -356,6 +375,194 @@ def op_input_key(params: dict) -> dict:
     raise RuntimeError("这台设备没有输入注入能力（Mac 需要在系统设置里授予「辅助功能」）")
 
 
+def _quad(points: list[tuple[float, float]], kinds: list[int], Q) -> None:
+    for kind, point in zip(kinds, points):
+        Q.CGEventPost(
+            Q.kCGHIDEventTap,
+            Q.CGEventCreateMouseEvent(None, kind, point, Q.kCGMouseButtonLeft),
+        )
+
+
+def op_input_drag(params: dict) -> dict:
+    """从 (x1,y1) 按住拖到 (x2,y2)。Mac 走按住 + 分步 LeftMouseDragged，Linux 走 xdotool。"""
+    try:
+        x1, y1 = int(params.get("x1")), int(params.get("y1"))
+        x2, y2 = int(params.get("x2")), int(params.get("y2"))
+    except (TypeError, ValueError):
+        raise ValueError("需要整数坐标 x1 / y1 / x2 / y2")
+    steps = max(2, min(int(params.get("steps") or 12), 60))
+    backend = _input_backend()
+    if backend == "quartz":
+        import Quartz as Q
+        points: list[tuple[float, float]] = [(x1, y1)]
+        points.append((x1, y1))
+        for i in range(1, steps + 1):
+            points.append((x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps))
+        points.append((x2, y2))
+        kinds = [Q.kCGEventMouseMoved, Q.kCGEventLeftMouseDown]
+        kinds += [Q.kCGEventLeftMouseDragged] * steps
+        kinds.append(Q.kCGEventLeftMouseUp)
+        _quad(points, kinds, Q)
+        return {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "steps": steps, "backend": "quartz"}
+    if backend == "xdotool":
+        subprocess.run(["xdotool", "mousemove", str(x1), str(y1), "mousedown", "1"],
+                       check=True, timeout=10)
+        subprocess.run(["xdotool", "mousemove", "--sync", str(x2), str(y2)],
+                       check=True, timeout=10)
+        subprocess.run(["xdotool", "mouseup", "1"], check=True, timeout=10)
+        return {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "steps": 1, "backend": "xdotool"}
+    raise RuntimeError("这台设备没有输入注入能力（Mac 需要 pyobjc，Linux 需要 xdotool）")
+
+
+def op_input_scroll(params: dict) -> dict:
+    """滚轮。amount 正数向下滚、负数向上滚，单位是「行」。"""
+    if params.get("amount") is None:
+        raise ValueError("需要 amount（正数向下、负数向上，单位：行）")
+    try:
+        amount = int(params.get("amount"))
+    except (TypeError, ValueError):
+        raise ValueError("amount 必须是整数")
+    if amount == 0:
+        raise ValueError("amount 不能为 0")
+    amount = max(-100, min(amount, 100))
+    backend = _input_backend()
+    if backend == "quartz":
+        import Quartz as Q
+        event = Q.CGEventCreateScrollWheelEvent(None, Q.kCGScrollEventUnitLine, 1, amount)
+        Q.CGEventPost(Q.kCGHIDEventTap, event)
+        return {"amount": amount, "unit": "line", "backend": "quartz"}
+    if backend == "xdotool":
+        button = "5" if amount > 0 else "4"
+        for _ in range(abs(amount)):
+            subprocess.run(["xdotool", "click", button], check=True, timeout=10)
+        return {"amount": amount, "unit": "line", "backend": "xdotool"}
+    raise RuntimeError("这台设备没有输入注入能力（Mac 需要 pyobjc，Linux 需要 xdotool）")
+
+
+def _mac_app_dirs() -> list[str]:
+    home = os.path.expanduser("~")
+    return ["/Applications", "/System/Applications",
+            os.path.join(home, "Applications"),
+            "/System/Applications/Utilities"]
+
+
+def op_app_list(params: dict) -> dict:
+    """列本机已安装的 App（名字 + 路径），可按 query 过滤名字。"""
+    query = str(params.get("query") or "").strip().lower()
+    limit = max(1, min(int(params.get("limit") or 200), 500))
+    rows: list[dict] = []
+    if platform.system() == "Darwin":
+        seen = set()
+        for folder in _mac_app_dirs():
+            if not os.path.isdir(folder):
+                continue
+            try:
+                entries = list(os.scandir(folder))
+            except OSError:
+                continue
+            for entry in entries:
+                if not entry.name.endswith(".app"):
+                    continue
+                name = entry.name[:-4]
+                if query and query not in name.lower():
+                    continue
+                if entry.path in seen:
+                    continue
+                seen.add(entry.path)
+                rows.append({"name": name, "path": entry.path, "folder": folder})
+    else:
+        for folder in ("/usr/share/applications", os.path.expanduser("~/.local/share/applications")):
+            if not os.path.isdir(folder):
+                continue
+            for entry in os.scandir(folder):
+                if not entry.name.endswith(".desktop"):
+                    continue
+                name = entry.name[:-8]
+                try:
+                    with open(entry.path, encoding="utf-8", errors="replace") as fh:
+                        for line in fh:
+                            if line.startswith("Name=") and name == entry.name[:-8]:
+                                name = line.strip().split("=", 1)[1]
+                            if line.startswith("NoDisplay=true"):
+                                name = ""
+                                break
+                except OSError:
+                    pass
+                if not name:
+                    continue
+                if query and query not in name.lower():
+                    continue
+                rows.append({"name": name, "path": entry.path, "folder": folder})
+    rows.sort(key=lambda r: r["name"].lower())
+    total = len(rows)
+    return {"apps": rows[:limit], "total": total, "truncated": total > limit}
+
+
+def op_app_launch(params: dict) -> dict:
+    """打开一个 App（已在运行时等于切到前台，所以不再单独提供 app.focus）。"""
+    target = str(params.get("path") or "").strip()
+    name = str(params.get("name") or "").strip()
+    if not target and not name:
+        raise ValueError("需要 name 或 path")
+    if platform.system() == "Darwin":
+        cmd = ["open", "-a", name] if name and not target else ["open", target]
+        subprocess.run(cmd, check=True, timeout=30)
+        return {"launched": name or target, "backend": "open"}
+    if target:
+        subprocess.run(["xdg-open", target], check=True, timeout=30)
+    else:
+        subprocess.run(["gtk-launch", name], check=True, timeout=30)
+    return {"launched": name or target, "backend": "xdg-open"}
+
+
+def _guard_destructive(target: str) -> None:
+    """删/移之前挡一下明显不该动的路径：根目录、家目录本身和它的一级目录。"""
+    home = os.path.expanduser("~").rstrip("/")
+    if target in ("/", home, "/Users", "/System", "/etc", "/usr", "/bin", "/sbin"):
+        raise ValueError(f"拒绝操作受保护路径：{target}")
+
+
+def op_fs_delete(params: dict) -> dict:
+    """删除文件或目录。目录必须显式 recursive=true；返回删掉的条目数与字节数。"""
+    target = _abs(params.get("path"))
+    _guard_destructive(target)
+    if not os.path.exists(target) and not os.path.islink(target):
+        raise ValueError(f"路径不存在：{target}")
+    recursive = bool(params.get("recursive"))
+    if os.path.isdir(target) and not os.path.islink(target):
+        if not recursive and any(os.scandir(target)):
+            raise ValueError("目录非空：要递归删除必须显式传 recursive=true")
+        count, size = 0, 0
+        for root, dirs, files in os.walk(target):
+            for fn in files:
+                count += 1
+                try:
+                    size += os.path.getsize(os.path.join(root, fn))
+                except OSError:
+                    pass
+            count += len(dirs)
+        shutil.rmtree(target)
+        return {"path": target, "kind": "dir", "removed": count, "bytes": size,
+                "recursive": recursive}
+    size = os.path.getsize(target) if os.path.isfile(target) else 0
+    os.remove(target)
+    return {"path": target, "kind": "file", "removed": 1, "bytes": size, "recursive": False}
+
+
+def op_fs_move(params: dict) -> dict:
+    """移动 / 重命名。目标已存在时拒绝，避免静默覆盖。"""
+    src = _abs(params.get("from"))
+    dst = _abs(params.get("to"))
+    _guard_destructive(src)
+    if not os.path.exists(src):
+        raise ValueError(f"源路径不存在：{src}")
+    if os.path.exists(dst) and not params.get("overwrite"):
+        raise ValueError(f"目标已存在：{dst}（要覆盖请显式传 overwrite=true）")
+    os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+    shutil.move(src, dst)
+    return {"from": src, "to": dst, "overwritten": bool(params.get("overwrite"))}
+
+
 def run_task(method: str, params: dict) -> tuple[bool, dict, str | None]:
     try:
         if method == "screenshot":
@@ -381,6 +588,18 @@ def run_task(method: str, params: dict) -> tuple[bool, dict, str | None]:
             return True, op_input_type(params), None
         if method == "input.key":
             return True, op_input_key(params), None
+        if method == "input.drag":
+            return True, op_input_drag(params), None
+        if method == "input.scroll":
+            return True, op_input_scroll(params), None
+        if method == "fs.delete":
+            return True, op_fs_delete(params), None
+        if method == "fs.move":
+            return True, op_fs_move(params), None
+        if method == "app.list":
+            return True, op_app_list(params), None
+        if method == "app.launch":
+            return True, op_app_launch(params), None
         return False, {}, f"设备不支持的方法：{method}"
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or b"").decode("utf-8", "replace")[:300]
@@ -390,13 +609,37 @@ def run_task(method: str, params: dict) -> tuple[bool, dict, str | None]:
 
 
 # ── HTTP ──────────────────────────────────────────────────────
+_SSL_CTX = None
+
+
+def ssl_context():
+    """PyInstaller 打的包里没有 CA 证书，必须显式指定 certifi 的 bundle。
+
+    否则 macOS 上 https 请求会在握手阶段就以
+    CERTIFICATE_VERIFY_FAILED 失败，请求根本发不出去。
+    """
+    global _SSL_CTX
+    if _SSL_CTX is not None:
+        return _SSL_CTX
+    try:
+        import certifi  # 打包时随包带上
+
+        _SSL_CTX = ssl.create_default_context(cafile=certifi.where())
+    except Exception:  # noqa: BLE001
+        _SSL_CTX = ssl.create_default_context()
+    return _SSL_CTX
+
+
 def post(base: str, path: str, payload: dict, timeout: float) -> tuple[int, dict]:
     req = urllib.request.Request(base + path, data=json.dumps(payload).encode(), method="POST",
                                 headers={"Content-Type": "application/json",
                                          "Accept": "application/json",
-                                         "User-Agent": "EkkoHand/0.1 (device agent)"})
+                                         "User-Agent": "Backon/1.0.5 (device agent)"})
+    kwargs = {"timeout": timeout}
+    if base.lower().startswith("https"):
+        kwargs["context"] = ssl_context()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, **kwargs) as resp:
             raw = resp.read().decode("utf-8", "replace")
             return resp.status, (json.loads(raw) if raw else {})
     except urllib.error.HTTPError as exc:
@@ -405,14 +648,25 @@ def post(base: str, path: str, payload: dict, timeout: float) -> tuple[int, dict
             return exc.code, json.loads(raw)
         except ValueError:
             return exc.code, {"error": raw[:200]}
+    except urllib.error.URLError as exc:
+        log(f"POST {base}{path} 失败：{exc.reason!r}")
+        raise ConnectionError(f"连不上 {base}：{exc.reason}") from exc
+    except ssl.SSLError as exc:
+        log(f"POST {base}{path} TLS 失败：{exc!r}")
+        raise ConnectionError(f"TLS 握手失败（证书问题）：{exc}") from exc
 
 
 def load_state() -> dict:
-    try:
-        with open(STATE_PATH, "r", encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return {}
+    for path in (STATE_PATH, LEGACY_STATE):
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                state = json.load(fh)
+            if path == LEGACY_STATE:
+                log(f"沿用旧目录的配对信息：{path}")
+            return state
+        except (OSError, ValueError):
+            continue
+    return {}
 
 
 def save_state(state: dict) -> None:
@@ -429,6 +683,7 @@ def do_pair(base: str, code: str, name: str) -> dict:
     status, body = post(base, "/pair", {"code": code, "name": name,
                                        "fingerprint": fingerprint(), "caps": caps()}, 20)
     if status != 200:
+        log(f"配对被拒：status={status} body={body}")
         raise SystemExit(f"配对失败（{status}）：{body.get('error') or body}")
     state = {"hub": base, "device_id": body["device_id"], "token": body["token"],
              "name": name, "paired_at": int(time.time())}
@@ -441,19 +696,19 @@ def selftest() -> None:
     raw = grab_png()
     data, scaled = scale_png(raw, 1024)
     w, h = png_size(data)
-    out = os.path.join(tempfile.gettempdir(), "ekkohand-selftest.png")
+    out = os.path.join(tempfile.gettempdir(), "backon-selftest.png")
     with open(out, "wb") as fh:
         fh.write(data)
     log(f"截屏 OK：{w}×{h}，{len(raw)} → {len(data)} 字节，scaled={scaled}，已存 {out}")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="EkkoHand — 把自己这台机器交给 Ekko 当手")
+    ap = argparse.ArgumentParser(description="Backon — 把自己这台机器交给工作台当手")
     ap.add_argument("--hub", default=None, help="hub 地址，默认用配对时记录的地址")
     ap.add_argument("--pair", default=None, help="6 位配对码（首次配对）")
     ap.add_argument("--name", default=None, help="设备名，默认主机名")
     ap.add_argument("--selftest", action="store_true", help="只截一张图自检，不连 hub")
-    ap.add_argument("--state", default=None, help="令牌/配置存放路径，默认 ~/.ekkohand/device.json")
+    ap.add_argument("--state", default=None, help="令牌/配置存放路径，默认 ~/.backon/device.json")
     args = ap.parse_args()
     global STATE_PATH
     if args.state:
@@ -464,7 +719,8 @@ def main() -> None:
         return
 
     state = load_state()
-    hub = (args.hub or state.get("hub") or DEFAULT_HUB).rstrip("/")
+    # 已配对的沿用记录里的地址（避免换版本后掉线）；未配对的一律用当前默认入口
+    hub = (args.hub or (state.get("hub") if state.get("token") else None) or DEFAULT_HUB).rstrip("/")
     name = args.name or state.get("name") or platform.node()
 
     if args.pair:
@@ -479,6 +735,8 @@ def main() -> None:
         try:
             status, body = post(hub, "/poll", {
                 "device_id": state["device_id"], "token": state["token"], "wait": POLL_WAIT,
+                # 心跳顺带报能力：新装的 .app 无需重新配对，hub 就能刷新设备能力表。
+                "caps": caps(), "version": APP_VERSION,
             }, POLL_WAIT + 10)
             backoff = 2.0
             if status == 204:

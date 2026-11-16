@@ -73,6 +73,21 @@ const composerSession = computed(() => props.draft ? null : chatStore.activeSess
 const submitting = ref(false)
 const approvalMode = computed<'manual' | 'auto'>(() => composerSession.value?.approvalMode === 'auto' ? 'auto' : 'manual')
 const approvalUpdating = ref(false)
+// 审批分两种会话：Ekko Agent 读 sessions.approval_mode（服务端 run 时直接跳过询问）；
+// Hermes 会话没有这一列，它的免审批是 Hermes 自己的 per-session YOLO（/yolo 命令）。
+// 之前统一走 approval_mode，Hermes 会话点开关当然没反应——这里按会话类型分流。
+const isEkkoAgentComposer = computed(() => {
+  const session = composerSession.value
+  if (!session) return true
+  const agent = String((session as unknown as { agent?: string }).agent || '')
+  const codingAgent = String((session as unknown as { codingAgentId?: string }).codingAgentId || '')
+  return agent === 'ekko-agent' || codingAgent === 'ekko-agent'
+})
+const hermesYolo = computed(() => chatStore.isSessionYolo(composerSession.value?.id))
+const approvalActive = computed(() => isEkkoAgentComposer.value
+  ? approvalMode.value === 'manual'
+  : hermesYolo.value)
+const approvalLabel = computed(() => (isEkkoAgentComposer.value ? approvalMode.value : (hermesYolo.value ? 'auto' : 'manual')) as 'manual' | 'auto')
 
 // ── 执行终端选择器 ──────────────────────────────────────────────────────
 // 这条会话固定在哪个终端执行。关键：「我的电脑」那一组不是写死的三个字符串，
@@ -144,6 +159,18 @@ const terminalLabel = computed(() => {
   return t(`chat.terminal.${currentTerminal.value}`)
 })
 
+/** 在线设备的心跳新鲜度：秒级，久了自动跳到分钟/小时。 */
+function formatActive(seconds?: number | null): string {
+  if (seconds == null || seconds < 0) return ''
+  if (seconds < 10) return t('chat.terminal.justNow')
+  if (seconds < 90) return t('chat.terminal.secondsAgo', { n: Math.round(seconds) })
+  const mins = Math.round(seconds / 60)
+  if (mins < 60) return t('chat.terminal.minutesAgo', { n: mins })
+  const hours = Math.round(mins / 60)
+  if (hours < 24) return t('chat.terminal.hoursAgo', { n: hours })
+  return t('chat.terminal.daysAgo', { n: Math.round(hours / 24) })
+}
+
 function formatIdle(seconds?: number | null): string {
   if (!seconds || seconds < 90) return ''
   const mins = Math.round(seconds / 60)
@@ -211,17 +238,21 @@ function renderTerminalLabel(option: DropdownOption) {
 
 const terminalOptions = computed<(DropdownOption | DropdownGroupOption)[]>(() => {
   const handChildren = handTerminals.value.length
-    ? handTerminals.value.map(item => {
+    // 在线的排前面：关机的那几台掉到后面，不用每次都往下找。
+    ? [...handTerminals.value]
+      .sort((a, b) => (a.status === 'online' ? 0 : 1) - (b.status === 'online' ? 0 : 1))
+      .map(item => {
         const online = item.status === 'online'
-        const idle = formatIdle(item.idle_seconds)
         const name = item.name || item.device_id
+        // 心跳每 25 秒一次：在线显示「在线 8 秒前」，离线显示「离线 5 分钟前」。
+        const statusText = online ? t('chat.terminal.online') : t('chat.terminal.offline')
+        const ago = online ? formatActive(item.idle_seconds) : formatIdle(item.idle_seconds)
+        const label = `${name} · ${statusText}${ago ? ' ' + ago : ''}`
         return {
           key: `hand:${item.device_id}`,
           disabled: !online,
           icon: statusDot(online ? TERMINAL_DOT_ONLINE : TERMINAL_DOT_OFFLINE),
-          label: online || !idle
-            ? (online ? name : `${name} · ${t('chat.terminal.offline')}`)
-            : `${name} · ${t('chat.terminal.offline')} ${idle}`
+          label,
         }
       })
     : [{
@@ -261,6 +292,36 @@ function applyTerminalChoice(terminal: TerminalKind, deviceId?: string) {
   else chatStore.setSessionTerminal(chatStore.activeSessionId, terminal, deviceId)
 }
 
+function terminalDisplayName(terminal: TerminalKind, deviceId?: string): string {
+  if (terminal === 'hand') return terminalDeviceName(deviceId) || t('chat.terminal.hand')
+  return t(`chat.terminal.${terminal}`)
+}
+
+/** 选中一台机器：跑着任务时要先停掉再换，否则用户会以为改派立即生效。 */
+function selectTerminal(terminal: TerminalKind, deviceId?: string) {
+  const fromTerminal = currentTerminal.value
+  const fromDevice = currentTerminalDevice.value
+  const same = fromTerminal === terminal && (terminal !== 'hand' || fromDevice === deviceId)
+  if (same) return
+  const from = terminalDisplayName(fromTerminal, fromDevice)
+  const to = terminalDisplayName(terminal, deviceId)
+  if (!props.draft && chatStore.isStreaming) {
+    dialog.warning({
+      title: t('chat.terminal.switchRunningTitle'),
+      content: t('chat.terminal.switchRunningBody', { from, to }),
+      positiveText: t('chat.terminal.switchRunningOk'),
+      negativeText: t('common.cancel'),
+      onPositiveClick: () => {
+        chatStore.stopStreaming()
+        applyTerminalChoice(terminal, deviceId)
+        message.info(t('chat.terminal.switchRunningDone', { to }))
+      },
+    })
+    return
+  }
+  applyTerminalChoice(terminal, deviceId)
+}
+
 function handleTerminalSelect(key: string | number) {
   const value = String(key)
   if (value.startsWith('hand:')) {
@@ -268,16 +329,23 @@ function handleTerminalSelect(key: string | number) {
     if (!deviceId || deviceId === '__none__') return
     const target = handTerminals.value.find(item => item.device_id === deviceId)
     if (!target || target.status !== 'online') return
-    applyTerminalChoice('hand', deviceId)
+    selectTerminal('hand', deviceId)
     return
   }
   if (!(TERMINAL_KINDS as readonly string[]).includes(value)) return
-  applyTerminalChoice(value as TerminalKind)
+  selectTerminal(value as TerminalKind)
 }
 
 async function toggleApprovalMode() {
   const session = composerSession.value
   if (!session || approvalUpdating.value) return
+  if (!isEkkoAgentComposer.value) {
+    // Hermes 会话：交给 /yolo，真实状态以服务端回传的 enabled 为准。
+    approvalUpdating.value = true
+    chatStore.toggleSessionYolo(session.id)
+    window.setTimeout(() => { approvalUpdating.value = false }, 1200)
+    return
+  }
   const next = approvalMode.value === 'auto' ? 'manual' : 'auto'
   approvalUpdating.value = true
   try {
@@ -1694,7 +1762,7 @@ function openAttachmentPreview(attachment: Attachment) {
                 quaternary
                 size="tiny"
                 class="approval-mode-button"
-                :class="{ active: approvalMode === 'manual' }"
+                :class="{ active: approvalActive }"
                 :disabled="props.draft || !composerSession || approvalUpdating"
                 @click="toggleApprovalMode"
               >
@@ -1704,7 +1772,7 @@ function openAttachmentPreview(attachment: Attachment) {
                     <path d="M9 12l2 2 4-4" />
                   </svg>
                 </template>
-                <span class="approval-mode-label">{{ t(approvalMode === 'manual' ? 'chat.approvalMode.manual' : 'chat.approvalMode.auto') }}</span>
+                <span class="approval-mode-label">{{ t(approvalLabel === 'manual' ? 'chat.approvalMode.manual' : 'chat.approvalMode.auto') }}</span>
               </NButton>
             </template>
             {{ t('chat.approvalMode.tooltip') }}

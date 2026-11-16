@@ -1016,6 +1016,13 @@ export default {
       minutesAgo: '{n} 分钟前',
       hoursAgo: '{n} 小时前',
       daysAgo: '{n} 天前',
+      online: '在线',
+      justNow: '刚刚',
+      secondsAgo: '{n} 秒前',
+      switchRunningTitle: '任务正在运行',
+      switchRunningBody: '当前任务还在「{from}」上跑。改派会先停掉它，之后在新终端「{to}」重新发送即可继续。',
+      switchRunningOk: '停止并改派',
+      switchRunningDone: '已停止，切到「{to}」，重新发送即可继续。',
     },
     approvalMode: {
       tooltip: '按会话工具审批模式',
