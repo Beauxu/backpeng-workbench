@@ -357,6 +357,54 @@ function serverApprovalRequirement(
   }
 }
 
+/**
+ * box：云电脑（Simular box）的 37 个工具，经 box_bridge.py 转发。
+ *
+ * 和 hand 同一套分级：只有明确只读的放行（看屏、读文件、列目录、查账单、快照列表），
+ * 其余一律弹卡 —— 包括 shell / script_run / 写文件 / 点按输入 / 删机器。
+ * 注意 box 的工具名不带前缀（叫 `shell` 而不是 `box_shell`），所以判定看 server 名。
+ */
+const BOX_AUTO_APPROVED_METHODS = new Set([
+  'read_file',
+  'list_dir',
+  'screenshot',
+  'computer_state',
+  'box_list',
+  'box_status',
+  'box_snapshots',
+  'box_approvals',
+  'box_view',
+  'usage',
+  'billing',
+  'browser_snapshot',
+  'browser_read',
+  'browser_tabs',
+  'desk',
+])
+
+function boxCommandPreview(method: string, input: Record<string, unknown>): string {
+  const pick = (key: string): string => String(input[key] ?? '').trim()
+  if (method === 'shell' || method === 'script_run') return pick('command') || pick('script')
+  if (method === 'browser_navigate') return pick('url')
+  return pick('path') || pick('url') || pick('text') || ''
+}
+
+function boxApprovalRequirement(
+  toolName: string,
+  input: Record<string, unknown>,
+): ToolApprovalRequirement | undefined {
+  const match = /^(?:mcp__[A-Za-z0-9_-]+__)?box__(.+)$/.exec(toolName)
+  if (!match) return undefined
+  const method = match[1]
+  if (BOX_AUTO_APPROVED_METHODS.has(method)) return undefined
+  const detail = boxCommandPreview(method, input)
+  return {
+    key: `box:${method}`,
+    command: limitPreview(`@云电脑 · box.${method}${detail ? ` ${detail}` : ''}`),
+    description: `runs box.${method} on the cloud computer`,
+  }
+}
+
 export function toolApprovalRequirement(
   toolName: string,
   input: Record<string, unknown>,
@@ -364,6 +412,7 @@ export function toolApprovalRequirement(
   if (toolName === 'computer_use') return computerUseApproval(input)
   if (toolName.includes('hand__')) return handApprovalRequirement(toolName, input)
   if (toolName.includes('server__')) return serverApprovalRequirement(toolName, input)
+  if (toolName.includes('box__')) return boxApprovalRequirement(toolName, input)
   if (toolName === 'ekko_repair_database' && input.strategy === 'rebuild') {
     return {
       key: 'ekko:database-rebuild',
