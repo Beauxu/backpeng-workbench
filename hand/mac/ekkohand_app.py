@@ -31,6 +31,17 @@ import agent  # noqa: E402  hand/agent.py
 
 import rumps  # noqa: E402
 
+def _res(name: str) -> str:
+    """打包后在 _MEIPASS 根目录；开发态在 assets/ 下。"""
+    base = getattr(sys, "_MEIPASS", None) or os.path.join(HERE, "assets")
+    for cand in (os.path.join(base, name), os.path.join(HERE, "assets", name)):
+        if os.path.exists(cand):
+            return cand
+    return ""
+
+
+MENUBAR_ICON = _res("MenuBar.png")
+
 DEFAULT_HUB = os.environ.get("HAND_HUB_URL", "https://work.backpeng.com/hand")
 LOGIN_AGENT = os.path.expanduser("~/Library/LaunchAgents/cv.backpeng.ekkohand.plist")
 BUNDLE_ID = "cv.backpeng.ekkohand"
@@ -45,7 +56,13 @@ def open_privacy(pane: str) -> None:
 
 class EkkoHandApp(rumps.App):
     def __init__(self) -> None:
-        super().__init__("EkkoHand", title="EH", quit_button="退出")
+        super().__init__(
+            "EkkoHand",
+            title="",
+            icon=MENUBAR_ICON or None,
+            template=bool(MENUBAR_ICON),
+            quit_button="退出",
+        )
         self.state = agent.load_state()
         self.hub = (self.state.get("hub") or DEFAULT_HUB).rstrip("/")
         self.connected = False
@@ -78,25 +95,25 @@ class EkkoHandApp(rumps.App):
     def refresh(self, _timer=None) -> None:
         if self.pairing:
             self.status_item.title = "◐ 配对中…"
-            self.title = "EH…"
+            self.title = "…"
             return
         if not self.state.get("token"):
             self.status_item.title = "○ 未配对"
             self.device_item.title = "设备：—"
-            self.title = "EH?"  # 带问号：提示还需要配对
+            self.title = "?"  # 带问号：提示还需要配对
             return
         name = self.state.get("name") or platform.node()
         self.device_item.title = f"设备：{name}"
         if self.busy:
             self.status_item.title = f"◐ 执行中… {self.err}".strip()
-            self.title = "EH•"
+            self.title = "•"
         elif self.connected:
             ago = int(time.time() - self.last_seen) if self.last_seen else 0
             self.status_item.title = f"● 已连接 · {ago}s 前心跳"
-            self.title = "EH"
+            self.title = ""
         else:
             self.status_item.title = f"○ 未连接{('：' + self.err) if self.err else ''}"
-            self.title = "EH!"
+            self.title = "!"
 
     # ── 主循环：长轮询 ────────────────────────────────────────
     def poll_loop(self) -> None:
