@@ -131,3 +131,28 @@ STUDIO_BASE_PATH=/ekko/ npx vite build --config vite.config.lowmem.ts
 ~~给 `ekko-studio` 建一个独立 git 仓库~~ → 2026-11-03 已完成：整个项目纳入
 `Beauxu/backpeng-workbench`（private），`dist` 与 `node_modules` 排除在外。
 剩下的缺口是 **产物没有版本记录**：建议把生产 `dist` 打包成 GitHub Release 附件存档。
+
+## 2026-11-16 终端选择器：标出当前选中的终端
+
+需求：下拉里看不出当前选的是哪台机器（用户原话"选中的不是很明显，不知道当前选中的是哪一个，可以给选中的标黑"）。
+
+文件：`packages/client/src/components/hermes/chat/ChatInput.vue`
+
+改动：
+- `terminalOptions` 显式标注 `(DropdownOption | DropdownGroupOption)[]`（加 props 后 TS 从前无法反推 children 的 union 分支）。
+- 新增 `activeHandDeviceId` / `isCurrentTerminalKey(key)`：`hand:` 项的选中判定与 `terminalLabel` 同口径（显式 device 优先，否则第一台在线设备）。
+- 新增 `terminalOptionProps(key)`：选中项返回 `{ class: 'terminal-option--active' }`。
+- 新增 `renderTerminalLabel`：选中项渲染 `✓ + 文本`，`font-weight: 700`、颜色 `var(--accent-primary)`。
+- 新增 `:global(.n-dropdown-option-body.terminal-option--active)`：底色 `rgba(var(--accent-primary-rgb), .09)` + `inset 2px 0 0` 左侧竖条。
+
+踩坑（下次改这里必读）：
+1. naive-ui 的 `MenuOptionSharedPart.props` 是 **`HTMLAttributes` 对象**，不是函数 —— 写成 `() => ({...})` 会报 `No overload matches this call`。
+2. 该 `props` 被 mergeProps 到 **`.n-dropdown-option-body`** 这层 div（不是最外层 `.n-dropdown-option`），选择器必须写 `.n-dropdown-option-body.terminal-option--active`。
+3. 下拉 teleport 到 iframe 的 body，scoped 样式管不到 → 必须 `:global(...)`（与 ChatPanel 的 `:global(#active-session-actions-menu ...)` 同法）。
+4. 把 `props` 写成函数（`() => ({ class })` 或 `() => ({ style })`）都会触发同一个 `TS2769 ... children 缺 type` 报错，别被骗去查 children —— 根因是 props 形态不对。
+
+验证：
+- `STUDIO_BASE_PATH=/ekko/ npx vite build --config vite.config.lowmem.ts` 成功，产物 `MessageList-*.js` 含 `terminal-option--active`，`style-*.css` 含全局规则。
+- `npx vue-tsc -p tsconfig.app.json --noEmit` → 仅剩 3 条既有基线错误（ProviderFormModal / PageSidebarNav / WorkflowView），ChatInput 零错误。注意：`-p tsconfig.json` 是空 references，会秒过且什么都不查，别拿它当验证。
+- 8090 预览实测：默认 Server 项有勾+加粗+底；切到"容器虚拟桌面"后高亮随之移动，按钮 label 同步更新。
+

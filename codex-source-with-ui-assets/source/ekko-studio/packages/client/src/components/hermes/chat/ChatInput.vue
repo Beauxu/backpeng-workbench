@@ -12,8 +12,8 @@ import { fetchContextLength } from '@/api/studio/sessions'
 import { setModelContext } from '@/api/hermes/model-context'
 import { fetchSkills, type SkillCategory, type SkillInfo } from '@/api/hermes/skills'
 import { deleteSkillBundleApi, fetchSkillBundles, type SkillBundleInfo } from '@/api/hermes/skill-bundles'
-import { NSpin, NButton, NTooltip, NModal, NInputNumber, NPopover, NSlider, NDropdown, useDialog, useMessage, type DropdownOption } from 'naive-ui'
-import { computed, ref, nextTick, onMounted, onUnmounted, watch, h } from 'vue'
+import { NSpin, NButton, NTooltip, NModal, NInputNumber, NPopover, NSlider, NDropdown, useDialog, useMessage, type DropdownGroupOption, type DropdownOption } from 'naive-ui'
+import { computed, ref, nextTick, onMounted, onUnmounted, watch, h, type HTMLAttributes } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToolTraceVisibility } from '@/composables/useToolTraceVisibility'
 import { extractClipboardFiles } from '@/utils/clipboard-files'
@@ -171,7 +171,44 @@ function statusDot(color: string) {
 const TERMINAL_DOT_ONLINE = '#22c55e'
 const TERMINAL_DOT_OFFLINE = '#9ca3af'
 
-const terminalOptions = computed(() => {
+// 当前 hand 设备：显式选过就用它，否则退到第一台在线设备（与 terminalLabel 口径一致）。
+const activeHandDeviceId = computed(() =>
+  currentTerminalDevice.value
+  || handTerminals.value.find(item => item.status === 'online')?.device_id
+  || '')
+
+function isCurrentTerminalKey(key: string): boolean {
+  if (key === 'server' || key === 'box') return currentTerminal.value === key
+  if (key.startsWith('hand:')) {
+    const deviceId = key.slice('hand:'.length)
+    return currentTerminal.value === 'hand' && !!deviceId && deviceId === activeHandDeviceId.value
+  }
+  return false
+}
+
+// 选中项要一眼认出来：下拉是 teleport 到 body 的，scoped 样式够不到，所以
+// 底/竖条用 option.props 打全局 class（下面是 :global 规则），勾号与加粗走自定义 label。
+function terminalOptionProps(key: string): HTMLAttributes | undefined {
+  return isCurrentTerminalKey(key) ? { class: 'terminal-option--active' } : undefined
+}
+
+function renderTerminalLabel(option: DropdownOption) {
+  if ((option as { type?: string }).type === 'group') return String((option as { label?: unknown }).label ?? '')
+  const key = String(option.key ?? '')
+  const text = typeof option.label === 'string' ? option.label : ''
+  if (!isCurrentTerminalKey(key)) return text
+  return h('span', {
+    style: {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '5px',
+      fontWeight: '700',
+      color: 'var(--accent-primary, currentColor)',
+    },
+  }, [h('span', { style: { fontSize: '11px', lineHeight: '1' } }, '✓'), text])
+}
+
+const terminalOptions = computed<(DropdownOption | DropdownGroupOption)[]>(() => {
   const handChildren = handTerminals.value.length
     ? handTerminals.value.map(item => {
         const online = item.status === 'online'
@@ -184,6 +221,7 @@ const terminalOptions = computed(() => {
           label: online || !idle
             ? (online ? name : `${name} · ${t('chat.terminal.offline')}`)
             : `${name} · ${t('chat.terminal.offline')} ${idle}`,
+          props: terminalOptionProps(`hand:${item.device_id}`),
         }
       })
     : [{
@@ -200,7 +238,7 @@ const terminalOptions = computed(() => {
       type: 'group',
       key: 'grp-server',
       label: t('chat.terminal.groupServer'),
-      children: [{ key: 'server', label: t('chat.terminal.server'), icon: statusDot(TERMINAL_DOT_ONLINE) }],
+      children: [{ key: 'server', label: t('chat.terminal.server'), icon: statusDot(TERMINAL_DOT_ONLINE), props: terminalOptionProps('server') }],
     },
     {
       type: 'group',
@@ -212,7 +250,7 @@ const terminalOptions = computed(() => {
       type: 'group',
       key: 'grp-box',
       label: t('chat.terminal.groupBox'),
-      children: [{ key: 'box', label: t('chat.terminal.box'), icon: statusDot(TERMINAL_DOT_ONLINE) }],
+      children: [{ key: 'box', label: t('chat.terminal.box'), icon: statusDot(TERMINAL_DOT_ONLINE), props: terminalOptionProps('box') }],
     },
   ]
 })
@@ -1676,6 +1714,7 @@ function openAttachmentPreview(attachment: Attachment) {
             trigger="click"
             :options="terminalOptions"
             :show-arrow="true"
+            :render-label="renderTerminalLabel"
             @select="handleTerminalSelect"
           >
             <NTooltip trigger="hover" :disabled="isMobileViewport">
@@ -2053,6 +2092,11 @@ function openAttachmentPreview(attachment: Attachment) {
 
 /* 执行终端选择器：底栏项目本来就多，这里必须能自己收窄，
    否则「服务器」会向右溢出、被发送按钮盖住点不动。 */
+:global(.n-dropdown-option-body.terminal-option--active) {
+  background-color: rgba(var(--accent-primary-rgb, 51, 51, 51), 0.09);
+  box-shadow: inset 2px 0 0 var(--accent-primary, currentColor);
+}
+
 .input-terminal-button {
   flex-shrink: 0;
   min-width: 0;
