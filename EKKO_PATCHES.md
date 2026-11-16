@@ -138,21 +138,28 @@ STUDIO_BASE_PATH=/ekko/ npx vite build --config vite.config.lowmem.ts
 
 文件：`packages/client/src/components/hermes/chat/ChatInput.vue`
 
-改动：
-- `terminalOptions` 显式标注 `(DropdownOption | DropdownGroupOption)[]`（加 props 后 TS 从前无法反推 children 的 union 分支）。
-- 新增 `activeHandDeviceId` / `isCurrentTerminalKey(key)`：`hand:` 项的选中判定与 `terminalLabel` 同口径（显式 device 优先，否则第一台在线设备）。
-- 新增 `terminalOptionProps(key)`：选中项返回 `{ class: 'terminal-option--active' }`。
-- 新增 `renderTerminalLabel`：选中项渲染 `✓ + 文本`，`font-weight: 700`、颜色 `var(--accent-primary)`。
-- 新增 `:global(.n-dropdown-option-body.terminal-option--active)`：底色 `rgba(var(--accent-primary-rgb), .09)` + `inset 2px 0 0` 左侧竖条。
+最终实现（两层，缺一不可）：
+- `terminalOptions` 显式标注 `(DropdownOption | DropdownGroupOption)[]`（加字段后 TS 无法从前反推 children 的 union 分支）。
+- `activeHandDeviceId` / `isCurrentTerminalKey(key)`：`hand:` 项的选中判定与 `terminalLabel` 同口径（显式 device 优先，否则第一台在线设备）。
+- `renderTerminalLabel`：选中项渲染 `✓ + 文本`，`font-weight:700`、颜色 `var(--accent-primary)`，并给 span 挂 `terminal-option-label--active`。
+- `:global(.n-dropdown-option:has(.terminal-option-label--active))`：底色 `rgba(var(--accent-primary-rgb,.09)` + `inset 2px 0 0` 左侧竖条。
 
-踩坑（下次改这里必读）：
-1. naive-ui 的 `MenuOptionSharedPart.props` 是 **`HTMLAttributes` 对象**，不是函数 —— 写成 `() => ({...})` 会报 `No overload matches this call`。
-2. 该 `props` 被 mergeProps 到 **`.n-dropdown-option-body`** 这层 div（不是最外层 `.n-dropdown-option`），选择器必须写 `.n-dropdown-option-body.terminal-option--active`。
+**踩坑（下次不要再走一遍）**：
+1. `option.props` 在 NDropdown 里**根本不落地**——写成对象 `{ class }` 或函数 `() => ({ class })` 都不会出现在任何 DOM 节点上（实测 `locator('.terminal-option--active').count() === 0`，视觉上"像是生效了"其实是 naive-ui 自带的键盘高亮态，鼠标一动就跑掉）。改样式请走 `render-label` 出来的标记类 + `:has()`。
+2. 把 `props` 写成函数还会报一个误导性的 `TS2769 ... children 缺 type`，别被骗去查 children。
 3. 下拉 teleport 到 iframe 的 body，scoped 样式管不到 → 必须 `:global(...)`（与 ChatPanel 的 `:global(#active-session-actions-menu ...)` 同法）。
-4. 把 `props` 写成函数（`() => ({ class })` 或 `() => ({ style })`）都会触发同一个 `TS2769 ... children 缺 type` 报错，别被骗去查 children —— 根因是 props 形态不对。
+4. `:has()` 在 Chrome/Electron 内核都支持，是当前唯一可靠的"给整项上底色"路径。
 
 验证：
-- `STUDIO_BASE_PATH=/ekko/ npx vite build --config vite.config.lowmem.ts` 成功，产物 `MessageList-*.js` 含 `terminal-option--active`，`style-*.css` 含全局规则。
-- `npx vue-tsc -p tsconfig.app.json --noEmit` → 仅剩 3 条既有基线错误（ProviderFormModal / PageSidebarNav / WorkflowView），ChatInput 零错误。注意：`-p tsconfig.json` 是空 references，会秒过且什么都不查，别拿它当验证。
-- 8090 预览实测：默认 Server 项有勾+加粗+底；切到"容器虚拟桌面"后高亮随之移动，按钮 label 同步更新。
+- `STUDIO_BASE_PATH=/ekko/ npx vite build`（标准 minify）成功；产物 `MessageList-*.js` 含标记类，`MessageList-*.css` 含 `:has()` 规则。
+- `npx vue-tsc -p tsconfig.app.json --noEmit` → 仅剩 3 条既有基线错误（ProviderFormModal / PageSidebarNav / WorkflowView）。注意 `-p tsconfig.json` 是空 references，会秒过且什么都不查，别拿它当验证。
+- 8090 预览实测：`locator('.terminal-option-label--active').count() === 1`，`:has()` 命中 1 项；截图见 `artifacts/ekko-terminal-active-20261116.png` 与后续版本。
 
+## 生产同步（2026-11-16 12:18 CST）
+
+- 首次尝试（`ekko-client-20261116T035728Z`）用的是 `option.props` 方案：勾/加粗生效，但底色是假的，已作废。
+- 正式发布（`ekko-client-20261116T041823Z`）：增量 196 文件（`index.html` + 195 个新 chunk），压缩包 2.97MB，生产 `md5sum -c` 196/196 全对。
+- 只增不删：旧 chunk 保留（可随时回滚），生产 `dist/client` 现 2278 文件 / 约 214M+，后续可清。
+- 静态文件每请求读盘，**无需重启服务**（`systemctl is-active wb-stack` 全程 active，零中断）。
+- 生产实测：41389→200、18782→200、`/ekko/` 引用 `index-NKmmcH4e.js`、index 内全部引用资源 200（REF_FAIL=0）、公网 200、磁盘 7.6G 余。
+- 回滚：`cp /srv/workbench/backups/ekko-client-<ts>/index.html /srv/workbench/ekko-studio/dist/client/index.html` 即回到上一版（旧 chunk 都在）。

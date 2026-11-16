@@ -13,7 +13,7 @@ import { setModelContext } from '@/api/hermes/model-context'
 import { fetchSkills, type SkillCategory, type SkillInfo } from '@/api/hermes/skills'
 import { deleteSkillBundleApi, fetchSkillBundles, type SkillBundleInfo } from '@/api/hermes/skill-bundles'
 import { NSpin, NButton, NTooltip, NModal, NInputNumber, NPopover, NSlider, NDropdown, useDialog, useMessage, type DropdownGroupOption, type DropdownOption } from 'naive-ui'
-import { computed, ref, nextTick, onMounted, onUnmounted, watch, h, type HTMLAttributes } from 'vue'
+import { computed, ref, nextTick, onMounted, onUnmounted, watch, h } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useToolTraceVisibility } from '@/composables/useToolTraceVisibility'
 import { extractClipboardFiles } from '@/utils/clipboard-files'
@@ -186,10 +186,10 @@ function isCurrentTerminalKey(key: string): boolean {
   return false
 }
 
-// 选中项要一眼认出来：下拉是 teleport 到 body 的，scoped 样式够不到，所以
-// 底/竖条用 option.props 打全局 class（下面是 :global 规则），勾号与加粗走自定义 label。
-function terminalOptionProps(key: string): HTMLAttributes | undefined {
-  return isCurrentTerminalKey(key) ? { class: 'terminal-option--active' } : undefined
+// 选中项要一眼认出来。注意：naive-ui 的 option.props 在 dropdown 里其实不落地
+// （实测挂不到任何 DOM 节点），所以底色/竖条改由 label 内的标记 class + :has() 选择器实现。
+function terminalOptionLabelClass(active: boolean) {
+  return active ? 'terminal-option-label--active' : undefined
 }
 
 function renderTerminalLabel(option: DropdownOption) {
@@ -198,6 +198,7 @@ function renderTerminalLabel(option: DropdownOption) {
   const text = typeof option.label === 'string' ? option.label : ''
   if (!isCurrentTerminalKey(key)) return text
   return h('span', {
+    class: terminalOptionLabelClass(true),
     style: {
       display: 'inline-flex',
       alignItems: 'center',
@@ -220,8 +221,7 @@ const terminalOptions = computed<(DropdownOption | DropdownGroupOption)[]>(() =>
           icon: statusDot(online ? TERMINAL_DOT_ONLINE : TERMINAL_DOT_OFFLINE),
           label: online || !idle
             ? (online ? name : `${name} · ${t('chat.terminal.offline')}`)
-            : `${name} · ${t('chat.terminal.offline')} ${idle}`,
-          props: terminalOptionProps(`hand:${item.device_id}`),
+            : `${name} · ${t('chat.terminal.offline')} ${idle}`
         }
       })
     : [{
@@ -238,7 +238,7 @@ const terminalOptions = computed<(DropdownOption | DropdownGroupOption)[]>(() =>
       type: 'group',
       key: 'grp-server',
       label: t('chat.terminal.groupServer'),
-      children: [{ key: 'server', label: t('chat.terminal.server'), icon: statusDot(TERMINAL_DOT_ONLINE), props: terminalOptionProps('server') }],
+      children: [{ key: 'server', label: t('chat.terminal.server'), icon: statusDot(TERMINAL_DOT_ONLINE) }],
     },
     {
       type: 'group',
@@ -250,7 +250,7 @@ const terminalOptions = computed<(DropdownOption | DropdownGroupOption)[]>(() =>
       type: 'group',
       key: 'grp-box',
       label: t('chat.terminal.groupBox'),
-      children: [{ key: 'box', label: t('chat.terminal.box'), icon: statusDot(TERMINAL_DOT_ONLINE), props: terminalOptionProps('box') }],
+      children: [{ key: 'box', label: t('chat.terminal.box'), icon: statusDot(TERMINAL_DOT_ONLINE) }],
     },
   ]
 })
@@ -2092,7 +2092,7 @@ function openAttachmentPreview(attachment: Attachment) {
 
 /* 执行终端选择器：底栏项目本来就多，这里必须能自己收窄，
    否则「服务器」会向右溢出、被发送按钮盖住点不动。 */
-:global(.n-dropdown-option-body.terminal-option--active) {
+:global(.n-dropdown-option:has(.terminal-option-label--active)) {
   background-color: rgba(var(--accent-primary-rgb, 51, 51, 51), 0.09);
   box-shadow: inset 2px 0 0 var(--accent-primary, currentColor);
 }
