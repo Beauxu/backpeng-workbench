@@ -70,3 +70,4 @@ hand/mac/*.zip
 backups/
 *.bak-*
 codex-source-with-ui-assets/source/ekko-dist-client-bak-*/
+.secrets/

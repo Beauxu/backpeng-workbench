@@ -1642,6 +1642,50 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 })
             self.send_json(200, {"terminals": items})
             return
+        if path == "/api/hand/devices":
+            # 设备管理页：与 /api/hand/terminals 同源，但语义是「我已配对的电脑」。
+            if not self.authenticated():
+                self.send_json(401, {"error": "unauthorized"})
+                return
+            try:
+                from control.handlers import _hand_terminals
+
+                raw = _hand_terminals()
+                hub_error = None
+            except Exception as exc:
+                raw, hub_error = {"terminals": []}, str(exc)
+            devices = []
+            for term in raw.get("terminals") or []:
+                devices.append({
+                    "device_id": term.get("device_id"),
+                    "name": term.get("name"),
+                    "kind": term.get("kind"),
+                    "status": term.get("status"),
+                    "last_seen": term.get("last_seen"),
+                    "idle_seconds": term.get("idle_seconds"),
+                    "caps": term.get("caps") or [],
+                })
+            payload = {"devices": devices}
+            if hub_error:
+                payload["hub_error"] = hub_error
+            self.send_json(200, payload)
+            return
+        if path == "/api/hand/paircode":
+            # 配对码：10 分钟有效、一次一码。只有登录态能看，不写日志。
+            if not self.authenticated():
+                self.send_json(401, {"error": "unauthorized"})
+                return
+            try:
+                from control.handlers import _hand_paircode
+
+                info = _hand_paircode()
+                # 过期的码不展示，避免界面显示一个 0 分钟有效的数字。
+                if int(info.get("expires_in") or 0) <= 0:
+                    info = {"code": "", "expires_in": 0}
+                self.send_json(200, info)
+            except Exception as exc:
+                self.send_json(200, {"code": "", "expires_in": 0, "hub_error": str(exc)})
+            return
         if path == "/health":
             self.send_json(200, {"ok": True})
             return
@@ -2046,6 +2090,24 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             self.send_error_json(400, str(exc) or "Invalid JSON")
             return
+        if path == "/api/hand/paircode":
+            # 换一枚新配对码（旧码立即失效）。
+            try:
+                from control.handlers import _hand_new_paircode
+
+                self.send_json(200, _hand_new_paircode())
+            except Exception as exc:
+                self.send_error_json(503, "hand hub unavailable: %s" % exc)
+            return
+        if path.startswith("/api/hand/devices/") and path.endswith("/rename"):
+            device_id = path[len("/api/hand/devices/"):-len("/rename")]
+            try:
+                from control.handlers import _hand_rename_device
+
+                self.send_json(200, _hand_rename_device(device_id, str(data.get("name") or "")))
+            except Exception as exc:
+                self.send_error_json(400, str(exc))
+            return
         if path == '/api/ui-diagnostics':
             if os.environ.get('WORKBENCH_UI_DIAGNOSTICS') != '1':
                 # The frontend always loads ui-diagnostics.js; a 404 here only
@@ -2382,6 +2444,15 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error_json(403, "Origin check failed.")
             return
         if not self.require_auth():
+            return
+        if path.startswith("/api/hand/devices/"):
+            device_id = path[len("/api/hand/devices/"):]
+            try:
+                from control.handlers import _hand_forget_device
+
+                self.send_json(200, _hand_forget_device(device_id))
+            except Exception as exc:
+                self.send_error_json(400, str(exc))
             return
         if path.startswith("/api/customers/nodes/"):
             try:

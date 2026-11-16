@@ -11,7 +11,9 @@ $PY -m venv .venv 2>/dev/null || true
 . .venv/bin/activate
 
 python -m pip install -q --upgrade pip
-python -m pip install -q pyobjc-framework-Cocoa rumps pyinstaller
+# Quartz/AppKit 用于鼠标与键盘注入（input.click / input.type / input.key）；
+# 缺了它们 app 仍能跑，只是 hand.input_* 会回报「没有输入注入能力」。
+python -m pip install -q pyobjc-framework-Cocoa pyobjc-framework-Quartz rumps pyinstaller
 
 rm -rf build dist
 pyinstaller --noconfirm --clean EkkoHand.spec

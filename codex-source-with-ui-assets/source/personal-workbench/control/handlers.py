@@ -12,6 +12,7 @@ contract for every handler:
 from __future__ import annotations
 
 import json
+import os
 
 from control import audit, body, events, manifest
 from services import tasks as tasks_service
@@ -374,14 +375,60 @@ def delete_task(ctx, args, dry_run):
 
 
 # ---------------------------------------------------------------- hand（用户本机执行端）
-_HAND_HUB = "http://127.0.0.1:8770"
+_HAND_HUB = (os.environ.get("HAND_HUB_URL") or "http://127.0.0.1:8770").rstrip("/")
+
+
+def _hand_call(path, payload=None, timeout=10.0, method=None):
+    """调用本机 hand hub。hub 只绑 127.0.0.1，工作台是同机代理，不对外暴露。"""
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    data = None
+    headers = {"Accept": "application/json"}
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        _HAND_HUB + path,
+        data=data,
+        headers=headers,
+        method=method or ("POST" if data is not None else "GET"),
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        body_text = exc.read().decode("utf-8", "replace")
+        try:
+            detail = json.loads(body_text).get("error") or body_text[:200]
+        except ValueError:
+            detail = body_text[:200]
+        raise RuntimeError("hand hub %s: %s" % (exc.code, detail)) from exc
+    return json.loads(raw) if raw else {}
 
 
 def _hand_terminals():
-    import urllib.request
+    return _hand_call("/terminals")
 
-    with urllib.request.urlopen(_HAND_HUB + "/terminals", timeout=10) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+
+def _hand_paircode():
+    return _hand_call("/paircode")
+
+
+def _hand_new_paircode():
+    return _hand_call("/newcode", payload={})
+
+
+def _hand_forget_device(device_id):
+    import urllib.parse
+
+    target = urllib.parse.quote(str(device_id), safe="")
+    return _hand_call("/devices/" + target, method="DELETE")
+
+
+def _hand_rename_device(device_id, name):
+    return _hand_call("/rename", payload={"device_id": device_id, "name": name})
 
 
 def _hand_online_device(preferred=None):
@@ -482,6 +529,114 @@ def hand_screenshot(ctx, args, dry_run):
     }
 
 
+def _hand_rpc(device: str, method: str, params: dict, timeout: float = 45.0) -> dict:
+    """把一条指令转给用户本机的 agent，同步等结果。失败抛 RuntimeError（含设备给出的原因）。"""
+    import urllib.error
+    import urllib.request
+
+    body = json.dumps({
+        "device_id": device,
+        "method": method,
+        "params": params,
+        "timeout": min(timeout, 120.0),
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        _HAND_HUB + "/rpc", data=body,
+        headers={"Content-Type": "application/json"}, method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout + 15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", "replace")
+        raise RuntimeError("设备请求失败（%s）：%s" % (exc.code, raw[:200])) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError("设备请求失败：%s" % exc) from exc
+    if not payload.get("ok"):
+        raise RuntimeError(str(payload.get("error") or payload)[:300])
+    return payload.get("result") or {}
+
+
+def _hand_simple(method: str, args: dict, params: dict):
+    """所有 hand.* 结果统一形状：{result:{device,...}, diff, undo}。"""
+    device, err = _hand_online_device(args.get("device"))
+    if err:
+        return {"result": {"error": err}, "diff": None, "undo": None}
+    try:
+        result = _hand_rpc(device, method, params)
+    except RuntimeError as exc:
+        return {"result": {"error": str(exc)}, "diff": None, "undo": None}
+    return {"result": {"device": device, **(result if isinstance(result, dict) else {"value": result})},
+            "diff": None, "undo": None}
+
+
+def hand_fs_list(ctx, args, dry_run):
+    return _hand_simple("fs.list", args, {
+        "path": args.get("path") or "~",
+        "limit": int(args.get("limit") or 200),
+        "hidden": bool(args.get("hidden")),
+    })
+
+
+def hand_fs_read(ctx, args, dry_run):
+    return _hand_simple("fs.read", args, {
+        "path": args.get("path") or "",
+        "max_bytes": int(args.get("max_bytes") or 400_000),
+    })
+
+
+def hand_fs_write(ctx, args, dry_run):
+    device, err = _hand_online_device(args.get("device"))
+    if err:
+        return {"result": {"error": err}, "diff": None, "undo": None}
+    path = str(args.get("path") or "")
+    content = str(args.get("content") or "")
+    mode = str(args.get("mode") or "overwrite")
+    preview = content if len(content) <= 1200 else content[:1200] + "…（共 %d 字符）" % len(content)
+    diff = {"write": {"device": device, "path": path, "mode": mode, "bytes": len(content.encode("utf-8")),
+                      "preview": preview}}
+    if dry_run:
+        return {"result": {"would_write": diff["write"]}, "diff": diff, "undo": None}
+    try:
+        result = _hand_rpc(device, "fs.write", {"path": path, "content": content, "mode": mode})
+    except RuntimeError as exc:
+        return {"result": {"error": str(exc)}, "diff": None, "undo": None}
+    return {"result": {"device": device, **result}, "diff": diff, "undo": None}
+
+
+def hand_script_run(ctx, args, dry_run):
+    device, err = _hand_online_device(args.get("device"))
+    if err:
+        return {"result": {"error": err}, "diff": None, "undo": None}
+    script = str(args.get("script") or "")
+    diff = {"run": {"device": device, "script": script[:1500], "cwd": args.get("cwd") or "~",
+                    "timeout": args.get("timeout") or 30}}
+    if dry_run:
+        return {"result": {"would_run": diff["run"]}, "diff": diff, "undo": None}
+    try:
+        result = _hand_rpc(device, "script.run", {
+            "script": script,
+            "cwd": args.get("cwd") or "~",
+            "timeout": float(args.get("timeout") or 30),
+            "shell": args.get("shell") or "",
+        }, timeout=float(args.get("timeout") or 30))
+    except RuntimeError as exc:
+        return {"result": {"error": str(exc)}, "diff": None, "undo": None}
+    return {"result": {"device": device, **result}, "diff": diff, "undo": None}
+
+
+def hand_input_click(ctx, args, dry_run):
+    return _hand_simple("input.click", args, {"x": int(args.get("x") or 0), "y": int(args.get("y") or 0)})
+
+
+def hand_input_type(ctx, args, dry_run):
+    return _hand_simple("input.type", args, {"text": str(args.get("text") or "")})
+
+
+def hand_input_key(ctx, args, dry_run):
+    return _hand_simple("input.key", args, {"keys": str(args.get("keys") or "")})
+
+
 HANDLERS = {
     "workbench.search_capabilities": search_capabilities,
     "workbench.get_context": get_context,
@@ -506,6 +661,13 @@ HANDLERS = {
     "workbench.customers_delete": customers_delete,
     "hand.list_devices": hand_list_devices,
     "hand.screenshot": hand_screenshot,
+    "hand.fs_list": hand_fs_list,
+    "hand.fs_read": hand_fs_read,
+    "hand.fs_write": hand_fs_write,
+    "hand.script_run": hand_script_run,
+    "hand.input_click": hand_input_click,
+    "hand.input_type": hand_input_type,
+    "hand.input_key": hand_input_key,
 }
 
 

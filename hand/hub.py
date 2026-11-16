@@ -104,7 +104,7 @@ class Hub:
             self.pair_expires = time.time() + PAIR_TTL
             return self.pair_code
 
-    def pair(self, code: str, name: str, fingerprint: str) -> dict:
+    def pair(self, code: str, name: str, fingerprint: str, caps: list | None = None) -> dict:
         with self.cond:
             if not self.pair_code or time.time() > self.pair_expires:
                 raise ValueError("配对码已过期，请让工作台重新生成")
@@ -117,6 +117,8 @@ class Hub:
                     dev["token_hash"] = _sha(token)
                     dev["name"] = name or dev["name"]
                     dev["last_seen"] = time.time()
+                    if caps:
+                        dev["caps"] = caps   # 升级后的 agent 会带来新能力
                     self._save()
                     self.audit(event="pair_reuse", device=dev["device_id"], name=dev["name"])
                     return {"device_id": dev["device_id"], "token": token, "reused": True}
@@ -124,7 +126,7 @@ class Hub:
             token = secrets.token_urlsafe(32)
             self.devices[did] = {
                 "device_id": did, "name": name or "未命名设备", "fingerprint": fingerprint,
-                "token_hash": _sha(token), "caps": ["screenshot"], "kind": "local",
+                "token_hash": _sha(token), "caps": caps or ["screenshot"], "kind": "local",
                 "created_at": time.time(), "last_seen": time.time(),
             }
             self.queues[did] = []
@@ -140,6 +142,31 @@ class Hub:
         return dev
 
     # ── 任务 ──────────────────────────────────────────────────
+    def forget(self, device_id: str) -> dict:
+        """解绑设备：令牌立即作废，排队任务一并丢弃。"""
+        with self.cond:
+            dev = self.devices.pop(device_id, None)
+            if dev is None:
+                raise KeyError("未知设备")
+            self.queues.pop(device_id, None)
+            self.cond.notify_all()
+            self._save()
+            self.audit(event="forget", device=device_id, name=dev.get("name"))
+        return {"ok": True, "device_id": device_id, "name": dev.get("name")}
+
+    def rename(self, device_id: str, name: str) -> dict:
+        name = (name or "").strip()[:60]
+        if not name:
+            raise ValueError("设备名不能为空")
+        with self.cond:
+            dev = self.devices.get(device_id)
+            if dev is None:
+                raise KeyError("未知设备")
+            dev["name"] = name
+            self._save()
+            self.audit(event="rename", device=device_id, name=name)
+        return {"ok": True, "device_id": device_id, "name": name}
+
     def list_terminals(self) -> list[dict]:
         now = time.time()
         out = []
@@ -260,15 +287,27 @@ class Handler(BaseHTTPRequestHandler):
                                     "expires_in": max(0, round(HUB.pair_expires - time.time()))})
         return self._json(404, {"error": "not found"})
 
+    def do_DELETE(self) -> None:
+        path = self.path.split("?")[0]
+        if path.startswith("/devices/"):
+            did = path[len("/devices/"):]
+            try:
+                return self._json(200, HUB.forget(did))
+            except KeyError as exc:
+                return self._json(404, {"error": exc.args[0] if exc.args else "未知设备"})
+        return self._json(404, {"error": "not found"})
+
     def do_POST(self) -> None:
         path = self.path.split("?")[0]
         data = self._body()
         try:
             if path == "/pair":
-                res = HUB.pair(data.get("code", ""), data.get("name", ""), data.get("fingerprint", ""))
+                res = HUB.pair(data.get("code", ""), data.get("name", ""), data.get("fingerprint", ""), data.get("caps"))
                 return self._json(200, res)
             if path == "/newcode":
                 return self._json(200, {"code": HUB.rotate_pair_code()})
+            if path == "/rename":
+                return self._json(200, HUB.rename(data.get("device_id", ""), data.get("name", "")))
             if path == "/poll":
                 dev = HUB.check(data.get("device_id", ""), data.get("token", ""))
                 dev["last_seen"] = time.time()

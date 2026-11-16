@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261113-ui31';
+  const ASSET_VERSION = '20261116-ui34';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -1503,6 +1503,62 @@
   window.addEventListener('studio-theme-change',()=>{
     const mode=document.documentElement.dataset.wbThemePreference;if(mode)applyWorkbenchTheme(mode,{fromSync:true});
   });
+  // ── 我的电脑（EkkoHand 设备）────────────────────────────────
+  // 只读展示 + 配对码 + 解绑。设备名/在线状态来自本机 hand hub，永远不透出令牌。
+  const HAND_COPY = {
+    'zh-CN': {
+      title:'我的电脑', sub:'已配对的电脑（EkkoHand）。配对之后，AI 才能在这台电脑上截屏、操作界面。',
+      code:'配对码', codeIdle:'当前没有有效配对码', codeHint:'在这台电脑上打开 EkkoHand，输入下面这 6 位数字。10 分钟内有效，用过一次即失效。',
+      newCode:'生成配对码', refresh:'换一个', codeMinutes:'{n} 分钟后失效',
+      devices:'已配对设备', empty:'还没有配对任何电脑。先在上面生成配对码，再在电脑上的 EkkoHand 里输入。',
+      online:'在线', offline:'离线', never:'从未上线', lastSeen:'最后在线',
+      rename:'改名', renamePrompt:'给这台电脑起个名字（例如 MacBook Pro）：', renameEmpty:'名字不能为空',
+      forget:'解绑', forgetConfirm:'解绑后这台电脑的令牌立即作废，需要重新配对。确定解绑？',
+      hubDown:'本机 hand 服务没有运行，配对与设备列表暂不可用。',
+      fail:'操作失败：{msg}', updated:'已更新', caps:'能力',
+      agoSec:'{n} 秒前', agoMin:'{n} 分钟前', agoHour:'{n} 小时前', agoDay:'{n} 天前'
+    },
+    en: {
+      title:'My computers', sub:'Paired computers (EkkoHand). Only after pairing can the AI take screenshots and drive the UI there.',
+      code:'Pairing code', codeIdle:'No active pairing code', codeHint:'Open EkkoHand on that computer and type the 6 digits below. Valid for 10 minutes, single use.',
+      newCode:'Generate code', refresh:'New code', codeMinutes:'expires in {n} min',
+      devices:'Paired devices', empty:'No computer paired yet. Generate a code above, then type it in EkkoHand on that computer.',
+      online:'online', offline:'offline', never:'never seen', lastSeen:'last seen',
+      rename:'Rename', renamePrompt:'Name this computer (e.g. MacBook Pro):', renameEmpty:'Name cannot be empty',
+      forget:'Unpair', forgetConfirm:'Unpairing revokes this computer\u2019s token immediately; it will need to pair again. Continue?',
+      hubDown:'The local hand service is not running, so pairing and the device list are unavailable.',
+      fail:'Failed: {msg}', updated:'Updated', caps:'caps',
+      agoSec:'{n}s ago', agoMin:'{n}m ago', agoHour:'{n}h ago', agoDay:'{n}d ago'
+    }
+  };
+  const hc = key => (HAND_COPY[(state.data && state.data.language) || 'zh-CN'] || HAND_COPY['zh-CN'])[key] || key;
+  const hcVar = (key, name, value) => String(hc(key)).replace('{'+name+'}', value);
+  function handAgo(seconds){
+    const s = Math.max(0, Math.round(Number(seconds)||0));
+    if (s < 60) return hcVar('agoSec','n',s);
+    if (s < 3600) return hcVar('agoMin','n',Math.round(s/60));
+    if (s < 86400) return hcVar('agoHour','n',Math.round(s/3600));
+    return hcVar('agoDay','n',Math.round(s/86400));
+  }
+  function renderHandDevices(devices){
+    const list = Array.isArray(devices) ? devices : [];
+    if (!list.length) return `<p class="settings-card-sub">${esc(hc('empty'))}</p>`;
+    return list.map(device => {
+      const online = device.status === 'online';
+      const seen = device.last_seen ? handAgo(device.idle_seconds) : hc('never');
+      const caps = (device.caps || []).join(' · ');
+      return `<div class="settings-row hand-device-row">
+        <div class="settings-row-copy">
+          <strong>${esc(device.name || device.device_id || '')}</strong>
+          <small><span class="hand-status ${online ? 'online' : 'offline'}">${esc(online ? hc('online') : hc('offline'))}</span> · ${esc(hc('lastSeen'))} ${esc(seen)}${caps ? ` · ${esc(caps)}` : ''}</small>
+        </div>
+        <div class="hand-device-actions">
+          <button type="button" class="button small" data-hand-rename="${esc(device.device_id || '')}">${esc(hc('rename'))}</button>
+          <button type="button" class="button small danger" data-hand-forget="${esc(device.device_id || '')}">${esc(hc('forget'))}</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
   function settingsCard(title, sub, body) {
     return `<section class="settings-card"><h2>${esc(title)}</h2>${sub ? `<p class="settings-card-sub">${esc(sub)}</p>` : ''}${body}</section>`;
   }
@@ -1528,6 +1584,11 @@
          <div class="settings-row"><div class="settings-row-copy"><strong>${esc(t('setAccountTrusted'))}</strong><small>${esc(t('setAccountTrustedSub'))}</small></div><button class="button small" id="openTrustedDevices" type="button">${esc(t('setAccountTrustedBtn'))}</button></div>
          <div class="settings-row danger-zone"><div class="settings-row-copy"><strong>${esc(t('logout'))}</strong><small>${esc(t('logoutConfirm'))}</small></div><button class="button small danger" id="logoutBtn">${esc(t('logout'))}</button></div>`);
     }
+    if (id === 'hand') {
+      return settingsCard(hc('title'), hc('sub'),
+        `<div class="settings-row is-first hand-code-row" data-hand-paircode><div class="settings-row-copy"><strong>${esc(hc('code'))}</strong><small>${esc(hc('codeHint'))}</small></div></div>
+         <div class="hand-devices" data-hand-devices><p class="settings-card-sub">…</p></div>`);
+    }
     if (id === 'notifications') {
       const pill = state.push.active ? `<span class="settings-status-pill ok">${esc(nc('pushOn'))}</span>` : !state.push.supported ? `<span class="settings-status-pill bad">${esc(nc('pushUnsupported'))}</span>` : state.push.permission === 'denied' ? `<span class="settings-status-pill warn">${esc(nc('pushDenied'))}</span>` : `<span class="settings-status-pill">${esc(nc('pushIntro'))}</span>`;
       return settingsCard(t('setNotifications'), t('setNotificationsSub'),
@@ -1541,7 +1602,7 @@
       `<dl class="settings-kv"><dt>${esc(t('setAboutBrand'))}</dt><dd>backon</dd><dt>${esc(t('setAboutVersion'))}</dt><dd>${esc(ASSET_VERSION)}</dd><dt>${esc(t('setAboutRuntime'))}</dt><dd>${esc(t('setAboutRuntimeValue'))}</dd></dl>`);
   }
   function renderSettingsPage() {
-    const order=['general','appearance','storage','account','notifications','ekko','about'];
+    const order=['general','appearance','storage','account','hand','notifications','ekko','about'];
     return `<div class="settings-page settings-page-stacked"><div class="settings-pane">${order.map(id=>renderSettingsSection(id)).join('')}</div></div>`;
   }
   function bindSettingsPage() {
@@ -1553,6 +1614,60 @@
     }));
     $('#openTrustedDevices')?.addEventListener('click', () => trustedUi?.openManager?.(state.user));
     $('#settingsPushButton')?.addEventListener('click', async () => { await togglePushSubscription(); render(); });
+    // 我的电脑：配对码与已配对设备（异步加载，失败不阻塞设置页）
+    const handDevicesBox=$('[data-hand-devices]');
+    if(handDevicesBox){
+      const codeRow=$('[data-hand-paircode]');
+      const paintCode=info=>{
+        if(!codeRow)return;
+        if(info&&info.hub_error){
+          codeRow.innerHTML=`<div class="settings-row-copy"><strong>${esc(hc('code'))}</strong><small>${esc(hc('hubDown'))}</small></div>`;
+          return;
+        }
+        const code=String((info&&info.code)||'');
+        const mins=Math.max(0,Math.floor(((info&&info.expires_in)||0)/60));
+        const pretty=code.replace(/^(\d{3})(\d{3})$/,'$1 $2');
+        codeRow.innerHTML=`<div class="settings-row-copy"><strong>${esc(hc('code'))}</strong><small>${esc(hc('codeHint'))}</small></div>`
+          +(code?`<div class="hand-code">${esc(pretty)}</div><span class="hand-code-ttl">${esc(hcVar('codeMinutes','n',mins))}</span>`
+                 :`<span class="hand-code-empty">${esc(hc('codeIdle'))}</span>`)
+          +`<button type="button" class="button subtle small" data-hand-newcode>${esc(code?hc('refresh'):hc('newCode'))}</button>`;
+        const btn=codeRow.querySelector('[data-hand-newcode]');
+        if(btn)btn.addEventListener('click',async()=>{
+          btn.disabled=true;
+          try{paintCode(await api('/api/hand/paircode','POST',{}));}
+          catch(err){toast(hcVar('fail','msg',err.message||''),'error');btn.disabled=false;}
+        });
+      };
+      const loadDevices=async()=>{
+        try{
+          const result=await api('/api/hand/devices');
+          handDevicesBox.innerHTML=result.hub_error?`<p class="settings-card-sub">${esc(hc('hubDown'))}</p>`:renderHandDevices(result.devices);
+          handDevicesBox.querySelectorAll('[data-hand-rename]').forEach(button=>button.addEventListener('click',async()=>{
+            const deviceId=button.dataset.handRename;
+            if(!deviceId)return;
+            const typed=window.prompt(hc('renamePrompt'));
+            if(typed===null)return;
+            const name=String(typed).trim();
+            if(!name){toast(hc('renameEmpty'),'error');return;}
+            button.disabled=true;
+            try{await api('/api/hand/devices/'+encodeURIComponent(deviceId)+'/rename','POST',{name});toast(hc('updated'),'success');await loadDevices();}
+            catch(err){toast(hcVar('fail','msg',err.message||''),'error');button.disabled=false;}
+          }));
+          handDevicesBox.querySelectorAll('[data-hand-forget]').forEach(button=>button.addEventListener('click',async()=>{
+            const deviceId=button.dataset.handForget;
+            if(!deviceId)return;
+            if(!await confirmAction(hc('forgetConfirm'),hc('forget'),{danger:true}))return;
+            button.disabled=true;
+            try{await api('/api/hand/devices/'+encodeURIComponent(deviceId),'DELETE');toast(hc('updated'),'success');await loadDevices();}
+            catch(err){toast(hcVar('fail','msg',err.message||''),'error');button.disabled=false;}
+          }));
+        }catch(err){
+          handDevicesBox.innerHTML=`<p class="settings-card-sub">${esc(hcVar('fail','msg',err.message||''))}</p>`;
+        }
+      };
+      api('/api/hand/paircode').then(paintCode).catch(()=>paintCode({hub_error:'unreachable'}));
+      loadDevices();
+    }
     // Ekko 会话清单（异步加载）
     const ekkoBox=$('[data-ekko-sessions]');
     if(ekkoBox){
