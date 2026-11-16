@@ -4,7 +4,7 @@
 > 2026-11-03 起整个项目已纳入 `github.com/Beauxu/backpeng-workbench`（private），
 > 但**本表仍是补丁的权威索引**——出问题时先看这里，而不是靠翻 git log。
 
-最后更新：2026-11-03
+最后更新：2026-11-16
 
 ---
 
@@ -46,6 +46,29 @@
 | 生产备份 | `/srv/workbench/backups/ekko-proxy-20261103T044849Z.py`（sha256 `50aa61fa…`，部署前原件） |
 | 生产状态 | 2026-11-03 12:48:59 部署完成，sha256 `0619f13b…`，`wb-stack` 重启后 active，41389/18782/5244 全在听，`/` 200、`/ekko/` 401（未登录属正常） |
 | 生产验证 | 用线上真实 CSP 调用 `_rewrite_csp` → 接受并输出 `frame-ancestors 'self'`；非 `'none'/'self'` 取值与缺 CSP 仍被拒 |
+
+### P4 — MCP 代理工具一律免审批（hand 的动作不看会话开关）
+
+| 项 | 内容 |
+|---|---|
+| 现象 | Ekko 会话审批开着，模型调 `hand__input_click` / `hand__script_run` 也不弹卡，直接在你电脑上点鼠标、跑命令 |
+| 根因 | `toolApprovalRequirement()` 只认 `computer_use` / `code_exec` / `terminal_exec` / `ekko_repair_database`，MCP 代理工具返回 `undefined` → 默认放行 |
+| 源码 | `packages/ekko-agent/src/tools/approval.ts`（新增 `HAND_AUTO_APPROVED_METHODS` / `handCommandPreview` / `handApprovalRequirement`，并在 `toolApprovalRequirement` 里按 `hand__` 前缀分派） |
+| 分级 | 读类（`screenshot` / `list_devices` / `fs_list` / `fs_read`）免问；写与执行类（`fs_write` / `script_run` / `input_click` / `input_type` / `input_key`）必问 |
+| key | `hand:<method>`，会话内「都允许」只放行同一类动作 |
+| 校验 | esbuild 打包 approval.ts 后直调：6 个用例结果符合预期（读类 undefined，写/执行返回 requirement，`mcp__workbench_control__hand__*` 形式也识别） |
+| 产物 | `dist/server/index.js` 重建（13,480,038B，2026-11-16 09:31） |
+
+### P5 — hand 工具不受终端隔离（切到服务器/云电脑仍可见）
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 会话钉在「服务器」或「云电脑」时，模型眼前仍有 9 个 `hand__*` 工具，可能把本机任务丢到云电脑、或反过来 |
+| 根因 | `scopeMcpServersByTerminal()` 按 **server 名** 剔 `box` / `hand`，但 hand 后来挂进工作台能力中枢（`workbench-control`），不是独立 server，剔不到 |
+| 源码 | `packages/server/src/modules/studio/sockets/chat-run.ts`（新增 `scopeWorkbenchHandTools`，在 `ekkoMcpServers` 计算处包一层，注入 `env.WORKBENCH_HAND_SCOPE=off`）；`control/mcp_server.py`（新增 `hand_scope_enabled()`，`_list_tools` 过滤 `hand.*`，`_call_capability` 兜底拒绝） |
+| 透传确认 | `tools/mcp.ts:197` `new StdioClientTransport({ env: this.server.env })`，`normalizeProcessEnv` 保留自定义 key → 注入生效 |
+| 校验 | 真跑 `python3 -m control.mcp_server` stdio：`off` → 24 工具 / hand 0 条；`on` → 33 工具 / hand 9 条；`off` 下直调 `hand__screenshot` 被拒 |
+
 
 **教训**：P2 改了上游的安全头却没同步检查代理的白名单，两个补丁在代理层互相拆台。
 以后动 `frame-ancestors` / `X-Frame-Options`，必须同时跑 `tests/test_ekko_proxy.py`。
@@ -163,3 +186,14 @@ STUDIO_BASE_PATH=/ekko/ npx vite build --config vite.config.lowmem.ts
 - 静态文件每请求读盘，**无需重启服务**（`systemctl is-active wb-stack` 全程 active，零中断）。
 - 生产实测：41389→200、18782→200、`/ekko/` 引用 `index-NKmmcH4e.js`、index 内全部引用资源 200（REF_FAIL=0）、公网 200、磁盘 7.6G 余。
 - 回滚：`cp /srv/workbench/backups/ekko-client-<ts>/index.html /srv/workbench/ekko-studio/dist/client/index.html` 即回到上一版（旧 chunk 都在）。
+
+
+## 2026-11-16 · P3 服务器终端
+
+| 文件 | 位置 | 内容 |
+|---|---|---|
+| `packages/server/src/modules/studio/sockets/chat-run.ts` | `scopeMcpServersByTerminal()` 内的 `kindOf()` | 增加 `server` 分类（`server` / `server-*` / `server_*`），让服务器 shell 在切到别的终端时被剔除 |
+| `packages/ekko-agent/src/tools/approval.ts` | `toolApprovalRequirement()` 前 | 新增 `serverApprovalRequirement()`：`server__info` 免审批，`server__exec` 必弹卡（key=`server:exec`） |
+
+对应服务端产物：`dist/server/index.js` 由 `node scripts/build-server.mjs` 重新打包（4s）。
+`npm run build` 里的 `vue-tsc` 仍卡在 3 个预存在类型错误，出包请用 `npx vite build` + `build-server.mjs`。

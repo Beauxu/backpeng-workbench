@@ -289,7 +289,7 @@ function terminalRunInstruction(
  * 模型完全可能"看见什么用什么"，把用户电脑上的任务丢到云电脑跑。
  * 这里在工具发现层直接剔掉不属于当前终端的 server，换终端 = 换一套工具。
  *
- * 只剔 box / hand 这两类会互相顶替的执行后端；workbench-control、
+ * 只剔 box / hand / server 这三类会互相顶替的执行后端；workbench-control、
  * ekko-studio-api 这类基础设施照常保留，避免把会话自身跑挂。
  */
 function scopeMcpServersByTerminal<T>(
@@ -297,10 +297,13 @@ function scopeMcpServersByTerminal<T>(
   terminal: 'server' | 'hand' | 'box' | undefined,
 ): Record<string, T> {
   if (!terminal) return servers
-  const kindOf = (name: string): 'box' | 'hand' | 'other' => {
+  const kindOf = (name: string): 'box' | 'hand' | 'server' | 'other' => {
     const bare = name.toLowerCase()
     if (bare === 'box' || bare.startsWith('box-') || bare.startsWith('box_')) return 'box'
     if (bare === 'hand' || bare.startsWith('hand-') || bare.startsWith('hand_')) return 'hand'
+    // server：工作台这台主机自己的 shell。切到「我的电脑」或「云电脑」时必须一起摘掉，
+    // 否则模型会在服务器上假装完成了用户本机的操作。
+    if (bare === 'server' || bare.startsWith('server-') || bare.startsWith('server_')) return 'server'
     return 'other'
   }
   const out: Record<string, T> = {}
@@ -309,6 +312,28 @@ function scopeMcpServersByTerminal<T>(
     if (kind === 'other' || kind === terminal) out[name] = config
   }
   return out
+}
+
+/**
+ * hand 挂在工作台能力中枢（workbench-control）里，不是独立 MCP server，所以上面
+ * 按 server 名做的终端隔离剃不掉那 9 个 hand__* 工具。这里补一刀：会话钉在
+ * 服务器 / 云电脑时，给能力中枢注入 WORKBENCH_HAND_SCOPE=off —— MCP 子进程每次
+ * run 现起，读到它就在 tools/list 里把 hand.* 摘掉，模型连工具名都看不见。
+ * 反向兜底（模型硬调）由 control/mcp_server.py 的 _call_capability 拒绝。
+ */
+function scopeWorkbenchHandTools<T>(
+  servers: Record<string, T>,
+  terminal: 'server' | 'hand' | 'box' | undefined,
+): Record<string, T> {
+  if (!terminal || terminal === 'hand') return servers
+  for (const [name, config] of Object.entries(servers)) {
+    if (!/^workbench[-_]control$/i.test(name)) continue
+    if (!config || typeof config !== 'object') return servers
+    const entry = config as { env?: Record<string, string> }
+    const env = entry.env && typeof entry.env === 'object' ? entry.env : {}
+    return { ...servers, [name]: { ...entry, env: { ...env, WORKBENCH_HAND_SCOPE: 'off' } } }
+  }
+  return servers
 }
 
 type ChatRunBridgeReadiness =
@@ -1932,7 +1957,10 @@ export class ChatRunSocket {
       ? resolveChatEkkoMcpServers(profile, data.mcpServers || data.mcp_servers) || {}
       : undefined
     const ekkoMcpServers = ekkoMcpServersUnscoped
-      ? scopeMcpServersByTerminal(ekkoMcpServersUnscoped, data.terminal)
+      ? scopeWorkbenchHandTools(
+        scopeMcpServersByTerminal(ekkoMcpServersUnscoped, data.terminal),
+        data.terminal,
+      )
       : ekkoMcpServersUnscoped
     // 用户在输入框里钉了具体某台 EkkoHand 设备时，必须把 device_id 交给模型，
     // 否则 hand 工具会走「第一台在线设备」，多机用户会把动作打到错的机器上。

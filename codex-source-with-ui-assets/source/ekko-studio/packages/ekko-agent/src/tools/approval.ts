@@ -279,11 +279,91 @@ export class EkkoToolApprovalService {
   }
 }
 
+/**
+ * hand：用户自己电脑上的执行端。工具由工作台能力中枢代理暴露，模型可见名是
+ * `hand__<method>`（协议层可能再包一层 `mcp__<server>__`）。
+ *
+ * 分级：读类（截图 / 列设备 / 列目录 / 读文件）没有副作用，每张截图都弹卡会把审批
+ * 变成噪音，直接放行；写与执行类（写文件 / 跑命令 / 点按输入）一律要问，
+ * key 按方法分组，所以会话内「都允许」只放行同一类动作，不会顺带放开脚本执行。
+ */
+const HAND_AUTO_APPROVED_METHODS = new Set(['screenshot', 'list_devices', 'fs_list', 'fs_read', 'app_list'])
+
+function handCommandPreview(method: string, input: Record<string, unknown>): string {
+  const pick = (key: string): string => String(input[key] ?? '').trim()
+  switch (method) {
+    case 'fs_list':
+    case 'fs_read':
+    case 'fs_write':
+      return pick('path')
+    case 'script_run': {
+      const cwd = pick('cwd')
+      const script = pick('script')
+      return cwd ? `${script}  (cwd: ${cwd})` : script
+    }
+    case 'input_click':
+      return `${pick('x')},${pick('y')}`
+    case 'input_type':
+      return pick('text')
+    case 'input_key':
+      return pick('keys')
+    default:
+      return ''
+  }
+}
+
+function handApprovalRequirement(
+  toolName: string,
+  input: Record<string, unknown>,
+): ToolApprovalRequirement | undefined {
+  const match = /^(?:mcp__[A-Za-z0-9_]+__)?hand__([A-Za-z0-9_]+)$/.exec(toolName)
+  if (!match) return undefined
+  const method = match[1]
+  if (HAND_AUTO_APPROVED_METHODS.has(method)) return undefined
+  const device = String(input.device ?? '').trim()
+  const detail = handCommandPreview(method, input)
+  return {
+    key: `hand:${method}`,
+    command: limitPreview(`@${device || '我的电脑'} · hand.${method}${detail ? ` ${detail}` : ''}`),
+    description: `runs hand.${method} on the user's own computer`,
+  }
+}
+
+/**
+ * server：工作台这台服务器自己的 shell，由能力中枢外的独立 MCP server 暴露，
+ * 模型可见名是 `server__<method>`。
+ *
+ * 分级和 hand 一致：`server__info` 只读免问；`server__exec` 能改配置、重启服务、
+ * 读写任意文件，一律弹卡。key 按方法分组，会话内「都允许」只放开 exec 这一类。
+ */
+const SERVER_AUTO_APPROVED_METHODS = new Set(['info'])
+
+function serverApprovalRequirement(
+  toolName: string,
+  input: Record<string, unknown>,
+): ToolApprovalRequirement | undefined {
+  const match = /^(?:mcp__[A-Za-z0-9_-]+__)?server__([A-Za-z0-9_]+)$/.exec(toolName)
+  if (!match) return undefined
+  const method = match[1]
+  if (SERVER_AUTO_APPROVED_METHODS.has(method)) return undefined
+  const command = String(input.command ?? '').trim()
+  const cwd = String(input.cwd ?? '').trim()
+  const detach = input.detach === true ? ' [detach]' : ''
+  const detail = command ? `${command}${cwd && cwd !== '/' ? `  (cwd: ${cwd})` : ''}${detach}` : ''
+  return {
+    key: `server:${method}`,
+    command: limitPreview(`@服务器 · server.${method}${detail ? ` ${detail}` : ''}`),
+    description: `runs server.${method} on the workbench host`,
+  }
+}
+
 export function toolApprovalRequirement(
   toolName: string,
   input: Record<string, unknown>,
 ): ToolApprovalRequirement | undefined {
   if (toolName === 'computer_use') return computerUseApproval(input)
+  if (toolName.includes('hand__')) return handApprovalRequirement(toolName, input)
+  if (toolName.includes('server__')) return serverApprovalRequirement(toolName, input)
   if (toolName === 'ekko_repair_database' && input.strategy === 'rebuild') {
     return {
       key: 'ekko:database-rebuild',
