@@ -11,6 +11,7 @@ import { ensureBusinessConsumers } from '../services/webhooks/business-consumers
 import { authorizeSessionShare, authorizeShareFile } from '../services/session-shares/access'
 import { sessionShareService } from '../services/session-shares/service'
 import { getSessionTaskPlans } from '../services/task-plans'
+import { clearSessionTerminalBinding, isSessionTerminalKind, saveSessionTerminalBinding } from '../repositories/session-terminal-store'
 import { getSessionTasks, listSessionTaskItems, removeSessionTask, setSessionTaskStatus, SessionTasksError } from '../services/session-tasks'
 import { historySessionSource, isBuiltinEkkoAgent } from '../contracts/history-source'
 import {
@@ -1567,6 +1568,7 @@ export async function remove(ctx: any) {
     return
   }
   deleteWorkspaceRunChangesForSession(sessionId)
+  clearSessionTerminalBinding(sessionId)
   if (existing) publishSessionRemoval(existing, 'deleted')
   ctx.body = { ok: true, deleted: Boolean(existing), hermes }
 }
@@ -1659,6 +1661,7 @@ export async function batchRemove(ctx: any) {
       const ok = localDeleteSession(id)
       if (ok) {
         deleteWorkspaceRunChangesForSession(id)
+        clearSessionTerminalBinding(id)
         publishSessionRemoval(existing!, 'deleted')
         results.deleted++
       } else {
@@ -1837,6 +1840,39 @@ export async function setApprovalMode(ctx: any) {
     approval_mode: mode,
   })
   ctx.body = { ok: true, approval_mode: mode }
+}
+
+/**
+ * 会话执行终端（server / hand / box）。
+ *
+ * 前端切换终端时立刻打这里，服务端记录随之覆盖 —— 不依赖下一轮 run 携带 terminal，
+ * 后台继续、旧页面、别的客户端都能拿到"最近一次"的选择。切换本身不受限制，
+ * 这里只是一个"下次没带参数时用哪个"的记忆。
+ */
+export async function setTerminal(ctx: any) {
+  const existing = localGetSession(ctx.params.id)
+  if (!existing) {
+    ctx.status = 404
+    ctx.body = { error: 'Session not found' }
+    return
+  }
+  if (denySessionAccess(ctx, existing)) return
+
+  const body = (ctx.request.body || {}) as { terminal?: unknown; deviceId?: unknown; device_id?: unknown }
+  if (!isSessionTerminalKind(body.terminal)) {
+    ctx.status = 400
+    ctx.body = { error: "terminal must be 'server', 'hand' or 'box'" }
+    return
+  }
+  const rawDevice = body.deviceId ?? body.device_id
+  const deviceId = typeof rawDevice === 'string' && rawDevice.trim() ? rawDevice.trim() : null
+  saveSessionTerminalBinding({
+    sessionId: ctx.params.id,
+    terminal: body.terminal,
+    deviceId,
+    profile: existing.profile || '',
+  })
+  ctx.body = { ok: true, terminal: body.terminal, device_id: deviceId }
 }
 
 export async function setWorkspace(ctx: any) {

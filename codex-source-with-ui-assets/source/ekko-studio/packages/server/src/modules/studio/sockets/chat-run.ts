@@ -63,6 +63,7 @@ import {
 } from '../repositories/session-message-variants'
 import { listWorkspaceRunChangesForAssistantMessages } from '../repositories/workspace-run-changes-store'
 import { getSessionCategory } from '../repositories/session-category-store'
+import { resolveSessionTerminal, type SessionTerminalKind } from '../repositories/session-terminal-store'
 import { getActiveProfileName, getProfileDir, listProfileNamesFromDisk } from '../public/profile-config'
 import {
   getChatCodingAgentMcpServers,
@@ -275,9 +276,9 @@ function terminalRunInstruction(
 ): string {
   if (!terminal || source === 'workflow' || source === 'group_chat') return ''
   const rules: Record<'server' | 'hand' | 'box', string> = {
-    hand: 'Session execution target is locked to the user\'s OWN COMPUTER (EkkoHand device). Do every device action through the hand_* tools (hand.list_devices, hand.screenshot and the rest of that family). If no hand device is online, say so plainly and stop — do not silently fall back to the server or the cloud computer.',
+    hand: 'Session execution target is locked to the user\'s OWN COMPUTER (EkkoHand device). Do every device action through the hand__* MCP tools (hand__list_devices, hand__screenshot and the rest of that family). If no hand device is online, say so plainly and stop — do not silently fall back to the server or the cloud computer.',
     box: 'Session execution target is locked to the CLOUD COMPUTER (the small box). Do device actions through the box_* tools. Do not substitute hand_* or local server tools for these steps. If the box is offline, say so plainly and stop instead of falling back silently.',
-    server: 'Session execution target is locked to the SERVER (this workbench host). Use the server-side tools (workbench_control_*). Do not act on the user\'s personal computer or the cloud computer unless the user explicitly switches the target.',
+    server: 'Session execution target is locked to the SERVER (this workbench host). Use the server__* shell tools (server__info, server__exec) and the workbench_control_* host tools. Do not act on the user\'s personal computer or the cloud computer unless the user explicitly switches the target.',
   }
   return [`The user pinned this session's execution target to "${terminal}".`, rules[terminal]].join(' ')
 }
@@ -1956,20 +1957,35 @@ export class ChatRunSocket {
     const ekkoMcpServersUnscoped = isPersonSession(data.session_id) ? {} : isEkkoAgentExecution(data)
       ? resolveChatEkkoMcpServers(profile, data.mcpServers || data.mcp_servers) || {}
       : undefined
+    // P3-B：本轮没带 terminal 时沿用会话上次的选择，从没有过则保守取 server。
+    // 直聊类 run 才参与记忆；workflow / group_chat 保持原样（不传就不收窄）。
+    const terminalScope = resolveSessionTerminal({
+      sessionId: data.session_id,
+      requested: data.terminal,
+      deviceId: data.terminal_device,
+      profile,
+      // 只有工作台自己的直聊会话参与记忆：person 会话、工作流、群聊都没这个概念，
+      // 传了值照旧生效，没传就维持原来的"不收窄、不注入"。
+      sticky: ekkoMcpServersUnscoped !== undefined
+        && !isPersonSession(data.session_id)
+        && surface !== 'workflow'
+        && surface !== 'group_chat',
+    })
+    const effectiveTerminal = terminalScope.terminal
     const ekkoMcpServers = ekkoMcpServersUnscoped
       ? scopeWorkbenchHandTools(
-        scopeMcpServersByTerminal(ekkoMcpServersUnscoped, data.terminal),
-        data.terminal,
+        scopeMcpServersByTerminal(ekkoMcpServersUnscoped, effectiveTerminal),
+        effectiveTerminal,
       )
       : ekkoMcpServersUnscoped
     // 用户在输入框里钉了具体某台 EkkoHand 设备时，必须把 device_id 交给模型，
     // 否则 hand 工具会走「第一台在线设备」，多机用户会把动作打到错的机器上。
-    if (data.terminal === 'hand' && data.terminal_device) {
-      const pinned = String(data.terminal_device).trim()
+    if (effectiveTerminal === 'hand' && terminalScope.deviceId) {
+      const pinned = String(terminalScope.deviceId).trim()
       if (pinned) {
         const deviceInstruction = [
           '本会话已由用户钉死执行设备：EkkoHand 的 device_id 是 ' + pinned + '。',
-          '调用 hand.* 工具（例如 hand.screenshot）时必须显式传 device_id 参数（或 device 参数）为该值，',
+          '调用 hand__* 工具（例如 hand__screenshot）时必须显式传 device_id 参数（或 device 参数）为该值，',
           '不要依赖「默认第一台在线设备」；如果该设备不在线，直接如实报告并停止，改派到别的机器要用户自己确认。',
           '服务器终端（shell/文件类工具）与云电脑工具不受此限制。',
         ].join('')
@@ -2001,7 +2017,7 @@ export class ChatRunSocket {
     if (healthInstruction) {
       data.instructions = [String(data.instructions || '').trim(), healthInstruction].filter(Boolean).join('\n\n')
     }
-    const terminalInstruction = terminalRunInstruction(data.terminal, surface)
+    const terminalInstruction = terminalRunInstruction(effectiveTerminal, surface)
     if (terminalInstruction) {
       data.instructions = [String(data.instructions || '').trim(), terminalInstruction].filter(Boolean).join('\n\n')
     }

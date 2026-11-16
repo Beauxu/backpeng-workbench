@@ -665,6 +665,28 @@ export async function setSessionApprovalMode(id: string, approvalMode: 'manual' 
   }
 }
 
+/**
+ * 把会话的执行终端选择同步到服务端。
+ *
+ * localStorage 只对当前浏览器有效，服务端这份记录用于"某次 run 没带 terminal 时"
+ * 的缺省（后台继续、旧页面、别的客户端），不改变切换本身的即时性。
+ */
+export async function setSessionTerminalBinding(
+  id: string,
+  terminal: 'server' | 'hand' | 'box',
+  deviceId?: string | null,
+): Promise<boolean> {
+  try {
+    await request(`/api/studio/sessions/${encodeURIComponent(id)}/terminal`, {
+      method: 'POST',
+      body: JSON.stringify({ terminal, deviceId: deviceId || null }),
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function setSessionWorkspace(id: string, workspace: string | null): Promise<boolean> {
   try {
     await request(`/api/studio/sessions/${id}/workspace`, {

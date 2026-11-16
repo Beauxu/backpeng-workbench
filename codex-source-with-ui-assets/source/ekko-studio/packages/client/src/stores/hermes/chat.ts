@@ -14,7 +14,7 @@ import { isKnownEkkoSessionCommand } from '@/utils/hermes/bridge-session-command
 import { normalizeRunUsage, type RunUsageSummary } from '@/utils/run-usage'
 import { mergeTaskPlanMessages, type TaskPlanSnapshot } from '@/utils/task-plan'
 import { startRunViaSocket, onUnobservedRunStarted, resumeSession, registerSessionHandlers, unregisterSessionHandlers, getChatRunSocket, respondToolApproval, onPeerUserMessage, onSessionCommand, onSessionTitleUpdated, onSessionWorkspaceUpdated, onSessionSettingsUpdated, onRunUsageUpdated, respondClarify, type ChatRunTransport, type RunEvent, type ResumeSessionPayload, type StartRunRequest, type ContentBlock as ContentBlockImport } from '@/api/studio/chat'
-import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPushEnabled as persistSessionPushEnabled, setSessionApprovalMode as persistSessionApprovalMode, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
+import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPushEnabled as persistSessionPushEnabled, setSessionApprovalMode as persistSessionApprovalMode, setSessionTerminalBinding as persistSessionTerminalBinding, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
 import { getActiveProfileName } from '@/api/client'
 import { onAuthInvalidated } from '@/api/auth-invalidation'
 import { inferCodingAgentApiMode, normalizeCodingAgentApiMode, type ChatCodingAgentId } from '@/api/coding-agents'
@@ -1552,6 +1552,18 @@ function createChatState(scopedSessionId?: string) {
   const pushEnabledConfirmedValues = new Map<string, boolean>()
 
   // ── 会话级执行终端锚定 ────────────────────────────────────────────────
+  // Hermes 会话没有 approval_mode 列（那是 Ekko Agent 的），它的「免审批」由
+  // /yolo 命令控制（Hermes 侧同一套 per-session YOLO 开关）。这里记住每会话的
+  // 真实状态：只认服务端 session.command 事件回传的 enabled，不在前端猜。
+  const sessionYolo = ref<Record<string, boolean>>({})
+  function isSessionYolo(sessionId?: string | null): boolean {
+    return Boolean(sessionId && sessionYolo.value[sessionId])
+  }
+  function toggleSessionYolo(sessionId?: string | null) {
+    if (!sessionId) return
+    void sendMessage('/yolo')
+  }
+
   // 用户可在输入框那一排选择这条会话在哪台机器上执行：本机服务器 / 自己的电脑 / 云电脑。
   // 绑定按 session 存并落 localStorage，刷新后仍然记得。
   const TERMINAL_STORAGE_KEY = 'ekko.session.terminal.v1'
@@ -1633,6 +1645,9 @@ function createChatState(scopedSessionId?: string) {
         localStorage.setItem(TERMINAL_DEVICE_STORAGE_KEY, JSON.stringify(nextDevices))
       }
     } catch {}
+    // 账本同步到服务端：某次 run 没带 terminal（后台继续、旧页面）时，
+    // 服务端用这里的"最近一次"，别掉回"三套执行工具全放"。失败不影响本地切换。
+    void persistSessionTerminalBinding(sessionId, terminal, terminal === 'hand' ? deviceId : null)
   }
 
   function beginMessageLoad(sessionId: string, requestSequence: number) {
@@ -3373,6 +3388,10 @@ function createChatState(scopedSessionId?: string) {
         }
       }
       return
+    }
+
+    if (action === 'yolo') {
+      sessionYolo.value = { ...sessionYolo.value, [sid]: (evt as any).enabled === true }
     }
 
     if (action === 'title' && target && typeof (evt as any).title === 'string') {
@@ -6170,6 +6189,9 @@ function createChatState(scopedSessionId?: string) {
     deleteSession,
     archiveSession,
     sendMessage,
+    sessionYolo,
+    isSessionYolo,
+    toggleSessionYolo,
     stopStreaming,
     respondApproval,
     respondApprovalFor,
