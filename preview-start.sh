@@ -106,6 +106,16 @@ elif [ ! -f /root/.ekkohand/device.json ]; then
   echo "[preview] 提示：/root/.ekkohand/device.json 不存在，hand 设备需重新配对"
 fi
 
+# 3.5) OKX 因子影子扫描（2026-11-20 从生产 47.88.53.79 迁出）
+# 只读观测任务，三个间隔（5m/15m/24h）由 runner.py 并行调度；数据与全量历史都在本地，
+# 生产通过 https://preview.backpeng.cv/api/shadow/* 只读，不落盘。
+SHADOW_DIR="$ROOT/trading-shadow"
+if [ -f "$SHADOW_DIR/runner.py" ] && ! pgrep -f "[t]rading-shadow/runner.py" >/dev/null 2>&1; then
+  echo "[preview] 启动因子扫描 runner"
+  ( cd "$SHADOW_DIR" && setsid python3 "$SHADOW_DIR/runner.py" >> runner.out 2>&1 & )
+  sleep 2
+fi
+
 # 4) cloudflared 隧道（指向工作台；/ekko/ 由工作台反代到 18782）
 # 首选固定域名的 named tunnel：地址恒为 https://preview.backpeng.cv/，
 # tunnel id 8e3a912b-b19b-444e-86e6-b4c3fbffb4cd，配置在 /root/.cloudflared/config.yml。

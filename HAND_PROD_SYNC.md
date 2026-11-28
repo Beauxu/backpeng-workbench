@@ -80,3 +80,20 @@
   手动改成 15 项会「显示支持但调用 unknown method」，故不改）
 - 回滚：`mv dist/client.old-20261116T1240 dist/client` + `cp backups/p2b-<ts>/hub.py /srv/workbench/hand/hub.py`
   → `systemctl restart ekko-hand-hub`
+
+## 2026-11-17 控件级定位（UIA）同步
+
+- 改动文件（纯增量，只动版本号行）：
+  `control/manifest.py` 1.3.0→1.4.0（+4 个 capability），
+  `control/handlers.py`（+4 个 handler，`hand.ui_invoke` 带 diff/dry_run），
+  `hand/mcp_server.py` 0.2.0→0.3.0（+4 条 TOOL_NAMES）。
+- 备份：`/srv/workbench/backups/hand-ui-20261117T045041Z`（三文件原样）。
+- 流程：scp 到 `*.py.new` → md5 三处对齐（274d3e44…/8568874a…/7faf3ba7…）→
+  `py_compile` 通过 → mv 替换 → `systemctl restart wb-stack`（12:51:20 CST）。
+- 验证：`wb-stack` active；41389 → 200；manifest `version 1.4.0 / 40 项`，
+  含 `hand.window_list|ui_tree|ui_find|ui_invoke`；hand MCP server `tools/list` 21 个，
+  含 `list_windows|ui_tree|find_element|ui_action`；Ekko 18782 → 200；OpenList 5244 在；
+  hub `{"ok": true, "devices": 1, "online": 1}`。
+- 回滚：从备份目录覆盖回三文件，再 `systemctl restart wb-stack`。
+- 注意：`ui.*` 只在 Windows 客户端生效（agent ≥1.1.9）；当前唯一在线设备是
+  容器虚拟桌面（Linux），调用会返回「设备不支持的方法」。

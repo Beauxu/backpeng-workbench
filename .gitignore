@@ -75,3 +75,9 @@ codex-source-with-ui-assets/source/ekko-dist-client-bak-*/
 # 本地签名材料（p12/证书/密码），绝不入库
 hand/mac/.signing/
 backon-signing/
+
+# ---- 因子影子扫描：本地运行数据，不入库 ----
+trading-shadow/
+
+# ---- 发布包（生产部署产物）----
+deploy/hand-*/
