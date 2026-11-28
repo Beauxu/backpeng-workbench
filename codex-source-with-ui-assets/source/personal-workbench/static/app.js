@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261116-ui34';
+  const ASSET_VERSION = '20261118c';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -1503,14 +1503,15 @@
   window.addEventListener('studio-theme-change',()=>{
     const mode=document.documentElement.dataset.wbThemePreference;if(mode)applyWorkbenchTheme(mode,{fromSync:true});
   });
-  // ── 我的电脑（EkkoHand 设备）────────────────────────────────
+  // ── 我的电脑（Backon 设备）────────────────────────────────
   // 只读展示 + 配对码 + 解绑。设备名/在线状态来自本机 hand hub，永远不透出令牌。
   const HAND_COPY = {
     'zh-CN': {
-      title:'我的电脑', sub:'已配对的电脑（EkkoHand）。配对之后，AI 才能在这台电脑上截屏、操作界面。',
-      code:'配对码', codeIdle:'当前没有有效配对码', codeHint:'在这台电脑上打开 EkkoHand，输入下面这 6 位数字。10 分钟内有效，用过一次即失效。',
+      title:'我的电脑', sub:'已配对的电脑（Backon）。配对之后，AI 才能在这台电脑上截屏、操作界面。',
+      code:'配对码', codeIdle:'当前没有有效配对码', codeHint:'在这台电脑上打开 Backon，输入下面这 6 位数字。10 分钟内有效，用过一次即失效。',
       newCode:'生成配对码', refresh:'换一个', codeMinutes:'{n} 分钟后失效',
-      devices:'已配对设备', empty:'还没有配对任何电脑。先在上面生成配对码，再在电脑上的 EkkoHand 里输入。',
+      codeTtl:'{v} 后失效', codeExpired:'已失效',
+      devices:'已配对设备', empty:'还没有配对任何电脑。先在上面生成配对码，再在电脑上的 Backon 里输入。',
       online:'在线', offline:'离线', never:'从未上线', lastSeen:'最后在线',
       rename:'改名', renamePrompt:'给这台电脑起个名字（例如 MacBook Pro）：', renameEmpty:'名字不能为空',
       forget:'解绑', forgetConfirm:'解绑后这台电脑的令牌立即作废，需要重新配对。确定解绑？',
@@ -1519,10 +1520,11 @@
       agoSec:'{n} 秒前', agoMin:'{n} 分钟前', agoHour:'{n} 小时前', agoDay:'{n} 天前'
     },
     en: {
-      title:'My computers', sub:'Paired computers (EkkoHand). Only after pairing can the AI take screenshots and drive the UI there.',
-      code:'Pairing code', codeIdle:'No active pairing code', codeHint:'Open EkkoHand on that computer and type the 6 digits below. Valid for 10 minutes, single use.',
+      title:'My computers', sub:'Paired computers (Backon). Only after pairing can the AI take screenshots and drive the UI there.',
+      code:'Pairing code', codeIdle:'No active pairing code', codeHint:'Open Backon on that computer and type the 6 digits below. Valid for 10 minutes, single use.',
       newCode:'Generate code', refresh:'New code', codeMinutes:'expires in {n} min',
-      devices:'Paired devices', empty:'No computer paired yet. Generate a code above, then type it in EkkoHand on that computer.',
+      codeTtl:'expires in {v}', codeExpired:'expired',
+      devices:'Paired devices', empty:'No computer paired yet. Generate a code above, then type it in Backon on that computer.',
       online:'online', offline:'offline', never:'never seen', lastSeen:'last seen',
       rename:'Rename', renamePrompt:'Name this computer (e.g. MacBook Pro):', renameEmpty:'Name cannot be empty',
       forget:'Unpair', forgetConfirm:'Unpairing revokes this computer\u2019s token immediately; it will need to pair again. Continue?',
@@ -1618,6 +1620,15 @@
     const handDevicesBox=$('[data-hand-devices]');
     if(handDevicesBox){
       const codeRow=$('[data-hand-paircode]');
+      let codeExpiresAt=0, codeTimer=null;
+      const fmtLeft=sec=>{const m=Math.floor(sec/60),ss=String(sec%60).padStart(2,'0');return `${m}:${ss}`;};
+      const paintTtl=()=>{
+        const el=codeRow&&codeRow.querySelector('.hand-code-ttl');
+        if(!el)return;
+        const left=Math.max(0,Math.round((codeExpiresAt-Date.now())/1000));
+        el.textContent=left>0?hcVar('codeTtl','v',fmtLeft(left)):hc('codeExpired');
+        el.classList.toggle('is-expired',left<=0);
+      };
       const paintCode=info=>{
         if(!codeRow)return;
         if(info&&info.hub_error){
@@ -1625,12 +1636,22 @@
           return;
         }
         const code=String((info&&info.code)||'');
-        const mins=Math.max(0,Math.floor(((info&&info.expires_in)||0)/60));
+        const secs=Math.max(0,Math.round(Number(info&&info.expires_in)||0));
+        codeExpiresAt=code&&secs>0?Date.now()+secs*1000:0;
         const pretty=code.replace(/^(\d{3})(\d{3})$/,'$1 $2');
         codeRow.innerHTML=`<div class="settings-row-copy"><strong>${esc(hc('code'))}</strong><small>${esc(hc('codeHint'))}</small></div>`
-          +(code?`<div class="hand-code">${esc(pretty)}</div><span class="hand-code-ttl">${esc(hcVar('codeMinutes','n',mins))}</span>`
+          +(code?`<div class="hand-code">${esc(pretty)}</div><span class="hand-code-ttl">${esc(codeExpiresAt?hcVar('codeTtl','v',fmtLeft(secs)):hc('codeTtl','v','0:00'))}</span>`
                  :`<span class="hand-code-empty">${esc(hc('codeIdle'))}</span>`)
           +`<button type="button" class="button subtle small" data-hand-newcode>${esc(code?hc('refresh'):hc('newCode'))}</button>`;
+        if(codeTimer){clearInterval(codeTimer);codeTimer=null;}
+        if(code&&codeExpiresAt){
+          paintTtl();
+          codeTimer=setInterval(()=>{
+            if(!document.contains(codeRow)){clearInterval(codeTimer);codeTimer=null;return;}
+            paintTtl();
+            if(Date.now()>=codeExpiresAt){clearInterval(codeTimer);codeTimer=null;}
+          },1000);
+        }
         const btn=codeRow.querySelector('[data-hand-newcode]');
         if(btn)btn.addEventListener('click',async()=>{
           btn.disabled=true;

@@ -1,0 +1,25 @@
+EkkoHand Android 签名材料（2026-11-17 生成）
+=============================================
+
+文件
+  ekkohand-release.p12        PKCS12 密钥库（别名 ekkohand）
+  ekkohand-release.p12.b64    上面那个文件的 base64（单行，用于 GitHub Secret）
+
+密码（keyPassword 与 storePassword 相同）
+  A9o4tp5yFAtZAco5xYsEu4pHlvfu
+
+GitHub Secrets 怎么填
+  仓库 → Settings → Secrets and variables → Actions → New repository secret
+
+  ANDROID_KEYSTORE_B64      = ekkohand-release.p12.b64 的全部内容（一整行）
+  ANDROID_KEYSTORE_PASSWORD = A9o4tp5yFAtZAco5xYsEu4pHlvfu
+  ANDROID_KEY_ALIAS         = ekkohand
+
+填完后直接跑 Build Android APK 工作流，产出的是 release 签名 APK，
+以后每次升级都能直接覆盖安装，不用卸载。
+
+注意事项
+  · 这套 key 只能你自己留一份备份（密码管理器 / 加密盘）。
+    丢了就再也签不出同身份的升级包，用户只能卸载重装。
+  · 不要把 .p12 或密码提交到任何仓库、不要贴到公开地方。
+  · 证书有效期 27 年（到 2053），够用。

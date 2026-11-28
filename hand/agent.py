@@ -38,20 +38,25 @@ import time
 import urllib.error
 import urllib.request
 
-DEFAULT_HUB = os.environ.get("HAND_HUB_URL", "http://47.88.53.79/hand")
+DEFAULT_HUB = os.environ.get("HAND_HUB_URL", "https://47.88.53.79/hand")
 DEFAULT_STATE = os.path.expanduser("~/.backon/device.json")
 LEGACY_STATE = os.path.expanduser("~/.ekkohand/device.json")  # 旧名时期的位置，只读兼容
 STATE_PATH = DEFAULT_STATE
 POLL_WAIT = 25.0
 # 心跳里上报的版本号：CI 打包时用 BACKON_VERSION 注入 tag，本地跑就用默认值。
-APP_VERSION = os.environ.get("BACKON_VERSION") or "1.1.8"
+APP_VERSION = os.environ.get("BACKON_VERSION") or "1.1.9"
 
 
-LOG_PATH = (
-    os.path.join(os.path.expanduser("~/Library/Logs"), "Backon.log")
-    if sys.platform == "darwin"
-    else os.path.join(tempfile.gettempdir(), "backon.log")
-)
+def _default_log_path() -> str:
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~/Library/Logs"), "Backon.log")
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/AppData/Local")
+        return os.path.join(base, "Backon", "Backon.log")
+    return os.path.join(tempfile.gettempdir(), "backon.log")
+
+
+LOG_PATH = _default_log_path()
 
 
 def log(msg: str) -> None:
@@ -194,6 +199,489 @@ _KEYCODES_MAC = {
 _MODS_MAC = {"cmd": 55, "command": 55, "shift": 56, "alt": 58, "option": 58,
              "ctrl": 59, "control": 59, "fn": 63}
 
+# ── Windows 输入注入 ─────────────────────────────────────────
+# 直接调 user32.SendInput：不依赖 pyautogui / pywinauto，打包体积和运行时都小。
+_WIN_VK = {
+    "return": 0x0D, "enter": 0x0D, "tab": 0x09, "space": 0x20,
+    "escape": 0x1B, "esc": 0x1B, "delete": 0x08, "backspace": 0x08,
+    "forwarddelete": 0x2E, "insert": 0x2D, "capslock": 0x14,
+    "printscreen": 0x2C, "pause": 0x13,
+    "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
+    "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
+    "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73, "f5": 0x74, "f6": 0x75,
+    "f7": 0x76, "f8": 0x77, "f9": 0x78, "f10": 0x79, "f11": 0x7A, "f12": 0x7B,
+}
+_WIN_MODS = {"cmd": 0x5B, "command": 0x5B, "win": 0x5B, "super": 0x5B,
+             "shift": 0x10, "alt": 0x12, "option": 0x12,
+             "ctrl": 0x11, "control": 0x11}
+
+
+class _WinInput:
+    """Windows 鼠标/键盘注入（SendInput）。坐标按虚拟桌面归一化，多屏也对得上。
+
+    截图走 ImageGrab(all_screens=True)，坐标原点同样是虚拟桌面左上角，
+    所以模型看图和点坐标是同一套坐标系。
+    """
+
+    INPUT_MOUSE = 0
+    INPUT_KEYBOARD = 1
+    MOVE, DOWN, UP, WHEEL = 0x0001, 0x0002, 0x0004, 0x0800
+    ABSOLUTE, VIRTUALDESK = 0x8000, 0x4000
+    KEYUP, UNICODE = 0x0002, 0x0004
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        ulong_ptr = ctypes.c_size_t
+
+        class MOUSEINPUT(ctypes.Structure):
+            _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
+                        ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("dwExtraInfo", ulong_ptr)]
+
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD),
+                        ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                        ("dwExtraInfo", ulong_ptr)]
+
+        class HARDWAREINPUT(ctypes.Structure):
+            _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD),
+                        ("wParamH", wintypes.WORD)]
+
+        class INPUT(ctypes.Structure):
+            class _U(ctypes.Union):
+                _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
+
+            _anonymous_ = ("u",)
+            _fields_ = [("type", wintypes.DWORD), ("u", _U)]
+
+        self._ct = ctypes
+        self._INPUT, self._MOUSEINPUT, self._KEYBDINPUT = INPUT, MOUSEINPUT, KEYBDINPUT
+        self.user32 = ctypes.WinDLL("user32", use_last_error=True)
+        self.user32.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
+        self.user32.SendInput.restype = wintypes.UINT
+
+    def _send(self, *inputs) -> None:
+        batch = (self._INPUT * len(inputs))(*inputs)
+        sent = self.user32.SendInput(len(inputs), batch, self._ct.sizeof(self._INPUT))
+        if sent != len(inputs):
+            err = self._ct.get_last_error()
+            raise RuntimeError(
+                f"SendInput 只送达 {sent}/{len(inputs)}（WinError={err}；"
+                "目标程序以管理员运行时，本程序也需要同样权限）")
+
+    def _mouse(self, flags: int, x: int = 0, y: int = 0, data: int = 0) -> None:
+        inp = self._INPUT()
+        inp.type = self.INPUT_MOUSE
+        inp.mi = self._MOUSEINPUT(x, y, data & 0xFFFFFFFF, flags, 0, 0)
+        self._send(inp)
+
+    def _kb(self, vk: int, flags: int) -> None:
+        inp = self._INPUT()
+        inp.type = self.INPUT_KEYBOARD
+        inp.ki = self._KEYBDINPUT(vk & 0xFFFF, 0, flags, 0, 0)
+        self._send(inp)
+
+    def _norm(self, x: int, y: int) -> tuple[int, int]:
+        u = self.user32
+        vx, vy = u.GetSystemMetrics(76), u.GetSystemMetrics(77)      # 虚拟桌面原点
+        vw, vh = u.GetSystemMetrics(78), u.GetSystemMetrics(79)      # 虚拟桌面尺寸
+        if vw <= 1 or vh <= 1:
+            vw, vh, vx, vy = u.GetSystemMetrics(0), u.GetSystemMetrics(1), 0, 0
+        nx = int(round((x - vx) * 65535 / max(vw - 1, 1)))
+        ny = int(round((y - vy) * 65535 / max(vh - 1, 1)))
+        return max(0, min(nx, 65535)), max(0, min(ny, 65535))
+
+    def click(self, x: int, y: int) -> None:
+        nx, ny = self._norm(x, y)
+        base = self.MOVE | self.ABSOLUTE | self.VIRTUALDESK
+        self._mouse(base, nx, ny)
+        self._mouse(base | self.DOWN, nx, ny)
+        self._mouse(base | self.UP, nx, ny)
+
+    def drag(self, x1: int, y1: int, x2: int, y2: int, steps: int) -> None:
+        base = self.MOVE | self.ABSOLUTE | self.VIRTUALDESK
+        nx, ny = self._norm(x1, y1)
+        self._mouse(base, nx, ny)
+        self._mouse(base | self.DOWN, nx, ny)
+        for i in range(1, steps + 1):
+            mx = int(round(x1 + (x2 - x1) * i / steps))
+            my = int(round(y1 + (y2 - y1) * i / steps))
+            nx, ny = self._norm(mx, my)
+            self._mouse(base, nx, ny)
+            time.sleep(0.012)
+        nx, ny = self._norm(x2, y2)
+        self._mouse(base | self.UP, nx, ny)
+
+    def scroll(self, amount: int) -> None:
+        # 协议：正数向下。Windows 正 delta 向上，所以取负。
+        self._mouse(self.WHEEL, 0, 0, (-120 * amount) & 0xFFFFFFFF)
+
+    def type_text(self, text: str) -> None:
+        data = text.encode("utf-16-le")
+        batch: list = []
+        for i in range(0, len(data), 2):
+            code = int.from_bytes(data[i:i + 2], "little")
+            for flags in (self.UNICODE, self.UNICODE | self.KEYUP):
+                inp = self._INPUT()
+                inp.type = self.INPUT_KEYBOARD
+                inp.ki = self._KEYBDINPUT(0, code, flags, 0, 0)
+                batch.append(inp)
+        for i in range(0, len(batch), 200):     # 一次别塞太多，避免 SendInput 拒绝
+            self._send(*batch[i:i + 200])
+
+    def key(self, vk: int, mods: list[int]) -> None:
+        for m in mods:
+            self._kb(m, 0)
+        self._kb(vk, 0)
+        self._kb(vk, self.KEYUP)
+        for m in reversed(mods):
+            self._kb(m, self.KEYUP)
+
+
+_WIN_INPUT: _WinInput | None = None
+
+
+def _win_input() -> _WinInput:
+    global _WIN_INPUT
+    if _WIN_INPUT is None:
+        _WIN_INPUT = _WinInput()
+    return _WIN_INPUT
+
+# ── Windows 控件级定位（UIA）──────────────────────────────────
+# 坐标点击在 DPI/缩放变化时会飘，也不认识“按钮叫什么”。UIA 能按名字 /
+# AutomationId 找到控件，拿准确矩形再点，或者直接 Invoke。
+# 实现借系统自带的 .NET UIA（PowerShell 5.1 里 Add-Type 即可），
+# 不引 pywinauto / pywin32，打包体积不变。
+_PS_PRELUDE = r"""$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+
+function Get-Target([int]$procId, [string]$title) {
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  if ($procId -gt 0) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition(
+      [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $procId)
+    $hit = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+    if ($hit) { return $hit }
+  }
+  if ($title) {
+    foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children,
+             [System.Windows.Automation.Condition]::TrueCondition)) {
+      if ($w.Current.Name -like "*$title*") { return $w }
+    }
+  }
+  return $null
+}
+
+function Get-MatchCond([string]$name, [string]$aid) {
+  $list = New-Object System.Collections.ArrayList
+  if ($name) {
+    [void]$list.Add((New-Object System.Windows.Automation.PropertyCondition(
+      [System.Windows.Automation.AutomationElement]::NameProperty, $name)))
+  }
+  if ($aid) {
+    [void]$list.Add((New-Object System.Windows.Automation.PropertyCondition(
+      [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aid)))
+  }
+  if ($list.Count -eq 0) { return [System.Windows.Automation.Condition]::TrueCondition }
+  if ($list.Count -eq 1) { return $list[0] }
+  $arr = $list.ToArray()
+  return New-Object System.Windows.Automation.AndCondition([System.Windows.Automation.Condition[]]$arr)
+}
+
+function Convert-El($el) {
+  $c = $el.Current
+  $r = $c.BoundingRectangle
+  $o = [ordered]@{
+    name = $c.Name
+    control_type = ($c.ControlType.ProgrammaticName -replace '^ControlType\.', '')
+    automation_id = $c.AutomationId
+    class = $c.ClassName
+    enabled = $c.IsEnabled
+    x = [int]$r.X; y = [int]$r.Y; w = [int]$r.Width; h = [int]$r.Height
+    cx = [int]($r.X + $r.Width / 2); cy = [int]($r.Y + $r.Height / 2)
+    patterns = @()
+  }
+  $pat = @()
+  foreach ($p in $c.GetSupportedPatterns()) {
+    $pat += ($p.ProgrammaticName -replace '^Pattern\.', '')
+  }
+  $o.patterns = $pat
+  return $o
+}
+"""
+
+_PS_TREE = _PS_PRELUDE + r"""
+$out = $env:UIA_OUT
+$procId = 0; [void][int]::TryParse($env:UIA_PID, [ref]$procId)
+$depth = 3; [void][int]::TryParse($env:UIA_DEPTH, [ref]$depth)
+$maxNodes = 400; [void][int]::TryParse($env:UIA_MAXNODES, [ref]$maxNodes)
+
+$target = Get-Target $procId $env:UIA_TITLE
+if (-not $target) {
+  @{ error = '没找到窗口：先用 window.list 看 pid/title（标题支持模糊匹配）' } |
+    ConvertTo-Json -Compress | Out-File -LiteralPath $out -Encoding utf8
+  exit 0
+}
+
+$script:count = 0
+function Walk($el, $d) {
+  if ($script:count -ge $maxNodes) { return $null }
+  $script:count++
+  $node = Convert-El $el
+  if ($d -lt $depth) {
+    $kids = @()
+    foreach ($ch in $el.FindAll([System.Windows.Automation.TreeScope]::Children,
+             [System.Windows.Automation.Condition]::TrueCondition)) {
+      $child = Walk $ch ($d + 1)
+      if ($child) { $kids += $child }
+    }
+    if ($kids.Count -gt 0) { $node['children'] = $kids }
+  }
+  return $node
+}
+
+$tree = Walk $target 0
+@{ window = @{ name = $target.Current.Name; pid = $target.Current.ProcessId };
+   nodes = $script:count; tree = $tree } |
+  ConvertTo-Json -Depth 24 -Compress | Out-File -LiteralPath $out -Encoding utf8
+"""
+
+_PS_FIND = _PS_PRELUDE + r"""
+$out = $env:UIA_OUT
+$procId = 0; [void][int]::TryParse($env:UIA_PID, [ref]$procId)
+$limit = 20; [void][int]::TryParse($env:UIA_LIMIT, [ref]$limit)
+$wantType = $env:UIA_CT
+
+$target = Get-Target $procId $env:UIA_TITLE
+if (-not $target) {
+  @{ error = '没找到窗口：先用 window.list 看 pid/title' } |
+    ConvertTo-Json -Compress | Out-File -LiteralPath $out -Encoding utf8
+  exit 0
+}
+
+$cond = Get-MatchCond $env:UIA_NAME $env:UIA_AID
+$hits = $target.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+$rows = @()
+foreach ($h in $hits) {
+  $o = Convert-El $h
+  if ($wantType -and $o.control_type -ne $wantType) { continue }
+  $rows += $o
+  if ($rows.Count -ge $limit) { break }
+}
+@{ window = @{ name = $target.Current.Name; pid = $target.Current.ProcessId };
+   count = $rows.Count; matches = $rows } |
+  ConvertTo-Json -Depth 6 -Compress | Out-File -LiteralPath $out -Encoding utf8
+"""
+
+_PS_INVOKE = _PS_PRELUDE + r"""
+$out = $env:UIA_OUT
+$procId = 0; [void][int]::TryParse($env:UIA_PID, [ref]$procId)
+
+$target = Get-Target $procId $env:UIA_TITLE
+if (-not $target) {
+  @{ error = '没找到窗口：先用 window.list 看 pid/title' } |
+    ConvertTo-Json -Compress | Out-File -LiteralPath $out -Encoding utf8
+  exit 0
+}
+
+$cond = Get-MatchCond $env:UIA_NAME $env:UIA_AID
+$el = $target.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+if (-not $el) {
+  @{ error = '没找到控件：ui.find 里能看到候选，Name/AutomationId 要精确匹配' } |
+    ConvertTo-Json -Compress | Out-File -LiteralPath $out -Encoding utf8
+  exit 0
+}
+
+$action = $env:UIA_ACTION
+$value = $env:UIA_VALUE
+try {
+  switch ($action) {
+    'invoke'    { [System.Windows.Automation.InvokePattern](
+                    $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke() }
+    'toggle'    { [System.Windows.Automation.TogglePattern](
+                    $el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle() }
+    'select'    { [System.Windows.Automation.SelectionItemPattern](
+                    $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select() }
+    'expand'    { [System.Windows.Automation.ExpandCollapsePattern](
+                    $el.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)).Expand() }
+    'collapse'  { [System.Windows.Automation.ExpandCollapsePattern](
+                    $el.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)).Collapse() }
+    'set_value' { [System.Windows.Automation.ValuePattern](
+                    $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)).SetValue($value) }
+    'focus'     { $el.SetFocus() }
+    default    { throw "不认识的 action：$action（invoke/toggle/select/expand/collapse/set_value/focus）" }
+  }
+  @{ ok = $true; action = $action; target = (Convert-El $el) } |
+    ConvertTo-Json -Depth 6 -Compress | Out-File -LiteralPath $out -Encoding utf8
+} catch {
+  @{ error = $_.Exception.Message } |
+    ConvertTo-Json -Compress | Out-File -LiteralPath $out -Encoding utf8
+}
+"""
+
+
+def _ps_uia(script: str, env: dict[str, str], timeout: int = 45) -> dict:
+    """跑一段 PowerShell 并读回它写的 JSON。powershell.exe 是 5.1（.NET UIA 就在里面）。"""
+    fd, ps1 = tempfile.mkstemp(suffix=".ps1")
+    os.close(fd)
+    out_fd, out_json = tempfile.mkstemp(suffix=".json")
+    os.close(out_fd)
+    try:
+        with open(ps1, "w", encoding="utf-8-sig") as fh:   # BOM：PowerShell 5.1 才按 UTF-8 解析
+            fh.write(script)
+        full_env = {**os.environ, **env, "UIA_OUT": out_json}
+        proc = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive",
+             "-ExecutionPolicy", "Bypass", "-File", ps1],
+            env=full_env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout,
+        )
+        try:
+            with open(out_json, encoding="utf-8-sig") as fh:
+                raw = fh.read().strip()
+        except OSError:
+            raw = ""
+        if not raw:
+            tail = [ln for ln in (proc.stderr or "").strip().splitlines() if ln][-3:]
+            raise RuntimeError("UIA 没有返回结果：" + ("; ".join(tail) or "PowerShell 无输出"))
+        data = json.loads(raw)
+        if data.get("error"):
+            raise RuntimeError(str(data["error"]))
+        return data
+    finally:
+        for path in (ps1, out_json):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+def _uia_target_env(params: dict) -> dict[str, str]:
+    env: dict[str, str] = {}
+    pid = params.get("pid")
+    if pid:
+        env["UIA_PID"] = str(int(pid))
+    title = params.get("title") or params.get("window_title")
+    if title:
+        env["UIA_TITLE"] = str(title)
+    if not env:
+        raise ValueError("需要 pid 或 title 指定窗口；先用 window.list 看有哪些窗口")
+    return env
+
+
+def op_window_list(params: dict) -> dict:
+    if platform.system() != "Windows":
+        raise ValueError("window.list 只在 Windows 上可用")
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+
+    def proc_name(pid: int) -> str:
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = wintypes.DWORD(len(buf))
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return os.path.basename(buf.value)
+        finally:
+            kernel32.CloseHandle(handle)
+        return ""
+
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    rows: list[dict] = []
+
+    def callback(hwnd, _lparam):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if not length:
+            return True
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        title = buf.value.strip()
+        if not title:
+            return True
+        cls = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, cls, 256)
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        rows.append({
+            "handle": int(hwnd),
+            "title": title,
+            "class": cls.value,
+            "pid": int(pid.value),
+            "process": proc_name(int(pid.value)),
+            "rect": {"x": rect.left, "y": rect.top,
+                     "w": rect.right - rect.left, "h": rect.bottom - rect.top},
+            "minimized": bool(user32.IsIconic(hwnd)),
+        })
+        return True
+
+    user32.EnumWindows(WNDENUMPROC(callback), 0)
+    fg = int(user32.GetForegroundWindow())
+    for row in rows:
+        row["foreground"] = row["handle"] == fg
+    query = str(params.get("query") or "").lower()
+    if query:
+        rows = [r for r in rows
+                if query in r["title"].lower() or query in r["process"].lower()]
+    rows.sort(key=lambda r: (not r["foreground"], r["title"].lower()))
+    return {"windows": rows, "total": len(rows)}
+
+
+def op_ui_tree(params: dict) -> dict:
+    if platform.system() != "Windows":
+        raise ValueError("ui.tree 只在 Windows 上可用")
+    env = _uia_target_env(params)
+    env["UIA_DEPTH"] = str(max(1, min(int(params.get("depth") or 3), 8)))
+    env["UIA_MAXNODES"] = str(max(20, min(int(params.get("max_nodes") or 400), 3000)))
+    data = _ps_uia(_PS_TREE, env)
+    return {"window": data.get("window"), "nodes": data.get("nodes"), "tree": data.get("tree")}
+
+
+def op_ui_find(params: dict) -> dict:
+    if platform.system() != "Windows":
+        raise ValueError("ui.find 只在 Windows 上可用")
+    name = str(params.get("name") or "")
+    aid = str(params.get("automation_id") or "")
+    if not name and not aid:
+        raise ValueError("至少给 name 或 automation_id；不知道叫什么就先 ui.tree 看一眼")
+    env = _uia_target_env(params)
+    env["UIA_NAME"] = name
+    env["UIA_AID"] = aid
+    env["UIA_CT"] = str(params.get("control_type") or "")
+    env["UIA_LIMIT"] = str(max(1, min(int(params.get("limit") or 20), 200)))
+    data = _ps_uia(_PS_FIND, env)
+    return {"window": data.get("window"), "count": data.get("count"),
+            "matches": data.get("matches") or []}
+
+
+def op_ui_invoke(params: dict) -> dict:
+    if platform.system() != "Windows":
+        raise ValueError("ui.invoke 只在 Windows 上可用")
+    name = str(params.get("name") or "")
+    aid = str(params.get("automation_id") or "")
+    if not name and not aid:
+        raise ValueError("至少给 name 或 automation_id，否则不知道点哪个")
+    action = str(params.get("action") or "invoke").lower()
+    env = _uia_target_env(params)
+    env["UIA_NAME"] = name
+    env["UIA_AID"] = aid
+    env["UIA_ACTION"] = action
+    env["UIA_VALUE"] = str(params.get("value") or "")
+    return _ps_uia(_PS_INVOKE, env)
+
 
 def _abs(path) -> str:
     raw = str(path or "~").strip() or "~"
@@ -214,6 +702,8 @@ def _input_backend() -> str | None:
             return "quartz"
         except Exception:
             return "osascript" if shutil.which("osascript") else None
+    if platform.system() == "Windows":
+        return "win"          # user32.SendInput，系统自带，无需额外依赖
     if platform.system() == "Linux" and shutil.which("xdotool"):
         return "xdotool"
     return None
@@ -224,6 +714,9 @@ def caps() -> list[str]:
            "script.run", "app.list", "app.launch"]
     if _input_backend():
         out += ["input.click", "input.type", "input.key", "input.drag", "input.scroll"]
+    if platform.system() == "Windows":
+        # 坐标点击会飘；这三个让模型能按控件名定位、直接触发
+        out += ["window.list", "ui.tree", "ui.find", "ui.invoke"]
     return out
 
 
@@ -290,10 +783,23 @@ def op_script_run(params: dict) -> dict:
     cwd = _abs(params.get("cwd") or "~")
     if not os.path.isdir(cwd):
         cwd = _abs("~")
-    shell = str(params.get("shell") or ("/bin/zsh" if platform.system() == "Darwin" else "/bin/sh"))
     started = time.time()
-    proc = subprocess.run([shell, "-lc", script], capture_output=True, text=True,
-                          timeout=timeout, cwd=cwd)
+    if platform.system() == "Windows":
+        shell = str(params.get("shell") or "cmd")
+        low = os.path.basename(shell).lower()
+        if low.startswith("powershell") or low == "pwsh":
+            exe = shell if low != "cmd" else "powershell.exe"
+            cmd = [exe, "-NoProfile", "-NonInteractive", "-Command",
+                   "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script]
+        else:
+            # chcp 65001 让 cmd 的 stdout 变 UTF-8，中文不乱码
+            cmd = ["cmd.exe", "/d", "/c", "chcp 65001>nul && " + script]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, cwd=cwd)
+    else:
+        shell = str(params.get("shell") or ("/bin/zsh" if platform.system() == "Darwin" else "/bin/sh"))
+        proc = subprocess.run([shell, "-lc", script], capture_output=True, text=True,
+                              timeout=timeout, cwd=cwd)
     return {"exit_code": proc.returncode, "cwd": cwd,
             "duration_ms": int((time.time() - started) * 1000),
             "stdout": _clip(proc.stdout), "stderr": _clip(proc.stderr)}
@@ -305,6 +811,9 @@ def op_input_click(params: dict) -> dict:
         x, y = int(params.get("x")), int(params.get("y"))
     except (TypeError, ValueError):
         raise ValueError("需要整数坐标 x / y")
+    if backend == "win":
+        _win_input().click(x, y)
+        return {"x": x, "y": y, "backend": "win"}
     if backend == "quartz":
         import Quartz as Q
         point = (x, y)
@@ -322,6 +831,9 @@ def op_input_type(params: dict) -> dict:
     if not text:
         raise ValueError("text 为空")
     backend = _input_backend()
+    if backend == "win":
+        _win_input().type_text(text)      # KEYEVENTF_UNICODE，中文/emoji 都能打
+        return {"typed": len(text), "backend": "win"}
     if backend == "quartz":
         import Quartz as Q
         for ch in text:
@@ -347,6 +859,17 @@ def op_input_key(params: dict) -> dict:
         raise ValueError("keys 为空，例如 return / cmd+space / shift+tab")
     parts = [p for p in combo.replace(" ", "").split("+") if p]
     backend = _input_backend()
+    if backend == "win":
+        mods = [_WIN_MODS[p] for p in parts[:-1] if p in _WIN_MODS]
+        name = parts[-1]
+        vk = _WIN_VK.get(name)
+        if vk is None and len(name) == 1:
+            _win_input().type_text(name)
+            return {"keys": combo, "backend": "win"}
+        if vk is None:
+            raise ValueError(f"不认识的键名：{name}")
+        _win_input().key(vk, mods)
+        return {"keys": combo, "backend": "win"}
     if backend == "quartz":
         import Quartz as Q
         mods = [_MODS_MAC[p] for p in parts[:-1] if p in _MODS_MAC]
@@ -392,6 +915,9 @@ def op_input_drag(params: dict) -> dict:
         raise ValueError("需要整数坐标 x1 / y1 / x2 / y2")
     steps = max(2, min(int(params.get("steps") or 12), 60))
     backend = _input_backend()
+    if backend == "win":
+        _win_input().drag(x1, y1, x2, y2, steps)
+        return {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "steps": steps, "backend": "win"}
     if backend == "quartz":
         import Quartz as Q
         points: list[tuple[float, float]] = [(x1, y1)]
@@ -426,6 +952,9 @@ def op_input_scroll(params: dict) -> dict:
         raise ValueError("amount 不能为 0")
     amount = max(-100, min(amount, 100))
     backend = _input_backend()
+    if backend == "win":
+        _win_input().scroll(amount)
+        return {"amount": amount, "unit": "line", "backend": "win"}
     if backend == "quartz":
         import Quartz as Q
         event = Q.CGEventCreateScrollWheelEvent(None, Q.kCGScrollEventUnitLine, 1, amount)
@@ -470,6 +999,38 @@ def op_app_list(params: dict) -> dict:
                     continue
                 seen.add(entry.path)
                 rows.append({"name": name, "path": entry.path, "folder": folder})
+    elif platform.system() == "Windows":
+        # Get-StartApps 列出开始菜单里的所有应用（UWP 和桌面程序都算），
+        # 输出重定向到临时文件再读，避免控制台代码页把中文名搞乱。
+        fd, tmp = tempfile.mkstemp(suffix=".json")
+        os.close(fd)
+        try:
+            ps = ("Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress "
+                  f"| Out-File -LiteralPath '{tmp}' -Encoding utf8")
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
+                           capture_output=True, text=True, timeout=60)
+            try:
+                with open(tmp, encoding="utf-8-sig") as fh:
+                    raw = fh.read().strip()
+            except OSError:
+                raw = ""
+            items = json.loads(raw) if raw else []
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        if isinstance(items, dict):
+            items = [items]
+        for item in items:
+            name = str(item.get("Name") or "").strip()
+            app_id = str(item.get("AppID") or "").strip()
+            if not name or not app_id:
+                continue
+            if query and query not in name.lower():
+                continue
+            rows.append({"name": name, "path": "shell:AppsFolder\\" + app_id,
+                         "folder": "start-menu"})
     else:
         for folder in ("/usr/share/applications", os.path.expanduser("~/.local/share/applications")):
             if not os.path.isdir(folder):
@@ -504,6 +1065,18 @@ def op_app_launch(params: dict) -> dict:
     name = str(params.get("name") or "").strip()
     if not target and not name:
         raise ValueError("需要 name 或 path")
+    if platform.system() == "Windows":
+        if target.lower().startswith("shell:appsfolder"):
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                            f'Start-Process "{target}"'], check=True, timeout=30)
+        elif target and os.path.exists(target):
+            os.startfile(target)  # noqa: S606 — 用户点名要打开的程序
+        elif target:
+            subprocess.run(["cmd.exe", "/d", "/c", "start", "", target], check=True, timeout=30)
+        else:
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                            f'Start-Process "{name}"'], check=True, timeout=30)
+        return {"launched": name or target, "backend": "start"}
     if platform.system() == "Darwin":
         cmd = ["open", "-a", name] if name and not target else ["open", target]
         subprocess.run(cmd, check=True, timeout=30)
@@ -517,6 +1090,22 @@ def op_app_launch(params: dict) -> dict:
 
 def _guard_destructive(target: str) -> None:
     """删/移之前挡一下明显不该动的路径：根目录、家目录本身和它的一级目录。"""
+    if sys.platform == "win32":
+        import string
+
+        protected = {
+            os.environ.get("SystemRoot", r"C:\Windows").rstrip("\\").lower(),
+            os.environ.get("ProgramFiles", r"C:\Program Files").rstrip("\\").lower(),
+            os.environ.get("ProgramFiles(x86)", "").rstrip("\\").lower(),
+            os.environ.get("ProgramData", "").rstrip("\\").lower(),
+            os.environ.get("USERPROFILE", "").rstrip("\\").lower(),
+        }
+        protected |= {f"{d}:\\".lower() for d in string.ascii_uppercase}
+        shielded = {x for x in protected if x}
+        low = target.rstrip("\\").lower()
+        if low in shielded or low in {x.rstrip("\\") for x in shielded}:
+            raise ValueError(f"拒绝操作受保护路径：{target}")
+        return
     home = os.path.expanduser("~").rstrip("/")
     if target in ("/", home, "/Users", "/System", "/etc", "/usr", "/bin", "/sbin"):
         raise ValueError(f"拒绝操作受保护路径：{target}")
@@ -592,6 +1181,14 @@ def run_task(method: str, params: dict) -> tuple[bool, dict, str | None]:
             return True, op_input_drag(params), None
         if method == "input.scroll":
             return True, op_input_scroll(params), None
+        if method == "window.list":
+            return True, op_window_list(params), None
+        if method == "ui.tree":
+            return True, op_ui_tree(params), None
+        if method == "ui.find":
+            return True, op_ui_find(params), None
+        if method == "ui.invoke":
+            return True, op_ui_invoke(params), None
         if method == "fs.delete":
             return True, op_fs_delete(params), None
         if method == "fs.move":
@@ -634,7 +1231,7 @@ def post(base: str, path: str, payload: dict, timeout: float) -> tuple[int, dict
     req = urllib.request.Request(base + path, data=json.dumps(payload).encode(), method="POST",
                                 headers={"Content-Type": "application/json",
                                          "Accept": "application/json",
-                                         "User-Agent": "Backon/1.0.5 (device agent)"})
+                                         "User-Agent": f"Backon/{APP_VERSION} (device agent)"})
     kwargs = {"timeout": timeout}
     if base.lower().startswith("https"):
         kwargs["context"] = ssl_context()

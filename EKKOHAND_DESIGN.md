@@ -244,11 +244,16 @@ hand_audit(id, device_id, method, params_digest, ok, elapsed_ms, created_at)
 
 ## 九、分阶段与验收
 
-### P1 通道打通
-- [ ] `hand_hub` + 配对/列表 API
-- [ ] `hand_mcp` 挂进 Ekko，工具可见
-- [ ] 本地端 `main.py`：认证、心跳、`screen.capture`
-- **验收**：装 app → 配对 → 选择器出现 Mac → 说「截个屏」→ 会话里出现当前屏幕
+### P1 通道打通 ✅（2026-11-16 收口）
+- [x] `hand_hub` + 配对/列表 API（`hand/hub.py`，另含 `/terminals`、改名、删除设备）
+- [x] `hand_mcp` 挂进 Ekko，工具可见（走能力中枢 `workbench-control` 代理，生产 26 工具）
+- [x] 本地端认证、心跳、`screen.capture`（`hand/agent.py` + `hand/mac/backon_app.py`，
+      实际交付形态是 `Backon.app`，不是 `main.py`）
+- **验收**：装 app → 配对 → 说「截个屏」→ 会话里出现当前屏幕 —— **✅ 通过**
+  （真机 `f8b21897ca1d` / v1.1.7 生产会话实测出图；audit 两条 `ok:true`，
+  shots 落 2880×1800 PNG，caps 8 项齐）
+- 注：系统终端选择器 UI 按设计属于 P2；P1 的「出现 Mac」由设备列表页
+  （设置 → 我的电脑）承担，工具收窄靠 instructions 引导。
 
 ### P2 任务型能力 + 审批联动
 - [ ] 输入类、`script.run`、`fs.*`、`browser.task`
