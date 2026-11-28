@@ -3,6 +3,15 @@
 
 const WEEK = ['一', '二', '三', '四', '五', '六', '日'];
 
+/* 本地日期。原来用 toISOString()，在东八区晚上八点后会把"今天"算成前一天。 */
+function localDay(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/* 只有「算休息」需要显式标出来。历史上的 auto 与 work 判定完全相同，
+ * 都算上班，所以这里不再区分，列表里也不打标签（不打标签 = 算上班）。 */
+const KIND_LABEL = { auto: '', work: '', off: '算休息' };
+
 export default {
   id: 'shifts',
   apiVersion: 2,
@@ -57,6 +66,7 @@ export default {
         types = t.types || [];
         days = m.days || {};
         render();
+        if (managing) renderTypeManage();
       } catch (err) { sub.textContent = '读取失败'; }
     }
 
@@ -65,7 +75,7 @@ export default {
 
     function render() {
       const monthName = `${viewYear}年${viewMonth}月`;
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = localDay();
       const todayMarked = days[todayStr];
       const monthLabel = `${viewYear}年${viewMonth}月`;
       sub.innerHTML = `<strong class="shift-month">${esc(monthLabel)}</strong> · ${todayMarked ? `今天：${esc(todayMarked.name)}` : '今天没排班'}`;
@@ -85,6 +95,8 @@ export default {
         </button>`;
       }
       grid.innerHTML = html;
+      /* 当月实际周数（4/5/6）交给 CSS 分配行高，模块多高日历就铺多高 */
+      grid.style.setProperty('--shift-rows', String(Math.ceil((lead + total) / 7)));
 
       legend.innerHTML = types.map((t) => `
         <span class="shift-legend-item" data-shift-color="${esc(t.color)}">
@@ -140,54 +152,89 @@ export default {
       if (event.target.closest('[data-shift-prev]')) { viewMonth -= 1; if (viewMonth < 1) { viewMonth = 12; viewYear -= 1; } load(); return; }
       if (event.target.closest('[data-shift-next]')) { viewMonth += 1; if (viewMonth > 12) { viewMonth = 1; viewYear += 1; } load(); return; }
       if (event.target.closest('[data-shift-today]')) { const n = new Date(); viewYear = n.getFullYear(); viewMonth = n.getMonth() + 1; load(); return; }
-      if (event.target.closest('[data-shift-types]')) { renderTypeManage(); return; }
+      if (event.target.closest('[data-shift-types]')) {
+        if (managing) { managing = false; draft = null; element.classList.remove('is-managing'); render(); }
+        else renderTypeManage();
+        return;
+      }
     });
 
     /* ---------- 班种管理 ---------- */
+    let managing = false;
+    let draft = null; // null = 新增；有 id = 正在编辑
+
     function renderTypeManage() {
-      grid.innerHTML = '';
+      managing = true;
       picker.hidden = true;
-      grid.innerHTML = `<div class="shift-manage">
-        <p class="cust-fields-tip">班种就是「常班/夜班/休息」这些。颜色点一下选。</p>
-        ${types.map((t) => `<div class="cust-field-row">
-          <span class="cust-field-name"><i class="shift-dot" data-shift-color="${esc(t.color)}"></i>${esc(t.name)}</span>
-          <span class="cust-field-ops">
-            <button type="button" data-shift-edittype="${t.id}">${ctx.icon('penLine')}</button>
-            <button type="button" data-shift-deltype="${t.id}">${ctx.icon('trash2')}</button>
-          </span>
-        </div>`).join('') || '<p class="module-empty">还没有班种，加一个（如 常班 / 夜班 / 休息）。</p>'}
-        <form class="cust-form" data-shift-typeform>
-          <label class="cust-field"><span>班种名</span><input class="module-input" name="name" placeholder="如 常班 / 夜班 / 休息" required></label>
-          <label class="cust-field"><span>备注（如时间段）</span><input class="module-input" name="note" placeholder="如 8:00-17:00"></label>
-          <label class="cust-field"><span>颜色</span><input class="module-input shift-color" name="color" type="color" value="#f99732"></label>
-          <div class="cust-form-foot">
-            <button class="button" type="button" data-shift-back>${ctx.icon('arrowLeft')} 返回</button>
-            <button class="button primary" type="submit">${ctx.icon('plus')} 加班种</button>
+      element.classList.add('is-managing');
+      const editing = Boolean(draft && draft.id);
+      const val = (key, fallback) => (draft ? draft[key] ?? fallback : fallback);
+      grid.innerHTML = `<div class="shift-set">
+        <div class="shift-set-head">
+          <div>
+            <h4 class="shift-set-title">班种管理</h4>
+            <p class="shift-set-tip">班种就是「常班 / 夜班 / 休息」。只有标成「算休息」的班种会跳过当天所有「每个工作日」待办，其余都算上班。</p>
+          </div>
+          <button class="button small" type="button" data-shift-back>${ctx.icon('arrowLeft')} 返回</button>
+        </div>
+        <div class="shift-set-list">
+          ${types.map((t) => `
+            <div class="shift-set-row${draft && draft.id === t.id ? ' is-editing' : ''}">
+              <i class="shift-set-dot" data-shift-color="${esc(t.color)}"></i>
+              <span class="shift-set-name"><b>${esc(t.name)}</b>${t.note ? `<small>${esc(t.note)}</small>` : ''}</span>
+              ${KIND_LABEL[t.work_kind] ? `<em class="shift-kind-tag">${KIND_LABEL[t.work_kind]}</em>` : ''}
+              <span class="shift-set-ops">
+                <button type="button" data-shift-edittype="${t.id}" title="编辑">${ctx.icon('penLine')}</button>
+                <button type="button" data-shift-deltype="${t.id}" title="删除">${ctx.icon('trash2')}</button>
+              </span>
+            </div>`).join('') || '<p class="shift-set-empty">还没有班种，下面加一个（如 常班 / 夜班 / 休息）。</p>'}
+        </div>
+        <form class="shift-set-form" data-shift-typeform>
+          <div class="shift-set-fields">
+            <label class="shift-set-field"><span>班种名</span>
+              <input class="module-input" name="name" placeholder="如 常班 / 夜班" value="${esc(val('name', ''))}" required></label>
+            <label class="shift-set-field"><span>颜色</span>
+              <input class="module-input shift-color" name="color" type="color" value="${esc(val('color', '#f99732'))}"></label>
+            <label class="shift-set-field is-wide"><span>备注（如时间段）</span>
+              <input class="module-input" name="note" placeholder="如 8:00-17:00" value="${esc(val('note', ''))}"></label>
+            <label class="shift-set-field is-wide"><span>这天算上班吗</span>
+              <select class="module-input" name="work_kind">
+                <option value="work"${val('work_kind', 'work') === 'work' ? ' selected' : ''}>算上班（这天出「每个工作日」待办）</option>
+                <option value="off"${val('work_kind', 'work') === 'off' ? ' selected' : ''}>算休息（这天跳过「每个工作日」待办）</option>
+              </select></label>
+          </div>
+          <div class="shift-set-foot">
+            ${editing ? '<button class="button" type="button" data-shift-cancel>取消</button>' : ''}
+            <button class="button primary" type="submit">${editing ? '保存修改' : `${ctx.icon('plus')} 加班种`}</button>
           </div>
         </form>
       </div>`;
       paintColors(grid);
+      sub.innerHTML = `<strong class="shift-month">班种设置</strong> · 共 ${types.length} 个班种`;
+      if (editing) grid.querySelector('input[name="name"]')?.focus();
     }
 
     grid.addEventListener('click', async (event) => {
       const delT = event.target.closest('[data-shift-deltype]');
       if (delT) {
-        try { await ctx.api(`/api/shifts/types/${delT.dataset.shiftDeltype}`, 'DELETE'); await load(); renderTypeManage(); }
-        catch (err) { ctx.toast(err.message || '删除失败', 'error'); }
+        const id = Number(delT.dataset.shiftDeltype);
+        try {
+          await ctx.api(`/api/shifts/types/${id}`, 'DELETE');
+          if (draft && draft.id === id) draft = null;
+          await load();
+        } catch (err) { ctx.toast(err.message || '删除失败', 'error'); }
         return;
       }
       const editT = event.target.closest('[data-shift-edittype]');
       if (editT) {
         const t = types.find((x) => x.id === Number(editT.dataset.shiftEdittype));
         if (!t) return;
-        const form = grid.querySelector('[data-shift-typeform]');
-        form.elements.name.value = t.name;
-        form.elements.color.value = t.color;
-        form.elements.note.value = t.note || '';
-        form.dataset.editId = t.id;
-        form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        draft = { id: t.id, name: t.name, note: t.note || '', color: t.color, work_kind: t.work_kind === 'off' ? 'off' : 'work' };
+        renderTypeManage();
+        return;
       }
-      if (event.target.closest('[data-shift-back]')) { load(); }
+      if (event.target.closest('[data-shift-cancel]')) { draft = null; renderTypeManage(); return; }
+      if (event.target.closest('[data-shift-back]')) { managing = false; draft = null; element.classList.remove('is-managing'); render(); }
     });
 
     grid.addEventListener('submit', async (event) => {
@@ -195,13 +242,14 @@ export default {
       if (!form) return;
       event.preventDefault();
       const f = form.elements;
-      const payload = { identity_id: identityId, name: f.name.value.trim(), color: f.color.value, note: f.note.value.trim() };
+      const payload = { identity_id: identityId, name: f.name.value.trim(), color: f.color.value, note: f.note.value.trim(), work_kind: f.work_kind && f.work_kind.value === 'off' ? 'off' : 'work' };
       if (!payload.name) return;
       try {
-        if (form.dataset.editId) await ctx.api(`/api/shifts/types/${form.dataset.editId}`, 'PUT', payload);
+        if (draft && draft.id) await ctx.api(`/api/shifts/types/${draft.id}`, 'PUT', payload);
         else await ctx.api('/api/shifts/types', 'POST', payload);
+        draft = null;
         await load();
-        renderTypeManage();
+        ctx.toast?.('已保存');
       } catch (err) { ctx.toast(err.message || '保存失败', 'error'); }
     });
 

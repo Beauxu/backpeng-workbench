@@ -1,32 +1,48 @@
-"""排班表：班种（shift_types）+ 每天的排班（shift_days），按身份隔离。"""
+"""排班表：班种（shift_types）+ 每天的排班（shift_days），按身份隔离。
+
+`work_kind` 让班种自己定义"这天算不算工作日"：work=上班、off=休息、
+auto=沿用默认（有排班就算上班，没排班按周一至周五）。
+重复待办的"每个工作日"靠它判断，所以值 24 小时、单休、调休都能对上。
+"""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+WORK_KINDS = ("auto", "work", "off")
+
+
+def clean_work_kind(value) -> str:
+    kind = str(value or "auto").strip().lower()
+    return kind if kind in WORK_KINDS else "auto"
+
+
 def list_types(conn, identity_id: int) -> list[dict]:
     rows = conn.execute(
-        "SELECT id, name, color, note, sort FROM shift_types WHERE identity_id=? ORDER BY sort, id",
+        "SELECT id, name, color, note, sort, work_kind FROM shift_types WHERE identity_id=? ORDER BY sort, id",
         (identity_id,),
     ).fetchall()
     return [dict(r) for r in rows]
 
 
-def add_type(conn, identity_id: int, name: str, color: str, note: str = '') -> int:
+def add_type(conn, identity_id: int, name: str, color: str, note: str = '', work_kind: str = 'auto') -> int:
     cur = conn.execute(
-        "INSERT INTO shift_types(identity_id,name,color,note,sort,created_at) VALUES(?,?,?,?,0,?)",
-        (identity_id, name, color, note, _now()),
+        "INSERT INTO shift_types(identity_id,name,color,note,sort,created_at,work_kind) VALUES(?,?,?,?,0,?,?)",
+        (identity_id, name, color, note, _now(), clean_work_kind(work_kind)),
     )
     return cur.lastrowid
 
 
-def update_type(conn, type_id: int, name: str, color: str, note: str = '') -> None:
-    conn.execute("UPDATE shift_types SET name=?, color=?, note=? WHERE id=?", (name, color, note, type_id))
+def update_type(conn, type_id: int, name: str, color: str, note: str = '', work_kind: str = 'auto') -> None:
+    conn.execute(
+        "UPDATE shift_types SET name=?, color=?, note=?, work_kind=? WHERE id=?",
+        (name, color, note, clean_work_kind(work_kind), type_id),
+    )
 
 
 def delete_type(conn, type_id: int) -> None:
@@ -54,3 +70,27 @@ def set_day(conn, identity_id: int, day: str, type_id) -> None:
         "ON CONFLICT(identity_id,day) DO UPDATE SET type_id=excluded.type_id",
         (identity_id, day, int(type_id)),
     )
+
+
+def is_workday(conn, identity_id: int, day) -> bool:
+    """这天算不算工作日：先看排班上的班种，没排班就按周一至周五。"""
+    day_key = day.isoformat() if hasattr(day, "isoformat") else str(day)[:10]
+    rows = conn.execute(
+        "SELECT t.work_kind FROM shift_days d "
+        "JOIN shift_types t ON t.id = d.type_id "
+        "WHERE d.identity_id=? AND d.day=?",
+        (int(identity_id), day_key),
+    ).fetchall()
+    kinds = [clean_work_kind(r["work_kind"]) for r in rows]
+    if not kinds:
+        try:
+            weekday = date.fromisoformat(day_key).isoweekday()
+        except ValueError:
+            return True
+        return weekday <= 5
+    if "work" in kinds:
+        return True
+    if "off" in kinds:
+        return False
+    # 排了班但班种没表态：默认就是上班
+    return True
