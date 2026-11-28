@@ -82,6 +82,12 @@ def route_control(handler) -> bool:
     if method == "POST" and path == "/api/control/session-token":
         _session_token(handler)
         return True
+    if method == "GET" and path == "/api/control/hand-scope":
+        _hand_scope_get(handler)
+        return True
+    if method == "POST" and path == "/api/control/hand-scope":
+        _hand_scope_set(handler)
+        return True
     if method == "POST" and path == "/api/control/invoke":
         _invoke(handler)
         return True
@@ -148,6 +154,65 @@ def _session_token(handler) -> None:
             "expires_at": issued["payload"]["exp"],
         },
     )
+
+
+# ------------------------------------------------------- hand scope (terminal)
+# 会话「执行目标」→ hand.* 是否暴露。
+#
+# ekko-agent 会话由 Ekko 在 run 时注入 WORKBENCH_HAND_SCOPE=off（进程级，干净）。
+# Hermes 会话的 workbench-control MCP 是常驻共享进程，注入不了 per-run env，
+# 只能退一步用这里的「网关瞬时开关」：Ekko 在 run 前把当前目标写进来，
+# mcp_server 每次 tools/list 读一次；带 TTL，Ekko 崩了 hand 也不会永久消失。
+_HAND_SCOPE_TTL_DEFAULT = 600.0
+_hand_scope_state = {"scope": "on", "terminal": None, "expires_at": 0.0}
+
+
+def _hand_scope_payload() -> dict:
+    state = _hand_scope_state
+    if state["scope"] != "on" and time.time() > state["expires_at"]:
+        state.update({"scope": "on", "terminal": None, "expires_at": 0.0})
+    remaining = 0
+    if state["scope"] != "on":
+        remaining = max(0, int(state["expires_at"] - time.time()))
+    return {"scope": state["scope"], "terminal": state["terminal"], "expires_in": remaining}
+
+
+def _hand_scope_get(handler) -> None:
+    try:
+        _principal(handler, "workbench:read")
+    except policy.PolicyError as exc:
+        handler.send_error_json(exc.status, str(exc))
+        return
+    handler.send_json(200, _hand_scope_payload())
+
+
+def _hand_scope_set(handler) -> None:
+    try:
+        _principal(handler, "workbench:write")
+        body = handler.body_json(max_bytes=8 * 1024)
+    except policy.PolicyError as exc:
+        handler.send_error_json(exc.status, str(exc))
+        return
+    except Exception as exc:  # malformed JSON body
+        handler.send_error_json(400, f"invalid request body: {exc}")
+        return
+
+    scope = str(body.get("scope", "on")).strip().lower()
+    if scope not in {"on", "off"}:
+        handler.send_error_json(400, "scope must be 'on' or 'off'")
+        return
+    try:
+        ttl = float(body.get("ttl_seconds", _HAND_SCOPE_TTL_DEFAULT))
+    except (TypeError, ValueError):
+        ttl = _HAND_SCOPE_TTL_DEFAULT
+    ttl = min(max(ttl, 30.0), 3600.0)
+    terminal = str(body.get("terminal") or "").strip()[:16] or None
+    _hand_scope_state.update({
+        "scope": scope,
+        "terminal": terminal,
+        "expires_at": (time.time() + ttl) if scope != "on" else 0.0,
+    })
+    handler.send_json(200, _hand_scope_payload())
 
 
 def _manifest(handler) -> None:

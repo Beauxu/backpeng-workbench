@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,6 +26,24 @@ UPSTREAM = f"http://127.0.0.1:{UPSTREAM_PORT}/api/studio/chat-run/runs"
 MESSAGES_URL = f"http://127.0.0.1:{UPSTREAM_PORT}/api/studio/sessions/conversations"
 # agent 多步执行可能较慢；调用方（路由）可以给更紧的限制
 DEFAULT_TIMEOUT_MS = 45_000
+
+_MEDIA_RE = re.compile(r"MEDIA:(\S+)")
+_TTS_TOKEN_RE = re.compile(r"\[\[\s*audio_as_voice\s*\]\]")
+
+
+def clean_output(text: str) -> tuple[str, str]:
+    """剥离 Ekko 自动 TTS 留下的标记。
+
+    Ekko 会在回复尾部追加 ``MEDIA:/path/to/tts.ogg``，前端能渲染，但纯文本
+    渠道（通知、快捷指令）只会看到一串乱码路径。返回 (干净正文, 音频路径或空)。
+    """
+    raw = str(text or "")
+    media = _MEDIA_RE.findall(raw)
+    cleaned = _MEDIA_RE.sub("", _TTS_TOKEN_RE.sub("", raw))
+    cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return cleaned, (media[0] if media else "")
+
 
 
 class EkkoChatError(RuntimeError):
@@ -82,8 +101,10 @@ def chat_run(text: str, session_id: str | None = None, timeout_ms: int = DEFAULT
         if (result or {}).get("status") == "timeout" or "timed out" in message:
             raise EkkoChatTimeout(message)
         raise EkkoChatError(message)
+    reply, audio_path = clean_output(result.get("output"))
     return {
-        "reply": str(result.get("output") or ""),
+        "reply": reply,
+        "audio_path": audio_path,
         "session_id": str(result.get("session_id") or session_id or ""),
         "run_id": str(result.get("run_id") or ""),
     }
@@ -115,4 +136,5 @@ def latest_reply(session_id: str, since_ms: int) -> dict:
             latest = message
     if not latest:
         return {"reply": None}
-    return {"reply": str(latest.get("content") or ""), "timestamp": int(latest.get("timestamp") or 0)}
+    reply, _audio = clean_output(latest.get("content"))
+    return {"reply": reply, "timestamp": int(latest.get("timestamp") or 0)}

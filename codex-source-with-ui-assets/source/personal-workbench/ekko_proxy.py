@@ -54,6 +54,21 @@ def _header(handler, name: str) -> str:
     return value if isinstance(value, str) else str(value)
 
 
+_HOOK_PREFIX = "/ekko/hooks/"
+
+
+def _is_public_hook_path(handler) -> bool:
+    """入口（inbound webhook）不走工作台 SSO：Ekko 自己用令牌鉴权。"""
+    try:
+        path = urlsplit(getattr(handler, "path", "")).path
+    except ValueError:
+        return False
+    if not path.startswith(_HOOK_PREFIX):
+        return False
+    token = path[len(_HOOK_PREFIX):]
+    return bool(token) and "/" not in token and len(token) <= 128
+
+
 def _is_ekko_path(path: str) -> bool:
     try:
         raw_path = urlsplit(path).path
@@ -378,7 +393,15 @@ def proxy_http(handler, valid_origin=None) -> bool:
         handler._ekko_proxy = True
         _send_error(handler, 405, "Method Not Allowed")
         return True
-    if not _check_access(handler, method, valid_origin):
+    if _is_public_hook_path(handler):
+        try:
+            if handler.reject_blocked_ip():
+                return True
+        except Exception:
+            handler._ekko_proxy = True
+            _send_error(handler, 401, "Please sign in.")
+            return True
+    elif not _check_access(handler, method, valid_origin):
         return True
     raw_target = getattr(handler, "path", "")
     target = _safe_target(raw_target)

@@ -637,6 +637,125 @@ def hand_input_key(ctx, args, dry_run):
     return _hand_simple("input.key", args, {"keys": str(args.get("keys") or "")})
 
 
+def hand_fs_delete(ctx, args, dry_run):
+    device, err = _hand_online_device(args.get("device"))
+    if err:
+        return {"result": {"error": err}, "diff": None, "undo": None}
+    path = str(args.get("path") or "")
+    recursive = bool(args.get("recursive"))
+    diff = {"delete": {"device": device, "path": path, "recursive": recursive,
+                       "note": "不可恢复；目录会连同其下全部内容一起删除"}}
+    if dry_run:
+        return {"result": {"would_delete": diff["delete"]}, "diff": diff, "undo": None}
+    try:
+        result = _hand_rpc(device, "fs.delete", {"path": path, "recursive": recursive})
+    except RuntimeError as exc:
+        return {"result": {"error": str(exc)}, "diff": None, "undo": None}
+    return {"result": {"device": device, **result}, "diff": diff, "undo": None}
+
+
+def hand_fs_move(ctx, args, dry_run):
+    device, err = _hand_online_device(args.get("device"))
+    if err:
+        return {"result": {"error": err}, "diff": None, "undo": None}
+    src = str(args.get("from") or "")
+    dst = str(args.get("to") or "")
+    overwrite = bool(args.get("overwrite"))
+    diff = {"move": {"device": device, "from": src, "to": dst, "overwrite": overwrite}}
+    if dry_run:
+        return {"result": {"would_move": diff["move"]}, "diff": diff, "undo": None}
+    try:
+        result = _hand_rpc(device, "fs.move", {"from": src, "to": dst, "overwrite": overwrite})
+    except RuntimeError as exc:
+        return {"result": {"error": str(exc)}, "diff": None, "undo": None}
+    return {"result": {"device": device, **result}, "diff": diff, "undo": None}
+
+
+def hand_app_list(ctx, args, dry_run):
+    return _hand_simple("app.list", args, {
+        "query": str(args.get("query") or ""),
+        "limit": int(args.get("limit") or 200),
+    })
+
+
+def hand_app_launch(ctx, args, dry_run):
+    device, err = _hand_online_device(args.get("device"))
+    if err:
+        return {"result": {"error": err}, "diff": None, "undo": None}
+    name = str(args.get("name") or "")
+    path = str(args.get("path") or "")
+    diff = {"launch": {"device": device, "name": name, "path": path}}
+    if dry_run:
+        return {"result": {"would_launch": diff["launch"]}, "diff": diff, "undo": None}
+    try:
+        result = _hand_rpc(device, "app.launch", {"name": name, "path": path})
+    except RuntimeError as exc:
+        return {"result": {"error": str(exc)}, "diff": None, "undo": None}
+    return {"result": {"device": device, **result}, "diff": diff, "undo": None}
+
+
+def hand_input_drag(ctx, args, dry_run):
+    return _hand_simple("input.drag", args, {
+        "x1": int(args.get("x1") or 0), "y1": int(args.get("y1") or 0),
+        "x2": int(args.get("x2") or 0), "y2": int(args.get("y2") or 0),
+        "steps": int(args.get("steps") or 12),
+    })
+
+
+def hand_input_scroll(ctx, args, dry_run):
+    return _hand_simple("input.scroll", args, {"amount": int(args.get("amount") or 0)})
+
+
+def hand_window_list(ctx, args, dry_run):
+    """Windows：列所有可见顶层窗口（前台排前面），给后续 ui.* 定位用。"""
+    return _hand_simple("window.list", args, {"query": str(args.get("query") or "")})
+
+
+def _uia_args(args: dict) -> dict:
+    return {
+        "pid": int(args.get("pid") or 0),
+        "title": str(args.get("title") or ""),
+        "name": str(args.get("name") or ""),
+        "automation_id": str(args.get("automation_id") or ""),
+    }
+
+
+def hand_ui_tree(ctx, args, dry_run):
+    """Windows：导出某个窗口的控件树（名字/类型/AutomationId/矩形/可用模式）。"""
+    params = _uia_args(args)
+    params["depth"] = int(args.get("depth") or 3)
+    params["max_nodes"] = int(args.get("max_nodes") or 400)
+    return _hand_simple("ui.tree", args, params)
+
+
+def hand_ui_find(ctx, args, dry_run):
+    """Windows：按 Name / AutomationId 找控件，回候选与中心点坐标。"""
+    params = _uia_args(args)
+    params["control_type"] = str(args.get("control_type") or "")
+    params["limit"] = int(args.get("limit") or 20)
+    return _hand_simple("ui.find", args, params)
+
+
+def hand_ui_invoke(ctx, args, dry_run):
+    """Windows：对控件直接触发模式（invoke/toggle/select/set_value/...），不依赖坐标。"""
+    device, err = _hand_online_device(args.get("device"))
+    if err:
+        return {"result": {"error": err}, "diff": None, "undo": None}
+    params = _uia_args(args)
+    params["action"] = str(args.get("action") or "invoke")
+    params["value"] = str(args.get("value") or "")
+    diff = {"ui_invoke": {"device": device, "target": params.get("name") or params.get("automation_id"),
+                          "action": params["action"]}}
+    if dry_run:
+        return {"result": {"would_invoke": diff["ui_invoke"]}, "diff": diff, "undo": None}
+    try:
+        result = _hand_rpc(device, "ui.invoke", params)
+    except RuntimeError as exc:
+        return {"result": {"error": str(exc)}, "diff": None, "undo": None}
+    return {"result": {"device": device, **(result if isinstance(result, dict) else {"value": result})},
+            "diff": diff, "undo": None}
+
+
 HANDLERS = {
     "workbench.search_capabilities": search_capabilities,
     "workbench.get_context": get_context,
@@ -668,6 +787,16 @@ HANDLERS = {
     "hand.input_click": hand_input_click,
     "hand.input_type": hand_input_type,
     "hand.input_key": hand_input_key,
+    "hand.input_drag": hand_input_drag,
+    "hand.input_scroll": hand_input_scroll,
+    "hand.window_list": hand_window_list,
+    "hand.ui_tree": hand_ui_tree,
+    "hand.ui_find": hand_ui_find,
+    "hand.ui_invoke": hand_ui_invoke,
+    "hand.fs_delete": hand_fs_delete,
+    "hand.fs_move": hand_fs_move,
+    "hand.app_list": hand_app_list,
+    "hand.app_launch": hand_app_launch,
 }
 
 

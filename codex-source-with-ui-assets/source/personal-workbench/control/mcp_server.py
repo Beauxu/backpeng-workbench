@@ -171,17 +171,60 @@ def _describe(spec: dict) -> str:
     return " ".join(parts)
 
 
+_SCOPE_CACHE = {"at": 0.0, "enabled": True}
+_SCOPE_CACHE_TTL = 2.0
+
+
+def hand_scope_enabled() -> bool:
+    """本次 run 是否允许把 hand.* 暴露给模型。
+
+    hand 挂在能力中枢里（不是独立 MCP server），Ekko 侧按 server 名做终端隔离时
+    剔不掉它。两条通道：
+
+    1. ``WORKBENCH_HAND_SCOPE`` —— Ekko Agent 会话在 run 时注入，进程级、最干净；
+    2. 网关瞬时开关 ``GET /api/control/hand-scope`` —— Hermes 会话的 MCP 进程是常驻
+       共享的，注入不了 per-run env，只能读网关状态（带 TTL，Ekko 崩了自动回 on）。
+
+    默认 on，不改变未注入 env 的老部署行为。查询失败也按 on 处理：宁可多露工具，
+    也不要因为网关抖动把用户的 Mac 能力整片藏掉。
+    """
+    env = os.environ.get("WORKBENCH_HAND_SCOPE")
+    if env is not None:
+        return env.strip().lower() != "off"
+    now = time.time()
+    if now - _SCOPE_CACHE["at"] < _SCOPE_CACHE_TTL:
+        return _SCOPE_CACHE["enabled"]
+    enabled = True
+    try:
+        status, payload = _http("GET", "/api/control/hand-scope")
+        if status == 200:
+            enabled = str(payload.get("scope", "on")).strip().lower() != "off"
+    except Exception:
+        enabled = True
+    _SCOPE_CACHE["at"] = now
+    _SCOPE_CACHE["enabled"] = enabled
+    return enabled
+
+
 def _list_tools() -> list[dict]:
     status, payload = _http("GET", "/api/control/manifest")
     if status != 200:
         raise RuntimeError(f"manifest fetch failed ({status}): {payload}")
+    capabilities = payload.get("capabilities", [])
+    # hand.* 已拆成独立 MCP server（hand/mcp_server.py）：
+    # 那个 server 会被 Ekko 按终端整组摘掉，能力中枢这里永久不再暴露，
+    # 否则「选云电脑却截了 Mac」的漏洞（工具永远可见）会重现。
+    capabilities = [
+        spec for spec in capabilities
+        if not str(spec.get("name", "")).startswith("hand.")
+    ]
     tools = [
         {
             "name": _tool_name(spec["name"]),
             "description": _describe(spec),
             "inputSchema": spec["params"],
         }
-        for spec in payload.get("capabilities", [])
+        for spec in capabilities
     ]
     return tools + EXTRA_TOOLS
 
@@ -201,6 +244,14 @@ def _call_capability(tool_name: str, arguments: dict) -> dict:
         _tool_name(spec["name"]): (spec["name"], spec["tier"])
         for spec in payload.get("capabilities", [])
     }
+    if tool_name.startswith("hand__"):
+        return {
+            "isError": True,
+            "text": (
+                "hand.* 已拆成独立工具集（hand server），能力中枢不再提供。"
+                "这条会话的执行终端不是「我的电脑」，或该 server 未被加载。"
+            ),
+        }
     entry = mapping.get(tool_name)
     if entry is None:
         return {"isError": True, "text": f"未知工具：{tool_name}"}
