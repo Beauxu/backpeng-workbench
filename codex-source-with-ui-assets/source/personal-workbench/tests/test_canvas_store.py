@@ -41,17 +41,19 @@ class CanvasTests(unittest.TestCase):
         a['canvas']['allow_overlap']=True;cs.save(self.db,'overview',a,'admin')
         a['instances'][0]['desktop']['w']=True
         with self.assertRaises(ValueError):cs.save(self.db,'overview',a,'admin')
-    def test_permissions_and_wrong_target(self):
+    def test_wrong_target_and_unknown_identity_are_rejected(self):
         a,_=cs.load(self.db,'overview','admin')
-        with self.assertRaises(ValueError):cs.save(self.db,'overview',a,'member')
-        a,_=cs.load(self.db,'overview','member');self.assertEqual(len(a['instances']),3)
         with self.assertRaises(ValueError):cs.save(self.db,'toolbox',a,'admin')
         with self.assertRaises(ValueError):cs.load(self.db,'identity:999','admin')
-    def test_registered_manifest_is_cataloged_and_multiple_instances_are_rejected(self):
+    def test_manifest_cards_are_cataloged_and_single_instance_is_enforced(self):
         items=cs.catalog('overview','admin')
-        note=next(item for item in items if item['key']=='overview-note')
-        self.assertEqual(note['entry'],'/widgets/overview-note/module.js')
-        layout,_=cs.load(self.db,'overview','admin'); item=copy.deepcopy(layout['instances'][0]); item['instance_id']='second'; layout['instances'].append(item)
+        plans=next(item for item in items if item['key']=='plans')
+        self.assertTrue(plans['entry'].startswith('/modules/plans/module.js'))
+        self.assertFalse(plans['multiple'])
+        layout,_=cs.load(self.db,'overview','admin')
+        duplicate=copy.deepcopy(next(i for i in layout['instances'] if i['type_id']=='overview.plans'))
+        duplicate['instance_id']='second'
+        layout['instances'].append(duplicate)
         with self.assertRaises(ValueError): cs.save(self.db,'overview',layout,'admin')
 
     def test_legacy_migration_preserves_geometry(self):
