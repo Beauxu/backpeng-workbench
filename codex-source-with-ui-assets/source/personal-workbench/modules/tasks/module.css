@@ -181,16 +181,21 @@
   color: var(--danger, #c65a45);
 }
 
-.module-task-remove {
+.module-task-remove,
+.module-task-edit {
   width: 28px;
   height: 28px;
   opacity: 0;
 }
 
 .module-task-row:hover .module-task-remove,
-.module-task-row:focus-within .module-task-remove {
+.module-task-row:hover .module-task-edit,
+.module-task-row:focus-within .module-task-remove,
+.module-task-row:focus-within .module-task-edit {
   opacity: 1;
 }
+
+.module-task-edit:hover { color: var(--accent, #f99732); }
 
 .module-task-add {
   display: flex;
@@ -205,6 +210,29 @@
 .module-task-add > input.module-date { flex: 0 0 126px; }
 .module-task-add > .module-primary-button { flex: 0 0 auto; }
 .module-task-add > [hidden] { display: none !important; }
+
+/* 编辑态：复用添加表单，用一条提示和描边区分，避免误以为在新增 */
+.module-task-add.is-editing {
+  border-color: rgba(249, 151, 50, .55);
+  border-radius: 10px;
+  background: rgba(249, 151, 50, .06);
+}
+
+.task-edit-banner {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(249, 151, 50, .12);
+  color: #8a5a16;
+  font-size: 12px;
+}
+
+.task-edit-banner[hidden] { display: none; }
+.task-edit-banner strong { font-weight: 600; }
 
 /* 每周指定：7 个小圆按钮，独占一行 */
 .task-repeat-days {
@@ -324,8 +352,14 @@
   .module-input {
     font-size: 16px;
   }
-  .module-task-remove {
+  .module-task-remove,
+  .module-task-edit {
     opacity: 1;
+  }
+  .module-task-edit {
+    width: 32px;
+    height: 32px;
+    font-size: 15px;
   }
 }
 /* 总览模式：行内身份徽章 + 添加表单的身份下拉 */

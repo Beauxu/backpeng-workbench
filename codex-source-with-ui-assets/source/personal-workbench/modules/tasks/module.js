@@ -150,13 +150,17 @@ export default {
       ${isOverview ? '<div class="task-filter-row" data-tt-identity-row hidden></div>' : ''}
       <div class="module-task-list" data-task-list><p class="module-empty">读取中…</p></div>
       <form class="module-task-add" data-task-form>
+        <div class="task-edit-banner" data-tt-edit-banner hidden>
+          <span>正在编辑：<strong data-tt-edit-name></strong></span>
+          <button type="button" class="task-row-action" data-tt-edit-cancel>取消</button>
+        </div>
         ${isOverview ? '<select class="module-input" name="identity_id" required aria-label="归属身份"></select>' : ''}
         <input class="module-input" name="title" maxlength="120" placeholder="添加一项待办…" autocomplete="off" required>
         <select class="module-input module-select task-repeat-select" name="repeat_kind" aria-label="重复方式">
           ${REPEAT_OPTIONS.map((item) => `<option value="${item.value}">${item.label}</option>`).join('')}
         </select>
         <input class="module-input module-date" name="due_at" type="date" aria-label="截止日期">
-        <button class="module-primary-button" type="submit">添加</button>
+        <button class="module-primary-button" type="submit" data-tt-submit>添加</button>
         <div class="task-repeat-days" data-tt-repeat-days hidden>
           ${[1, 2, 3, 4, 5, 6, 7].map((day) => `<button type="button" class="task-weekday" data-tt-weekday="${day}">${WEEKDAYS[day % 7]}</button>`).join('')}
         </div>
@@ -193,6 +197,8 @@ export default {
     let identityFilter = 'all';
     let disposed = false;
     let busy = false;
+    // 编辑态：同一个表单在"添加"和"编辑"之间切换，避免再维护一份重复的表单
+    let editingId = null;
 
     const list = root.querySelector('[data-task-list]');
     const sub = root.querySelector('[data-task-sub]');
@@ -205,6 +211,9 @@ export default {
     const intervalBody = root.querySelector('[data-tt-interval-body]');
     const intervalOn = form.elements.interval_on;
     const intervalMinutes = form.elements.interval_minutes;
+    const editBanner = root.querySelector('[data-tt-edit-banner]');
+    const editName = root.querySelector('[data-tt-edit-name]');
+    const submitButton = root.querySelector('[data-tt-submit]');
 
     function syncPresetActive() {
       if (!intervalRow) return;
@@ -230,6 +239,46 @@ export default {
       const on = !!(intervalOn && intervalOn.checked);
       if (intervalBody) intervalBody.hidden = !on;
       if (on) fillIntervalWindow();
+    }
+
+    /* 把一条已有任务填进表单，进入"编辑"态；保存走 PUT，规则/间隔/归属都能改 */
+    function fillEditForm(task) {
+      editingId = Number(task.id);
+      form.elements.title.value = task.title || '';
+      if (isOverview && form.elements.identity_id) form.elements.identity_id.value = String(task.identity_id);
+      const kind = task.repeat_kind || 'none';
+      if (repeatSelect) repeatSelect.value = REPEAT_OPTIONS.some((option) => option.value === kind) ? kind : 'none';
+      const weekdays = repeatWeekdays(task);
+      repeatDays?.querySelectorAll('[data-tt-weekday]').forEach((el) => {
+        el.classList.toggle('active', weekdays.includes(Number(el.dataset.ttWeekday)));
+      });
+      form.elements.due_at.value = kind === 'none' ? String(task.due_at || '').slice(0, 10) : '';
+      const cfg = intervalConfig(task);
+      const on = cfg.minutes > 0;
+      if (intervalOn) intervalOn.checked = on;
+      if (intervalMinutes) intervalMinutes.value = on ? cfg.minutes : 30;
+      if (form.elements.interval_start) form.elements.interval_start.value = on ? cfg.start : '';
+      if (form.elements.interval_end) form.elements.interval_end.value = on ? cfg.end : '';
+      syncRepeatUi();
+      syncPresetActive();
+      if (editBanner) editBanner.hidden = false;
+      if (editName) editName.textContent = task.title || '';
+      if (submitButton) submitButton.textContent = '保存';
+      form.classList.add('is-editing');
+      form.elements.title.focus();
+      form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+
+    /* 退出编辑态并清空表单，回到"添加" */
+    function exitEdit() {
+      editingId = null;
+      form.reset();
+      repeatDays?.querySelectorAll('.task-weekday.active').forEach((el) => el.classList.remove('active'));
+      if (editBanner) editBanner.hidden = true;
+      if (submitButton) submitButton.textContent = '添加';
+      form.classList.remove('is-editing');
+      syncRepeatUi();
+      syncPresetActive();
     }
 
     repeatSelect?.addEventListener('change', syncRepeatUi);
@@ -365,6 +414,7 @@ export default {
             </span>
           </div>
           ${badge}
+          <button class="module-icon-button module-task-edit" type="button" data-tt-edit title="编辑" aria-label="编辑">✎</button>
           <button class="module-icon-button module-task-remove" type="button" data-tt-delete title="删除">×</button>
         </div>`;
       }).join('');
@@ -470,6 +520,7 @@ export default {
       busy = true;
       try {
         await ctx.api(`/api/tasks/${Number(id)}`, 'DELETE');
+        if (editingId !== null && Number(editingId) === Number(id)) exitEdit();
         tasks = tasks.filter((item) => Number(item.id) !== Number(id));
         renderProgress();
         renderList();
@@ -514,6 +565,17 @@ export default {
         toggle(Number(toggleButton.closest('[data-task-id]').dataset.taskId));
         return;
       }
+      if (event.target.closest('[data-tt-edit-cancel]')) {
+        exitEdit();
+        return;
+      }
+      const editButton = event.target.closest('[data-tt-edit]');
+      if (editButton) {
+        const id = Number(editButton.closest('[data-task-id]').dataset.taskId);
+        const task = tasks.find((item) => Number(item.id) === id);
+        if (task) fillEditForm(task);
+        return;
+      }
       const deleteButton = event.target.closest('[data-tt-delete]');
       if (deleteButton) {
         remove(Number(deleteButton.closest('[data-task-id]').dataset.taskId));
@@ -555,13 +617,21 @@ export default {
         if (repeatKind === 'weekly') payload.repeat_config = { weekdays };
         // 总是发：取消勾选时传 {} 才会把这一层关掉
         payload.interval_config = intervalCfg || {};
-        await ctx.api('/api/tasks', 'POST', payload);
-        form.reset();
-        repeatDays?.querySelectorAll('.task-weekday.active').forEach((el) => el.classList.remove('active'));
-        syncRepeatUi();
-        syncPresetActive();
-        await load();
-        form.elements.title.focus();
+        const wasEditing = editingId;
+        if (wasEditing) {
+          await ctx.api(`/api/tasks/${Number(wasEditing)}`, 'PUT', payload);
+          exitEdit();
+          await load();
+          ctx.toast?.('已保存');
+        } else {
+          await ctx.api('/api/tasks', 'POST', payload);
+          form.reset();
+          repeatDays?.querySelectorAll('.task-weekday.active').forEach((el) => el.classList.remove('active'));
+          syncRepeatUi();
+          syncPresetActive();
+          await load();
+          form.elements.title.focus();
+        }
       } catch (error) {
         ctx.toast?.(error.message || '添加失败');
       } finally {
