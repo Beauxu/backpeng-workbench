@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from datetime import date, datetime, time as dtime, timedelta, timezone
 
 from control import events
@@ -17,15 +18,16 @@ from services import clock
 TITLE_MAX = 120
 DEFAULT_LIMIT = 50
 LIMIT_MAX = 200
-COLUMNS = "id,identity_id,title,due_at,done,created_at,updated_at,repeat_kind,repeat_config,start_day"
-EDITABLE = ("title", "due_at", "done", "identity_id", "repeat_kind")
-REPEAT_KINDS = ("none", "daily", "workday", "shift", "weekly", "interval")
-REPEAT_LABELS = {"none": "不重复", "daily": "每天", "workday": "每个工作日", "shift": "按排班", "weekly": "每周指定", "interval": "按间隔"}
-# interval 的分钟数上下限：低于 5 分钟提醒没有意义，高于一天就不是"间隔"了
+COLUMNS = ("id,identity_id,title,due_at,done,created_at,updated_at,repeat_kind,repeat_config,"
+           "start_day,interval_config,last_reminded_at")
+EDITABLE = ("title", "due_at", "done", "identity_id", "repeat_kind", "interval_config")
+REPEAT_KINDS = ("none", "daily", "workday", "shift", "weekly")
+REPEAT_LABELS = {"none": "不重复", "daily": "每天", "workday": "每个工作日", "shift": "按排班", "weekly": "每周指定"}
+# 间隔提醒是叠在重复规则之上的一层，不是一个重复规则：
+# 规则决定"哪天要做"，间隔决定"那天窗口内多久催一次"。所以它低一级、可以和
+# 按排班/工作日/每周同时存在，也可以挂给一次性任务（只在自己那天提醒）。
 INTERVAL_MIN_MINUTES = 5
 INTERVAL_MAX_MINUTES = 1440
-# 窗口跨度上限：超过一个月就不是"一段时间内提醒"了
-INTERVAL_MAX_SPAN_DAYS = 30
 
 
 def utc_now() -> str:
@@ -51,36 +53,26 @@ def clean_due_at(value) -> str:
     return due_at
 
 
-def _parse_interval_point(value, fallback_day=None):
-    """解析 interval 窗口端点：本地 "YYYY-MM-DDTHH:MM"；兼容旧的裸 "HH:MM"。
+TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 
-    返回 naive 本地 datetime（时区由调用方用 _to_local 补），坏值返回 None。
-    """
+
+def _parse_clock_time(value) -> dtime | None:
+    """解析 "HH:MM"；兼容旧的 datetime-local（"2026-11-27T09:00"）与 ISO，只取钟面。"""
     text = str(value or "").strip()
     if not text:
         return None
-    parts = text.split(":")
-    if len(parts) == 2 and all(part.isdigit() for part in parts):
-        # 旧配置只存了时刻：锚到当天，跨天由 interval_window 顺延
-        try:
-            return datetime.combine(fallback_day or clock.today(), dtime(int(parts[0]), int(parts[1])))
-        except ValueError:
-            return None
+    match = TIME_RE.match(text)
+    if match:
+        hour, minute = int(match.group(1)), int(match.group(2))
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            return dtime(hour, minute)
+        return None
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
         return None
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(clock.TZ) if clock.TZ else parsed.astimezone()
-        parsed = parsed.replace(tzinfo=None)
-    return parsed.replace(second=0, microsecond=0)
-
-
-def _clean_interval_point(value):
-    point = _parse_interval_point(value)
-    if point is None:
-        raise ValueError("Pick both the start and the end of the interval window.")
-    return point
+    # 只取字面钟面、不做时区换算：用户填的是"几点提醒"，不是某个时刻点
+    return dtime(parsed.hour, parsed.minute)
 
 
 def _clean_interval_minutes(value) -> int:
@@ -99,27 +91,35 @@ def _clean_interval_minutes(value) -> int:
 
 
 def clean_interval_config(config) -> str:
-    """interval 的 repeat_config：{"minutes": 20, "start": "2026-11-27T09:00", "end": "2026-11-27T18:00"}。
+    """间隔提醒层：{"minutes": 20, "start": "09:00", "end": "18:00"}。
 
-    开始/结束是本地时间（前端 datetime-local），必须成对给出、结束晚于开始，
-    跨度不超过 INTERVAL_MAX_SPAN_DAYS 天。提醒只发生在窗口内、窗口过后自动停。
+    它不决定哪天做，只决定"该做的那些天里，这段时间内每 N 分钟提醒一次"，
+    所以能和任意重复规则叠加，也能给一次性任务用。end <= start 表示跨午夜。
+    传空（None / "" / {}）表示关掉这一层，返回 ""。
     """
+    if config is None:
+        return ""
     if isinstance(config, str):
+        text = config.strip()
+        if not text:
+            return ""
         try:
-            config = json.loads(config or "{}")
+            config = json.loads(text)
         except ValueError:
-            config = None
+            raise ValueError("Interval config must be an object.") from None
     if not isinstance(config, dict):
         raise ValueError("Interval config must be an object.")
+    if not config.get("minutes") and not config.get("start") and not config.get("end"):
+        return ""
     minutes = _clean_interval_minutes(config.get("minutes"))
-    start = _clean_interval_point(config.get("start"))
-    end = _clean_interval_point(config.get("end"))
-    if end <= start:
-        raise ValueError("Interval end must be later than start.")
-    if end - start > timedelta(days=INTERVAL_MAX_SPAN_DAYS):
-        raise ValueError(f"Interval window must be at most {INTERVAL_MAX_SPAN_DAYS} days.")
+    start = _parse_clock_time(config.get("start"))
+    end = _parse_clock_time(config.get("end"))
+    if start is None or end is None:
+        raise ValueError("Pick both the start and the end of the reminder window.")
+    if start == end:
+        raise ValueError("The reminder window cannot be empty.")
     return json.dumps(
-        {"minutes": minutes, "start": start.isoformat(timespec="minutes"), "end": end.isoformat(timespec="minutes")},
+        {"minutes": minutes, "start": start.strftime("%H:%M"), "end": end.strftime("%H:%M")},
         ensure_ascii=False,
     )
 
@@ -127,10 +127,11 @@ def clean_interval_config(config) -> str:
 def clean_repeat(kind, config=None) -> tuple[str, str]:
     """返回 (kind, config_json)。weekly 保存星期几；interval 保存分钟与窗口。"""
     kind = str(kind or "none").strip().lower()
+    if kind == "interval":
+        # 旧客户端仍把"按间隔"当重复规则传；它现在是独立的一层
+        raise ValueError("Interval is a reminder layer, not a repeat rule.")
     if kind not in REPEAT_KINDS:
         raise ValueError("Unsupported repeat rule.")
-    if kind == "interval":
-        return kind, clean_interval_config(config)
     if kind != "weekly":
         return kind, "{}"
     days = config
@@ -175,9 +176,7 @@ def repeats_on(task: dict, day: date, workday: bool = True) -> bool:
     start = str(task.get("start_day") or "")[:10]
     if start and day.isoformat() < start:
         return False
-    if kind in ("daily", "interval"):
-        # interval 的节奏由 start/end 窗口决定，按天粒度一律出现，
-        # 提醒是否该发由 due_reminder 按窗口判断
+    if kind == "daily":
         return True
     if kind == "workday":
         return day.isoweekday() <= 5
@@ -221,40 +220,80 @@ def _to_local(value) -> datetime | None:
     return value.astimezone(clock.TZ) if clock.TZ else value.astimezone()
 
 
-def interval_window(task: dict) -> tuple[datetime | None, datetime | None]:
-    """interval 任务的提醒窗口（本地 aware datetime）；配置无效返回 (None, None)。"""
-    cfg = repeat_config_dict(task)
-    start = _parse_interval_point(cfg.get("start"))
-    end = _parse_interval_point(cfg.get("end"))
-    if start is None or end is None:
-        return None, None
-    if end <= start:
-        # 旧配置只存了时刻（如 22:00–02:00），结束落在次日
-        end += timedelta(days=1)
-    start_local, end_local = _to_local(start), _to_local(end)
-    if start_local is None or end_local is None:
-        return None, None
-    return start_local, end_local
+def interval_config_dict(task: dict) -> dict:
+    try:
+        data = json.loads(task.get("interval_config") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def interval_minutes(task: dict) -> int:
-    """interval 任务的间隔分钟数；配置无效返回 0（调用方视为不提醒）。"""
+    """间隔分钟数；没配或配置无效返回 0（调用方视为不提醒）。"""
     try:
-        minutes = int(repeat_config_dict(task).get("minutes"))
+        minutes = int(interval_config_dict(task).get("minutes"))
     except (TypeError, ValueError):
         return 0
-    return minutes if minutes >= 1 else 0
+    return minutes if INTERVAL_MIN_MINUTES <= minutes <= INTERVAL_MAX_MINUTES else 0
+
+
+def interval_times(task: dict) -> tuple[dtime, dtime] | None:
+    """窗口的两个钟点；配置无效返回 None。"""
+    cfg = interval_config_dict(task)
+    start = _parse_clock_time(cfg.get("start"))
+    end = _parse_clock_time(cfg.get("end"))
+    if start is None or end is None or start == end:
+        return None
+    return start, end
+
+
+def interval_window(task: dict, now_local=None) -> tuple[datetime | None, datetime | None]:
+    """now 所在的那一轮提醒窗口（本地 aware）；不在窗口里返回 (None, None)。
+
+    窗口按每天的钟点重复；end <= start 视为跨午夜，此时凌晨可能还落在
+    前一天开始的那一轮里。
+    """
+    times = interval_times(task)
+    now = _to_local(now_local) or _to_local(clock.now())
+    if times is None or now is None:
+        return None, None
+    start_t, end_t = times
+    start = now.replace(hour=start_t.hour, minute=start_t.minute, second=0, microsecond=0)
+    end = now.replace(hour=end_t.hour, minute=end_t.minute, second=0, microsecond=0)
+    if end <= start:
+        end += timedelta(days=1)
+    if now < start:
+        prev_start = start - timedelta(days=1)
+        prev_end = end - timedelta(days=1)
+        if prev_start <= now <= prev_end:
+            return prev_start, prev_end
+        return None, None
+    if now > end:
+        return None, None
+    return start, end
+
+
+def occurs_on(task: dict, day: date, workday: bool = True) -> bool:
+    """这条任务在某天是否真的要做。
+
+    重复任务交给 ``repeats_on``；一次性任务按截止日（没填就按创建日）算——
+    否则给它挂一个间隔提醒就会天天响。
+    """
+    if (task.get("repeat_kind") or "none") != "none":
+        return repeats_on(task, day, workday)
+    base = str(task.get("due_at") or task.get("created_at") or "")[:10]
+    return not base or base == day.isoformat()
 
 
 def _interval_quiet(task: dict) -> bool:
-    """这条 interval 任务当前是否不该再提醒：行 done、当天勾了 done 或标了 skip。"""
+    """这条任务当前是否不该再提醒：行 done、当天勾了 done 或标了 skip。"""
     if task.get("done") or task.get("effective_done"):
         return True
     return (task.get("today_state") or "") in ("done", "skip")
 
 
 def mark_reminded(conn, task_id: int, when) -> None:
-    """记下 interval 任务本次提醒时间（本地 ISO 串）。
+    """记下本次提醒时间（本地 ISO 串）。
 
     对 tasks 的写操作统一走服务层（契约测试禁止 server.py 直写 task SQL）；
     提醒不是用户编辑，不动 updated_at、不记 task.updated 事件。
@@ -264,59 +303,96 @@ def mark_reminded(conn, task_id: int, when) -> None:
     conn.execute("UPDATE tasks SET last_reminded_at=? WHERE id=?", (str(when), int(task_id)))
 
 
-def due_reminder(task: dict, now_local: datetime, last_reminded_at=None) -> datetime | None:
-    """interval 任务此刻该不该提醒；该提醒返回本次提醒时间点，否则 None。
+def due_reminder(task: dict, now_local, last_reminded_at=None, workday_for=None) -> datetime | None:
+    """间隔提醒此刻该不该发；该发返回本次时间点，否则 None。
 
-    条件：kind=interval、未勾完成、本地时间在 [start, end] 窗口内、
-    距 last_reminded_at >= minutes（从未提醒过视为到期）。
-    窗口是用户设的绝对时间段（可跨天）；窗口没开始、或已结束，都不提醒。
+    条件：配了间隔、未勾完成/跳过、now 落在某一轮窗口里、那一轮开始那天
+    确实要做这条任务（按排班/工作日/每周在这一层生效）、距上次提醒满 minutes。
+    进入新一轮窗口时立刻重来，不受上一轮的时间戳影响。
     """
-    if (task.get("repeat_kind") or "none") != "interval":
-        return None
-    if _interval_quiet(task):
-        return None
     minutes = interval_minutes(task)
-    if minutes <= 0:
+    if minutes <= 0 or _interval_quiet(task):
         return None
     now = _to_local(now_local)
     if now is None:
         return None
-    start, end = interval_window(task)
-    if start is None or now < start or now > end:
+    start, _end = interval_window(task, now)
+    if start is None:
+        return None
+    day = start.date()
+    if not occurs_on(task, day, True if workday_for is None else bool(workday_for(day))):
         return None
     last = _to_local(last_reminded_at if last_reminded_at is not None else task.get("last_reminded_at"))
-    if last is not None and now - last < timedelta(minutes=minutes):
+    if last is not None and last >= start and now - last < timedelta(minutes=minutes):
         return None
     return now
 
 
-def next_reminder_time(task: dict, now_local=None, last_reminded_at=None) -> str | None:
-    """interval 任务下次提醒时间（本地 ISO 串）；非 interval、窗口已过返回 None。
+def next_reminder_time(task: dict, now_local=None, last_reminded_at=None, workday_for=None) -> str | None:
+    """下一次会响的时刻（本地 ISO 串）；未来 8 天内都不会响返回 None。
 
-    窗口没开始 -> start；窗口内 -> max(现在, 上次+minutes)，若超过 end 则 None。
+    窗口前 -> 本轮开始时间；窗口内 -> max(现在, 上次+minutes)；
+    本轮已过 -> 找下一个该做的日子（受排班/星期限制）。
     """
-    if (task.get("repeat_kind") or "none") != "interval":
-        return None
     minutes = interval_minutes(task)
-    if minutes <= 0:
-        return None
+    times = interval_times(task)
     now = _to_local(now_local) or _to_local(clock.now())
-    if now is None:
+    if minutes <= 0 or times is None or now is None or _interval_quiet(task):
         return None
-    start, end = interval_window(task)
-    if start is None:
-        return None
-    if _interval_quiet(task):
-        return None
-    if now < start:
-        return start.isoformat(timespec="minutes")
-    if now > end:
-        return None
+    start_t, end_t = times
     last = _to_local(last_reminded_at if last_reminded_at is not None else task.get("last_reminded_at"))
-    candidate = now if last is None else max(now, last + timedelta(minutes=minutes))
-    if candidate > end:
-        return None
-    return candidate.isoformat(timespec="minutes")
+    for offset in range(-1, 8):
+        day = (now + timedelta(days=offset)).date()
+        if not occurs_on(task, day, True if workday_for is None else bool(workday_for(day))):
+            continue
+        start = datetime.combine(day, start_t).replace(tzinfo=now.tzinfo)
+        end = datetime.combine(day, end_t).replace(tzinfo=now.tzinfo)
+        if end <= start:
+            end += timedelta(days=1)
+        if end < now:
+            continue
+        candidate = start if now <= start else now
+        if last is not None and last >= start:
+            candidate = max(candidate, last + timedelta(minutes=minutes))
+        if candidate <= end:
+            return candidate.isoformat(timespec="minutes")
+    return None
+
+
+def migrate_interval(conn) -> int:
+    """旧数据迁移：repeat_kind='interval' 的独立类型 -> 每天 + 间隔层。幂等。
+
+    旧配置的 start/end 是绝对日期时间，只取钟面；读不出来就退化成"每天"，
+    不丢任务。返回迁移条数。
+    """
+    moved = 0
+    for task_id, raw in conn.execute("SELECT id,repeat_config FROM tasks WHERE repeat_kind='interval'"):
+        try:
+            cfg = json.loads(raw or "{}")
+        except (TypeError, ValueError):
+            cfg = {}
+        if not isinstance(cfg, dict):
+            cfg = {}
+        start = _parse_clock_time(cfg.get("start"))
+        end = _parse_clock_time(cfg.get("end"))
+        if start is None or end is None or start == end:
+            interval = ""
+        else:
+            try:
+                minutes = _clean_interval_minutes(cfg.get("minutes"))
+            except ValueError:
+                minutes = 30
+            interval = json.dumps(
+                {"minutes": minutes, "start": start.strftime("%H:%M"), "end": end.strftime("%H:%M")},
+                ensure_ascii=False,
+            )
+        conn.execute(
+            "UPDATE tasks SET repeat_kind='daily', repeat_config='{}', interval_config=?,"
+            " last_reminded_at='' WHERE id=?",
+            (interval, int(task_id)),
+        )
+        moved += 1
+    return moved
 
 
 def resolve_identity(conn, identity_id) -> int:
@@ -374,11 +450,12 @@ def list_tasks(conn, *, identity_id=None, done=None, limit=DEFAULT_LIMIT):
 
 
 def create(conn, *, identity_id, title, due_at="", repeat_kind="none", repeat_config=None,
-           start_day=None, source="ui", actor="owner", ts=None) -> dict:
+           start_day=None, interval_config=None, source="ui", actor="owner", ts=None) -> dict:
     identity_id = resolve_identity(conn, identity_id)
     title = clean_title(title)
     due_at = clean_due_at(due_at)
     repeat_kind, repeat_config = clean_repeat(repeat_kind, repeat_config)
+    interval_config = clean_interval_config(interval_config)
     if repeat_kind != "none":
         # 重复任务没有单一截止日，免得两条时间轴互相打架
         due_at = ""
@@ -393,8 +470,8 @@ def create(conn, *, identity_id, title, due_at="", repeat_kind="none", repeat_co
     now = ts or utc_now()
     cur = conn.execute(
         "INSERT INTO tasks(identity_id,title,due_at,done,created_at,updated_at,"
-        "repeat_kind,repeat_config,start_day) VALUES(?,?,?,0,?,?,?,?,?)",
-        (identity_id, title, due_at, now, now, repeat_kind, repeat_config, start_day),
+        "repeat_kind,repeat_config,start_day,interval_config) VALUES(?,?,?,0,?,?,?,?,?,?)",
+        (identity_id, title, due_at, now, now, repeat_kind, repeat_config, start_day, interval_config),
     )
     task = get(conn, cur.lastrowid)
     events.record(
@@ -443,9 +520,11 @@ def update(conn, task_id: int, changes: dict, *, source="ui", actor="owner", ts=
             clean["done"] = 0
             if not str(before.get("start_day") or "").strip():
                 clean["start_day"] = clock.day_str()
-    elif changes.get("repeat_config") is not None and (before.get("repeat_kind") or "none") == "interval":
-        # interval 允许只调分钟/窗口而不换规则；weekly 的配置仍随 repeat_kind 一起改
-        clean["repeat_config"] = clean_interval_config(changes["repeat_config"])
+    # 间隔提醒是独立的一层：随时开关或改节奏，不牵扯重复规则。
+    # 改了配置就清掉上次提醒时间，避免还在沿用上一轮的节流时间戳。
+    if changes.get("interval_config") is not None:
+        clean["interval_config"] = clean_interval_config(changes["interval_config"])
+        clean["last_reminded_at"] = ""
     if not clean:
         raise ValueError("No editable fields supplied.")
 
@@ -455,7 +534,8 @@ def update(conn, task_id: int, changes: dict, *, source="ui", actor="owner", ts=
         f"UPDATE tasks SET {assignments}, updated_at=? WHERE id=?",
         (*clean.values(), now, task_id),
     )
-    changed = sorted(clean)
+    # last_reminded_at 是内部节流时间戳，不算用户改动（undo 也不需要它）
+    changed = sorted(key for key in clean if key != "last_reminded_at")
     events.record(
         conn,
         events.KIND_TASK_UPDATED,
@@ -529,10 +609,10 @@ def annotate_today(conn, tasks, today: date | None = None, workday_for=None, now
         stats = habit_stats(task, today, mine, workday)
         task["habit_stats"] = stats
         task["habit_candidate"] = bool(stats["candidate"])
-        # interval 任务补下次提醒时间（本地 ISO），供 UI 显示"下次提醒 HH:MM"；
-        # 放在最后是因为它依赖上面算好的 today_state / effective_done
-        if (task.get("repeat_kind") or "none") == "interval":
-            task["next_reminder_at"] = next_reminder_time(task, now_local) or ""
+        # 配了间隔层的任务补"下次提醒"（本地 ISO），供 UI 显示；放在最后是因为
+        # 它依赖上面算好的 today_state / effective_done，以及按排班算出的工作日
+        if task.get("applies_today") and interval_minutes(task) > 0:
+            task["next_reminder_at"] = next_reminder_time(task, now_local, workday_for=workday) or ""
     return tasks
 
 

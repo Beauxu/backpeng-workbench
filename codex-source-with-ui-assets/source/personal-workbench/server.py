@@ -806,6 +806,8 @@ def initialize_db() -> None:
             ("start_day", "TEXT NOT NULL DEFAULT ''"),
             # interval 提醒的上次触发时间（本地 ISO 串），空表示从未提醒
             ("last_reminded_at", "TEXT NOT NULL DEFAULT ''"),
+            # 间隔提醒层：{"minutes":20,"start":"09:00","end":"18:00"}，空表示关
+            ("interval_config", "TEXT NOT NULL DEFAULT ''"),
         ):
             if column not in task_columns:
                 conn.execute(f"ALTER TABLE tasks ADD COLUMN {column} {ddl}")
@@ -860,6 +862,8 @@ def initialize_db() -> None:
 
         _control_events.ensure_table(conn)
         _control_audit.ensure_table(conn)
+        # 老库里"按间隔"曾是独立重复类型，现在拆成"每天/按排班 + 间隔层"
+        tasks_service.migrate_interval(conn)
 
 
 def vapid_key_path() -> Path:
@@ -994,7 +998,11 @@ REMINDER_SWEEP_SECONDS = 30
 
 
 def reminder_sweep(now_local=None) -> int:
-    """巡检一轮 interval 任务：到点的推进 last_reminded_at 并发通知，返回发出条数。
+    """巡检一轮间隔提醒：到点的推进 last_reminded_at 并发通知，返回发出条数。
+
+    间隔是叠在重复规则上的一层，所以这里扫的是"所有配了间隔的任务"，再由
+    tasks_service.due_reminder 逐条按「这天是不是该做（排班/星期/一次性任务的
+    那天）+ 是否在窗口内 + 距上次是否满 N 分钟」判定。
 
     连接短开短关：先在短事务里推进时间戳并收集待发项，提交后再发通知——
     publish_notification 会另开连接写 notifications，嵌套在未提交事务里会互相锁。
@@ -1007,8 +1015,9 @@ def reminder_sweep(now_local=None) -> int:
         rows = [
             dict(row)
             for row in conn.execute(
-                "SELECT id,title,done,repeat_kind,repeat_config,last_reminded_at "
-                "FROM tasks WHERE repeat_kind='interval'"
+                "SELECT id,identity_id,title,done,due_at,created_at,repeat_kind,"
+                "repeat_config,start_day,interval_config,last_reminded_at "
+                "FROM tasks WHERE interval_config!=''"
             )
         ]
         # 当天勾了 done/skip 的任务不再催，勾选状态直接从 day_state 取
@@ -1016,10 +1025,23 @@ def reminder_sweep(now_local=None) -> int:
             int(row["task_id"]): row["state"]
             for row in conn.execute("SELECT task_id,state FROM task_day_state WHERE day=?", (today_key,))
         }
+        workday_cache: dict[tuple[int, str], bool] = {}
+
+        def workday_for(identity_id):
+            def check(day):
+                key = (int(identity_id or 0), day.isoformat())
+                if key not in workday_cache:
+                    workday_cache[key] = shifts_service.is_workday(conn, identity_id, day)
+                return workday_cache[key]
+            return check
+
         for task in rows:
             task["today_state"] = marks.get(int(task["id"]), "")
             task["effective_done"] = task["today_state"] == "done"
-            due = tasks_service.due_reminder(task, now_local, task.get("last_reminded_at"))
+            due = tasks_service.due_reminder(
+                task, now_local, task.get("last_reminded_at"),
+                workday_for=workday_for(task.get("identity_id")),
+            )
             if due is None:
                 continue
             stamp = due.isoformat()
@@ -1027,8 +1049,8 @@ def reminder_sweep(now_local=None) -> int:
             pending.append((task, stamp))
     for task, stamp in pending:
         minutes = tasks_service.interval_minutes(task)
-        start, end = tasks_service.interval_window(task)
-        window = f"（{start:%H:%M}–{end:%H:%M}）" if start and end else ""
+        times = tasks_service.interval_times(task)
+        window = f"（{times[0]:%H:%M}–{times[1]:%H:%M}）" if times else ""
         try:
             publish_notification(
                 title=str(task["title"]),
@@ -3501,6 +3523,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     due_at=data.get("due_at", ""),
                     repeat_kind=data.get("repeat_kind") or "none",
                     repeat_config=data.get("repeat_config"),
+                    interval_config=data.get("interval_config"),
                     start_day=data.get("start_day") or None,
                     source="ui",
                     actor="owner",
@@ -3511,8 +3534,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             except ValueError as exc:
                 self.send_error_json(400, str(exc))
                 return
-        if (task.get("repeat_kind") or "") == "interval":
-            # 仅 interval 任务带该字段：UI 拿到创建结果即可显示"下次提醒"
+        if task.get("interval_config"):
+            # 配了间隔层的任务带该字段：UI 拿到创建结果即可显示"下次提醒"
             task["next_reminder_at"] = tasks_service.next_reminder_time(task) or ""
         self.send_json(201, {"task": task})
 

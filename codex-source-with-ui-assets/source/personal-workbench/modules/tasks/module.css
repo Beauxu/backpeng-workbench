@@ -251,6 +251,12 @@
 
 .task-repeat-badge.is-muted { opacity: .7; border-style: dashed; }
 
+/* 间隔提醒徽章：和重复规则并排出现，说明它是一层而不是另一种重复 */
+.task-repeat-badge.is-interval {
+  border-color: rgba(249, 151, 50, .45);
+  color: #b06a1c;
+}
+
 .task-row-action {
   padding: 2px 8px;
   border: 1px solid var(--accent, #f99732);
@@ -347,6 +353,36 @@
   min-width: 0;
 }
 
+/* 开关本身：间隔提醒可以独立于重复方式勾选 */
+.task-interval-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.task-interval-toggle input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent, #f99732);
+  cursor: pointer;
+}
+
+.task-interval-body {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.task-interval-body[hidden] { display: none; }
+
 .task-interval-field {
   display: inline-flex;
   align-items: center;
@@ -392,8 +428,9 @@
   min-width: 0;
 }
 
+.task-interval-window input[type="time"],
 .task-interval-window input[type="datetime-local"] {
-  flex: 0 1 172px;
+  flex: 0 1 120px;
   min-width: 0;
 }
 
@@ -437,9 +474,18 @@
   .task-interval-window {
     flex-wrap: wrap;
   }
+  .task-interval-window input[type="time"],
   .task-interval-window input[type="datetime-local"] {
     flex: 1 1 0;
     height: 44px;
     font-size: 16px;
+  }
+  .task-interval-toggle {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .task-interval-toggle input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
   }
 }

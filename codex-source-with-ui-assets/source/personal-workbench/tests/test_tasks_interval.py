@@ -1,11 +1,14 @@
-"""间隔重复任务（repeat_kind=interval）+ 定时提醒的测试。
+"""间隔提醒 + 重复规则叠加的测试。
+
+间隔提醒不是一种重复规则，而是叠在规则之上的一层：
+规则（每天/工作日/按排班/每周/不重复）决定"哪天要做"，间隔层决定
+"那天窗口内每 N 分钟催一次"。所以这里的重点用例是**叠加**——按排班的任务
+只在上班日提醒，休息日一条都不发。
 
 三层覆盖：
-- 纯函数（clean_repeat / repeats_on / due_reminder / next_reminder_time）；
-- reminder_sweep 进程内跑在临时数据目录上（照 test_smoke.py 里
-  ModuleMigrationTest 的做法，不起端口）；
-- HTTP 层照 test_smoke.py 的 harness：子进程 + 127.0.0.1 随机空闲端口 +
-  独立数据目录，跑完即拆，绝不碰真实预览（8090）与生产数据。
+- 纯函数（clean_interval_config / occurs_on / interval_window / due_reminder / next_reminder_time）
+- reminder_sweep 进程内跑在临时数据目录上（照 test_smoke.py 的写法，不起端口）
+- HTTP 层照 test_smoke.py 的 harness：子进程 + 随机空闲端口 + 独立数据目录
 """
 from __future__ import annotations
 
@@ -43,6 +46,7 @@ CREATE TABLE tasks(
     repeat_kind TEXT NOT NULL DEFAULT 'none',
     repeat_config TEXT NOT NULL DEFAULT '{}',
     start_day TEXT NOT NULL DEFAULT '',
+    interval_config TEXT NOT NULL DEFAULT '',
     last_reminded_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE task_day_state(
@@ -51,117 +55,229 @@ CREATE TABLE task_day_state(
 );
 """
 
-# 本地口径的固定"现在"：naive 视为 clock.TZ 本地时间（与 due_reminder 约定一致）
+# 2026-11-27 是周五；本地口径固定"现在"
 NOW = datetime(2026, 11, 27, 10, 0)
 
 
 def local_aware(naive: datetime) -> datetime:
-    """把测试里的 naive 本地时间补上 clock 时区，便于断言比较。"""
     return naive.replace(tzinfo=clock.TZ) if clock.TZ else naive.astimezone()
 
 
 def to_utc_str(naive_local: datetime) -> str:
-    """本地 naive -> UTC ISO 串，用来验证"UTC 串也能按 clock 口径换算"。"""
     return local_aware(naive_local).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def interval_task(minutes=20, start="2026-11-27T08:00", end="2026-11-27T22:00", **extra) -> dict:
+def interval_task(minutes=20, start="08:00", end="18:00", **extra) -> dict:
+    """一条"每天 + 间隔层"的任务字典（纯函数用例用）。"""
     task = {
-        "repeat_kind": "interval",
-        "repeat_config": json.dumps({"minutes": minutes, "start": start, "end": end}),
+        "repeat_kind": "daily",
+        "repeat_config": "{}",
+        "start_day": "2026-11-01",
+        "interval_config": json.dumps({"minutes": minutes, "start": start, "end": end}),
         "done": 0,
     }
     task.update(extra)
     return task
 
 
-class CleanRepeatIntervalTest(unittest.TestCase):
-    """clean_repeat 对 interval 的校验：minutes 5..1440，起止时间必填且 end>start。"""
+def weekday_check(day) -> bool:
+    return day.isoweekday() <= 5
 
-    def test_accepts_valid_config(self):
-        kind, cfg = tasks.clean_repeat("interval", {
-            "minutes": 20, "start": "2026-11-27T08:00", "end": "2026-11-27T22:00"})
-        self.assertEqual(kind, "interval")
-        self.assertEqual(json.loads(cfg), {"minutes": 20, "start": "2026-11-27T08:00", "end": "2026-11-27T22:00"})
 
-    def test_accepts_cross_day_window(self):
-        _, cfg = tasks.clean_repeat("interval", {
-            "minutes": 30, "start": "2026-11-27T22:00", "end": "2026-11-28T08:00"})
-        self.assertEqual(json.loads(cfg)["end"], "2026-11-28T08:00")
+class CleanIntervalConfigTest(unittest.TestCase):
+    """间隔层配置：分钟 5..1440，起止钟点必填，end <= start 表示跨午夜。"""
 
-    def test_normalizes_seconds_and_json_string(self):
-        _, cfg = tasks.clean_repeat("interval", json.dumps({
-            "minutes": "25", "start": "2026-11-27T08:05:59", "end": "2026-11-27T18:00:00"}))
-        self.assertEqual(json.loads(cfg), {"minutes": 25, "start": "2026-11-27T08:05", "end": "2026-11-27T18:00"})
+    def clean(self, cfg):
+        return json.loads(tasks.clean_interval_config(cfg))
 
-    def test_accepts_minute_bounds(self):
-        for minutes in (5, 1440):
-            _, cfg = tasks.clean_repeat("interval", {
-                "minutes": minutes, "start": "2026-11-27T08:00", "end": "2026-11-27T09:00"})
-            self.assertEqual(json.loads(cfg)["minutes"], minutes)
+    def test_accepts_hhmm(self):
+        self.assertEqual(self.clean({"minutes": 20, "start": "09:00", "end": "18:00"}),
+                         {"minutes": 20, "start": "09:00", "end": "18:00"})
+
+    def test_normalizes_legacy_datetime_local(self):
+        # 旧前端传的是 datetime-local / 带秒 ISO：只保留钟面
+        self.assertEqual(self.clean({"minutes": "25", "start": "2026-11-27T08:05:59",
+                                     "end": "2026-11-27T18:00:00Z"}),
+                         {"minutes": 25, "start": "08:05", "end": "18:00"})
+
+    def test_cross_midnight_is_end_before_start(self):
+        self.assertEqual(self.clean({"minutes": 30, "start": "22:00", "end": "02:00"}),
+                         {"minutes": 30, "start": "22:00", "end": "02:00"})
+
+    def test_empty_switches_the_layer_off(self):
+        for cfg in (None, "", {}, "  ", {"minutes": 0, "start": "", "end": ""}):
+            self.assertEqual(tasks.clean_interval_config(cfg), "", msg=f"{cfg!r} 应关闭间隔层")
 
     def test_rejects_bad_minutes(self):
         for minutes in (4, 1441, 0, -5, 20.5, "abc", "", None, True):
-            with self.assertRaises(ValueError, msg=f"minutes={minutes!r} 应被拒绝"):
-                tasks.clean_repeat("interval", {"minutes": minutes,
-                                                "start": "2026-11-27T08:00", "end": "2026-11-27T09:00"})
-        with self.assertRaises(ValueError):
-            tasks.clean_repeat("interval", {})
+            with self.assertRaises(ValueError, msg=f"minutes={minutes!r}"):
+                tasks.clean_interval_config({"minutes": minutes, "start": "09:00", "end": "18:00"})
 
-    def test_window_is_required(self):
-        # 用户要先设开始与结束时间，才有"这段时间内每 N 分钟"的语义
-        for cfg in (
-            {"minutes": 20},
-            {"minutes": 20, "start": "2026-11-27T08:00"},
-            {"minutes": 20, "end": "2026-11-27T22:00"},
-            {"minutes": 20, "start": "", "end": "2026-11-27T22:00"},
-        ):
+    def test_requires_both_ends(self):
+        for cfg in ({"minutes": 20}, {"minutes": 20, "start": "09:00"},
+                    {"minutes": 20, "end": "18:00"}, {"minutes": 20, "start": "", "end": "18:00"}):
             with self.assertRaises(ValueError, msg=f"{cfg} 应被拒绝"):
-                tasks.clean_repeat("interval", cfg)
+                tasks.clean_interval_config(cfg)
 
-    def test_rejects_bad_window(self):
-        bad = [
-            {"minutes": 20, "start": "2026-11-27T24:00", "end": "2026-11-28T01:00"},
-            {"minutes": 20, "start": "2026-11-27T08:00", "end": "2026-11-27T08:00"},  # 空窗口
-            {"minutes": 20, "start": "2026-11-27T22:00", "end": "2026-11-27T08:00"},  # 反序
-            {"minutes": 20, "start": "2026-11-27T08:00", "end": "2026-12-30T08:00"},  # 超 30 天
-            {"minutes": 20, "start": "aa:bb", "end": "2026-11-27T09:00"},
-        ]
-        for cfg in bad:
+    def test_rejects_bad_times_and_empty_window(self):
+        for cfg in ({"minutes": 20, "start": "24:00", "end": "18:00"},
+                    {"minutes": 20, "start": "aa", "end": "18:00"},
+                    {"minutes": 20, "start": "09:00", "end": "09:00"}):
             with self.assertRaises(ValueError, msg=f"{cfg} 应被拒绝"):
-                tasks.clean_repeat("interval", cfg)
+                tasks.clean_interval_config(cfg)
 
-    def test_rejects_non_object_config(self):
+    def test_rejects_non_object(self):
         for cfg in ("not-json", "[1,2]", 42):
             with self.assertRaises(ValueError):
-                tasks.clean_repeat("interval", cfg)
-
-    def test_labels_and_kinds(self):
-        self.assertIn("interval", tasks.REPEAT_KINDS)
-        self.assertEqual(tasks.REPEAT_LABELS["interval"], "按间隔")
+                tasks.clean_interval_config(cfg)
 
 
-class IntervalWindowTest(unittest.TestCase):
-    """interval_window：本地窗口换算，旧配置（裸 HH:MM）也能兜住。"""
+class RepeatKindTest(unittest.TestCase):
+    def test_interval_is_no_longer_a_repeat_rule(self):
+        self.assertNotIn("interval", tasks.REPEAT_KINDS)
+        self.assertNotIn("interval", tasks.REPEAT_LABELS)
+        with self.assertRaises(ValueError):
+            tasks.clean_repeat("interval", {"minutes": 20, "start": "09:00", "end": "18:00"})
 
-    def test_window_is_local_aware(self):
-        start, end = tasks.interval_window(interval_task())
+
+class WindowTest(unittest.TestCase):
+    """当前这一轮窗口：按每天的钟点重复，支持跨午夜。"""
+
+    def test_inside_window(self):
+        start, end = tasks.interval_window(interval_task(), NOW)
         self.assertEqual(start, local_aware(datetime(2026, 11, 27, 8, 0)))
-        self.assertEqual(end, local_aware(datetime(2026, 11, 27, 22, 0)))
+        self.assertEqual(end, local_aware(datetime(2026, 11, 27, 18, 0)))
+
+    def test_outside_window(self):
+        task = interval_task(start="12:00", end="14:00")
+        self.assertEqual(tasks.interval_window(task, NOW), (None, None))
+        self.assertEqual(tasks.interval_window(interval_task(), NOW.replace(hour=18, minute=1)), (None, None))
+
+    def test_cross_midnight_belongs_to_previous_day(self):
+        task = interval_task(start="22:00", end="02:00")
+        start, end = tasks.interval_window(task, NOW.replace(hour=1, minute=30))
+        self.assertEqual(start, local_aware(datetime(2026, 11, 26, 22, 0)))
+        self.assertEqual(end, local_aware(datetime(2026, 11, 27, 2, 0)))
 
     def test_broken_config_returns_none(self):
-        for cfg in ("{}", '{"minutes": 20}', '{"minutes": 20, "start": "x", "end": "y"}'):
-            task = {"repeat_kind": "interval", "repeat_config": cfg}
-            self.assertEqual(tasks.interval_window(task), (None, None))
-
-    def test_legacy_hhmm_window_crosses_midnight(self):
-        task = interval_task(start="22:00", end="02:00")
-        start, end = tasks.interval_window(task)
-        self.assertEqual(end - start, timedelta(hours=4))
+        for raw in ("{}", '{"minutes": 20}', '{"minutes": 20, "start": "x", "end": "18:00"}'):
+            task = {"repeat_kind": "daily", "interval_config": raw}
+            self.assertEqual(tasks.interval_window(task, NOW), (None, None))
 
 
-class IntervalRepeatStoreTest(unittest.TestCase):
-    """create/update/repeats_on/annotate_today 的落库行为（内存 sqlite）。"""
+class OccursOnTest(unittest.TestCase):
+    """哪天要做：重复规则说了算，一次性任务只在自己那天。"""
+
+    def test_daily_every_day(self):
+        task = interval_task()
+        self.assertTrue(tasks.occurs_on(task, date(2026, 11, 27)))
+        self.assertTrue(tasks.occurs_on(task, date(2026, 11, 28)))
+        self.assertFalse(tasks.occurs_on(task, date(2026, 10, 31)))
+
+    def test_shift_follows_the_roster(self):
+        task = interval_task(repeat_kind="shift")
+        self.assertTrue(tasks.occurs_on(task, date(2026, 11, 27), True))
+        self.assertFalse(tasks.occurs_on(task, date(2026, 11, 27), False))
+
+    def test_one_off_uses_due_day(self):
+        task = {"repeat_kind": "none", "due_at": "2026-11-27T09:00", "created_at": "2026-11-01T09:00:00Z"}
+        self.assertTrue(tasks.occurs_on(task, date(2026, 11, 27)))
+        self.assertFalse(tasks.occurs_on(task, date(2026, 11, 28)))
+
+    def test_one_off_without_due_uses_created_day(self):
+        task = {"repeat_kind": "none", "due_at": "", "created_at": "2026-11-27T09:00:00Z"}
+        self.assertTrue(tasks.occurs_on(task, date(2026, 11, 27)))
+        self.assertFalse(tasks.occurs_on(task, date(2026, 11, 26)))
+
+
+class DueReminderTest(unittest.TestCase):
+    """due_reminder：间隔层 + 重复规则叠加后才决定发不发。"""
+
+    def test_fires_inside_window(self):
+        self.assertEqual(tasks.due_reminder(interval_task(), NOW, ""), local_aware(NOW))
+
+    def test_shift_task_only_reminds_on_workdays(self):
+        # 这就是"间隔和按排班同时生效"：规则说今天休息 -> 一条都不发
+        task = interval_task(repeat_kind="shift")
+        self.assertIsNone(tasks.due_reminder(task, NOW, "", workday_for=lambda day: False))
+        self.assertIsNotNone(tasks.due_reminder(task, NOW, "", workday_for=weekday_check))
+
+    def test_workday_rule_skips_weekend(self):
+        task = interval_task(repeat_kind="workday")
+        saturday = datetime(2026, 11, 28, 10, 0)
+        self.assertIsNone(tasks.due_reminder(task, saturday, ""))
+        self.assertIsNotNone(tasks.due_reminder(task, NOW, ""))
+
+    def test_weekly_rule_skips_unselected_days(self):
+        task = interval_task(repeat_kind="weekly",
+                             repeat_config=json.dumps({"weekdays": [1]}))  # 周一
+        self.assertIsNone(tasks.due_reminder(task, NOW, ""))
+
+    def test_one_off_task_stops_after_its_day(self):
+        task = interval_task(repeat_kind="none", due_at="2026-11-27T09:00",
+                             created_at="2026-11-27T08:00:00Z")
+        self.assertIsNotNone(tasks.due_reminder(task, NOW, ""))
+        self.assertIsNone(tasks.due_reminder(task, NOW + timedelta(days=1), ""))
+
+    def test_throttle_by_minutes(self):
+        task = interval_task(minutes=20)
+        self.assertIsNone(tasks.due_reminder(task, NOW, (NOW - timedelta(minutes=10)).isoformat()))
+        self.assertIsNotNone(tasks.due_reminder(task, NOW, (NOW - timedelta(minutes=20)).isoformat()))
+
+    def test_new_window_restarts_the_throttle(self):
+        # 昨天 17:50 提醒过：今天 08:00 进新窗口就该立刻响，不受 20 分钟限制
+        task = interval_task(minutes=20)
+        yesterday = local_aware(datetime(2026, 11, 26, 17, 50)).isoformat()
+        self.assertIsNotNone(tasks.due_reminder(task, datetime(2026, 11, 27, 8, 0), yesterday))
+
+    def test_utc_last_is_converted(self):
+        task = interval_task(minutes=20)
+        self.assertIsNone(tasks.due_reminder(task, NOW, to_utc_str(NOW - timedelta(minutes=10))))
+        self.assertIsNotNone(tasks.due_reminder(task, NOW, to_utc_str(NOW - timedelta(minutes=20))))
+
+    def test_quiet_when_done_or_skipped(self):
+        for extra in ({"done": 1}, {"effective_done": True},
+                      {"today_state": "done"}, {"today_state": "skip"}):
+            self.assertIsNone(tasks.due_reminder(interval_task(**extra), NOW, ""), msg=f"{extra}")
+
+    def test_without_interval_layer_never_fires(self):
+        for task in ({"repeat_kind": "daily", "interval_config": "", "done": 0},
+                     {"repeat_kind": "daily", "interval_config": '{"minutes": 0}'}):
+            self.assertIsNone(tasks.due_reminder(task, NOW, ""))
+
+
+class NextReminderTimeTest(unittest.TestCase):
+    def due(self, value):
+        return datetime.fromisoformat(value)
+
+    def test_inside_window_without_history_is_now(self):
+        self.assertEqual(self.due(tasks.next_reminder_time(interval_task(), NOW, "")), local_aware(NOW))
+
+    def test_before_window_is_window_start(self):
+        nxt = self.due(tasks.next_reminder_time(interval_task(start="12:00", end="14:00"), NOW, ""))
+        self.assertEqual((nxt.day, nxt.hour), (27, 12))
+
+    def test_shift_rest_day_points_at_next_workday(self):
+        # 周五 18:30 已过窗口 + 周六周日休息 -> 下周一九点
+        task = interval_task(repeat_kind="shift", start="09:00", end="18:00")
+        nxt = self.due(tasks.next_reminder_time(task, datetime(2026, 11, 27, 18, 30), "",
+                                                workday_for=weekday_check))
+        self.assertEqual((nxt.month, nxt.day, nxt.hour, nxt.minute), (11, 30, 9, 0))
+
+    def test_respects_last_plus_minutes(self):
+        last = local_aware(datetime(2026, 11, 27, 9, 50)).isoformat()
+        nxt = self.due(tasks.next_reminder_time(interval_task(minutes=20), datetime(2026, 11, 27, 9, 55), last))
+        self.assertEqual((nxt.hour, nxt.minute), (10, 10))
+
+    def test_done_returns_none(self):
+        self.assertIsNone(tasks.next_reminder_time(interval_task(today_state="done"), NOW, ""))
+
+    def test_without_interval_returns_none(self):
+        self.assertIsNone(tasks.next_reminder_time({"repeat_kind": "daily"}, NOW, ""))
+
+
+class StoreTest(unittest.TestCase):
+    """落库：interval_config 与重复规则各存各的。"""
 
     def setUp(self):
         self.conn = sqlite3.connect(":memory:")
@@ -173,182 +289,97 @@ class IntervalRepeatStoreTest(unittest.TestCase):
         return tasks.create(self.conn, identity_id=1, title=kwargs.pop("title", "巡检"),
                             ts="2026-11-27T00:00:00Z", **kwargs)
 
-    def test_repeats_on_every_day(self):
-        task = self.make(repeat_kind="interval", start_day="2026-11-01",
-                         repeat_config={"minutes": 20,
-                                        "start": "2026-11-01T08:00", "end": "2026-11-01T22:00"})
-        # interval 每天都算：窗口约束由提醒器判断，不归 repeats_on 管
-        self.assertTrue(tasks.repeats_on(task, date(2026, 11, 27)))
-        self.assertTrue(tasks.repeats_on(task, date(2026, 11, 28)))
-        self.assertFalse(tasks.repeats_on(task, date(2026, 10, 31)))
+    def test_shift_task_can_carry_an_interval_layer(self):
+        task = self.make(repeat_kind="shift", interval_config={"minutes": 20, "start": "09:00", "end": "18:00"})
+        self.assertEqual(task["repeat_kind"], "shift")  # 规则没被换成 interval
+        self.assertEqual(json.loads(task["interval_config"]),
+                         {"minutes": 20, "start": "09:00", "end": "18:00"})
+        self.assertEqual(task["repeat_config"], "{}")
 
-    def test_create_stores_config_and_clears_due(self):
-        task = self.make(due_at="2026-12-01T10:00", repeat_kind="interval",
-                         repeat_config={"minutes": 20,
-                                        "start": "2026-11-27T08:00", "end": "2026-11-27T22:00"})
-        self.assertEqual(task["repeat_kind"], "interval")
-        self.assertEqual(json.loads(task["repeat_config"]),
-                         {"minutes": 20, "start": "2026-11-27T08:00", "end": "2026-11-27T22:00"})
-        self.assertEqual(task["due_at"], "")
-        self.assertEqual(task["start_day"], clock.day_str())
+    def test_create_without_interval_stores_empty(self):
+        task = self.make(repeat_kind="daily")
+        self.assertEqual(task["interval_config"], "")
 
-    def test_update_switches_kind_with_config(self):
-        plain = self.make()
-        result = tasks.update(self.conn, plain["id"], {
-            "repeat_kind": "interval",
-            "repeat_config": {"minutes": 30,
-                              "start": "2026-11-27T09:00", "end": "2026-11-27T12:00"},
-        })
-        task = result["task"]
-        self.assertEqual(task["repeat_kind"], "interval")
-        self.assertEqual(json.loads(task["repeat_config"])["minutes"], 30)
+    def test_update_interval_only_keeps_repeat_kind(self):
+        task = self.make(repeat_kind="shift", interval_config={"minutes": 20, "start": "09:00", "end": "18:00"})
+        result = tasks.update(self.conn, task["id"], {"interval_config": {"minutes": 45, "start": "08:30", "end": "17:30"}})
+        self.assertEqual(result["task"]["repeat_kind"], "shift")
+        self.assertEqual(json.loads(result["task"]["interval_config"])["minutes"], 45)
 
-    def test_update_config_only(self):
-        task = self.make(repeat_kind="interval",
-                         repeat_config={"minutes": 20,
-                                        "start": "2026-11-27T08:00", "end": "2026-11-27T22:00"})
-        result = tasks.update(self.conn, task["id"], {
-            "repeat_config": {"minutes": 45,
-                              "start": "2026-11-27T09:00", "end": "2026-11-27T18:00"},
-        })
-        self.assertEqual(json.loads(result["task"]["repeat_config"]),
-                         {"minutes": 45, "start": "2026-11-27T09:00", "end": "2026-11-27T18:00"})
+    def test_update_interval_resets_throttle_timestamp(self):
+        task = self.make(repeat_kind="daily", interval_config={"minutes": 20, "start": "09:00", "end": "18:00"})
+        self.conn.execute("UPDATE tasks SET last_reminded_at='2026-11-27T09:10' WHERE id=?", (task["id"],))
+        result = tasks.update(self.conn, task["id"], {"interval_config": {"minutes": 30, "start": "09:00", "end": "18:00"}})
+        self.assertEqual(result["task"]["last_reminded_at"], "")
 
-    def test_update_config_only_validates(self):
-        task = self.make(repeat_kind="interval",
-                         repeat_config={"minutes": 20,
-                                        "start": "2026-11-27T08:00", "end": "2026-11-27T22:00"})
-        with self.assertRaises(ValueError):
-            tasks.update(self.conn, task["id"], {"repeat_config": {"minutes": 1}})
-        # 只改窗口不填全也拒绝
-        with self.assertRaises(ValueError):
-            tasks.update(self.conn, task["id"], {"repeat_config": {"minutes": 20, "start": "2026-11-27T08:00"}})
+    def test_update_repeat_kind_keeps_interval_layer(self):
+        task = self.make(repeat_kind="daily", interval_config={"minutes": 20, "start": "09:00", "end": "18:00"})
+        result = tasks.update(self.conn, task["id"], {"repeat_kind": "workday"})
+        self.assertEqual(result["task"]["repeat_kind"], "workday")
+        self.assertEqual(json.loads(result["task"]["interval_config"])["minutes"], 20)
+
+    def test_turning_interval_off(self):
+        task = self.make(repeat_kind="daily", interval_config={"minutes": 20, "start": "09:00", "end": "18:00"})
+        result = tasks.update(self.conn, task["id"], {"interval_config": {}})
+        self.assertEqual(result["task"]["interval_config"], "")
 
     def test_annotate_today_adds_next_reminder(self):
-        task = self.make(repeat_kind="interval",
-                         repeat_config={"minutes": 20,
-                                        "start": "2026-11-27T08:00", "end": "2026-11-27T22:00"})
+        self.make(repeat_kind="shift", start_day="2026-11-01",
+                  interval_config={"minutes": 20, "start": "08:00", "end": "18:00"})
         rows = [dict(r) for r in self.conn.execute("SELECT * FROM tasks")]
-        annotated = tasks.annotate_today(self.conn, rows, date(2026, 11, 28),
-                                         lambda day: True, now_local=NOW)
-        self.assertTrue(annotated[0]["applies_today"])
+        annotated = tasks.annotate_today(self.conn, rows, date(2026, 11, 27), lambda day: True, now_local=NOW)
         self.assertTrue(annotated[0]["next_reminder_at"])
-        plain = self.make(title="普通")
+        plain = self.make(title="普通待办", repeat_kind="daily")
         rows = [dict(r) for r in self.conn.execute("SELECT * FROM tasks WHERE id=?", (plain["id"],))]
-        annotated = tasks.annotate_today(self.conn, rows, date(2026, 11, 28), lambda day: True)
+        annotated = tasks.annotate_today(self.conn, rows, date(2026, 11, 27), lambda day: True)
         self.assertNotIn("next_reminder_at", annotated[0])
 
 
-class DueReminderTest(unittest.TestCase):
-    """due_reminder：只在自己设的起止时间内提醒。"""
+class MigrateTest(unittest.TestCase):
+    """老库：repeat_kind='interval' 的独立类型 -> 每天 + 间隔层。"""
 
-    def test_fires_inside_window_without_last(self):
-        due = tasks.due_reminder(interval_task(), NOW, "")
-        self.assertEqual(due, local_aware(NOW))
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+        self.conn.execute("INSERT INTO identities(id,name) VALUES(1,'工作者')")
 
-    def test_before_window_never_fires(self):
-        task = interval_task(start="2026-11-27T12:00", end="2026-11-27T14:00")
-        self.assertIsNone(tasks.due_reminder(task, NOW, ""))
-        self.assertIsNone(tasks.due_reminder(task, NOW.replace(hour=11, minute=59), ""))
+    def legacy(self, minutes, start, end):
+        cur = self.conn.execute(
+            "INSERT INTO tasks(identity_id,title,created_at,updated_at,repeat_kind,repeat_config,start_day)"
+            " VALUES(1,'看火','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','interval',?, '2026-11-01')",
+            (json.dumps({"minutes": minutes, "start": start, "end": end}),),
+        )
+        return cur.lastrowid
 
-    def test_after_window_never_fires(self):
-        task = interval_task(start="2026-11-26T08:00", end="2026-11-26T22:00")
-        self.assertIsNone(tasks.due_reminder(task, NOW, ""))
-        task = interval_task()
-        self.assertIsNone(tasks.due_reminder(task, NOW.replace(hour=22, minute=1), ""))
+    def test_converts_to_daily_plus_layer(self):
+        task_id = self.legacy(20, "2026-11-27T09:00", "2026-11-27T18:00")
+        self.assertEqual(tasks.migrate_interval(self.conn), 1)
+        row = self.conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        self.assertEqual(row["repeat_kind"], "daily")
+        self.assertEqual(json.loads(row["interval_config"]), {"minutes": 20, "start": "09:00", "end": "18:00"})
 
-    def test_window_edges_are_inclusive(self):
-        task = interval_task(start="2026-11-27T08:00", end="2026-11-27T22:00")
-        self.assertIsNone(tasks.due_reminder(task, NOW.replace(hour=7, minute=59), ""))
-        self.assertIsNotNone(tasks.due_reminder(task, NOW.replace(hour=8, minute=0), ""))
-        self.assertIsNotNone(tasks.due_reminder(task, NOW.replace(hour=22, minute=0), ""))
-        self.assertIsNone(tasks.due_reminder(task, NOW.replace(hour=22, minute=1), ""))
+    def test_cross_day_legacy_window_keeps_times(self):
+        task_id = self.legacy(30, "2026-11-27T22:00", "2026-11-28T02:00")
+        tasks.migrate_interval(self.conn)
+        row = self.conn.execute("SELECT interval_config FROM tasks WHERE id=?", (task_id,)).fetchone()
+        self.assertEqual(json.loads(row["interval_config"])["end"], "02:00")
 
-    def test_cross_day_window(self):
-        task = interval_task(start="2026-11-26T22:00", end="2026-11-27T02:00")
-        self.assertIsNotNone(tasks.due_reminder(task, NOW.replace(hour=1, minute=30), ""))
-        self.assertIsNone(tasks.due_reminder(task, NOW.replace(hour=3), ""))
+    def test_broken_legacy_config_becomes_plain_daily(self):
+        task_id = self.legacy(20, "x", "y")
+        tasks.migrate_interval(self.conn)
+        row = self.conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        self.assertEqual(row["repeat_kind"], "daily")
+        self.assertEqual(row["interval_config"], "")
 
-    def test_interval_not_elapsed_returns_none(self):
-        last = (NOW - timedelta(minutes=10)).isoformat()
-        self.assertIsNone(tasks.due_reminder(interval_task(minutes=20), NOW, last))
-
-    def test_interval_elapsed_fires(self):
-        task = interval_task(minutes=20)
-        exact = (NOW - timedelta(minutes=20)).isoformat()
-        overdue = (NOW - timedelta(minutes=45)).isoformat()
-        self.assertEqual(tasks.due_reminder(task, NOW, exact), local_aware(NOW))
-        self.assertEqual(tasks.due_reminder(task, NOW, overdue), local_aware(NOW))
-
-    def test_utc_last_is_converted_not_string_compared(self):
-        task = interval_task(minutes=20)
-        recent_utc = to_utc_str(NOW - timedelta(minutes=10))
-        elapsed_utc = to_utc_str(NOW - timedelta(minutes=20))
-        self.assertTrue(recent_utc.endswith("Z"))
-        self.assertIsNone(tasks.due_reminder(task, NOW, recent_utc))
-        self.assertIsNotNone(tasks.due_reminder(task, NOW, elapsed_utc))
-
-    def test_last_from_task_dict_when_param_omitted(self):
-        task = interval_task(minutes=20, last_reminded_at=(NOW - timedelta(minutes=5)).isoformat())
-        self.assertIsNone(tasks.due_reminder(task, NOW))
-
-    def test_quiet_when_done_or_skipped_today(self):
-        for extra in ({"done": 1}, {"effective_done": True},
-                      {"today_state": "done"}, {"today_state": "skip"}):
-            self.assertIsNone(tasks.due_reminder(interval_task(**extra), NOW, ""), msg=f"{extra} 应静默")
-
-    def test_non_interval_and_bad_config_never_fire(self):
-        self.assertIsNone(tasks.due_reminder({"repeat_kind": "daily", "repeat_config": "{}", "done": 0}, NOW, ""))
-        broken = interval_task()
-        broken["repeat_config"] = json.dumps({"minutes": 0})
-        self.assertIsNone(tasks.due_reminder(broken, NOW, ""))
-
-
-class NextReminderTimeTest(unittest.TestCase):
-    """next_reminder_at 的展示口径：窗口前=开始时间，窗口内=None/时间，窗口后=None。"""
-
-    def due(self, value):
-        return datetime.fromisoformat(value)
-
-    def test_inside_window_never_reminded_is_now(self):
-        self.assertEqual(self.due(tasks.next_reminder_time(interval_task(), NOW, "")), local_aware(NOW))
-
-    def test_before_window_is_start(self):
-        task = interval_task(start="2026-11-27T12:00", end="2026-11-27T14:00")
-        nxt = self.due(tasks.next_reminder_time(task, NOW, ""))
-        self.assertEqual((nxt.day, nxt.hour, nxt.minute), (27, 12, 0))
-
-    def test_after_window_is_none(self):
-        task = interval_task(start="2026-11-26T08:00", end="2026-11-26T22:00")
-        self.assertIsNone(tasks.next_reminder_time(task, NOW, ""))
-        self.assertIsNone(tasks.next_reminder_time(interval_task(), NOW.replace(hour=23), ""))
-
-    def test_respects_last_plus_minutes(self):
-        last = local_aware(NOW.replace(hour=9, minute=50)).isoformat()
-        nxt = self.due(tasks.next_reminder_time(interval_task(minutes=20), NOW.replace(hour=9, minute=55), last))
-        self.assertEqual((nxt.day, nxt.hour, nxt.minute), (27, 10, 10))
-
-    def test_last_plus_minutes_past_window_end_is_none(self):
-        task = interval_task(minutes=20, start="2026-11-27T08:00", end="2026-11-27T22:00")
-        last = local_aware(NOW.replace(hour=21, minute=50)).isoformat()
-        # 21:50 + 20 = 22:10，已超出 22:00 的窗口
-        self.assertIsNone(tasks.next_reminder_time(task, NOW.replace(hour=21, minute=55), last))
-
-    def test_done_returns_none(self):
-        self.assertIsNone(tasks.next_reminder_time(interval_task(today_state="done"), NOW, ""))
-        self.assertIsNone(tasks.next_reminder_time(interval_task(done=1), NOW, ""))
-
-    def test_non_interval_returns_none(self):
-        self.assertIsNone(tasks.next_reminder_time({"repeat_kind": "daily"}, NOW, ""))
-        self.assertIsNone(tasks.next_reminder_time({"repeat_kind": "none"}, NOW, ""))
+    def test_is_idempotent(self):
+        self.legacy(20, "2026-11-27T09:00", "2026-11-27T18:00")
+        self.assertEqual(tasks.migrate_interval(self.conn), 1)
+        self.assertEqual(tasks.migrate_interval(self.conn), 0)
 
 
 class ReminderSweepTest(unittest.TestCase):
-    """server.reminder_sweep：推进 last_reminded_at + 走 publish_notification。
-
-    进程内跑在临时数据目录上（照 test_smoke.py 的 ModuleMigrationTest 写法），
-    不起 HTTP、不碰真实数据目录。
-    """
+    """server.reminder_sweep：扫所有配了间隔层的任务，再按规则过滤。"""
 
     def setUp(self):
         self._original = (workbench_server.DATA_DIR, workbench_server.DB_PATH,
@@ -364,64 +395,60 @@ class ReminderSweepTest(unittest.TestCase):
         workbench_server.DATA_DIR, workbench_server.DB_PATH, workbench_server.KEY_PATH = self._original
         self.temp.cleanup()
 
-    def make_interval(self, title="汇报进度", **cfg):
+    def make(self, title="汇报进度", repeat_kind="daily", minutes=20, start=None, end=None):
         now = clock.now().replace(microsecond=0)
-        config = {"minutes": 20,
-                  "start": (now - timedelta(hours=1)).isoformat(timespec="minutes"),
-                  "end": (now + timedelta(hours=2)).isoformat(timespec="minutes")}
-        config.update(cfg)
+        config = {
+            "minutes": minutes,
+            "start": start or (now - timedelta(hours=1)).strftime("%H:%M"),
+            "end": end or (now + timedelta(hours=2)).strftime("%H:%M"),
+        }
         with workbench_server.db_connect() as conn:
             identity_id = conn.execute("SELECT id FROM identities ORDER BY id LIMIT 1").fetchone()[0]
             return tasks.create(conn, identity_id=identity_id, title=title,
-                                repeat_kind="interval", repeat_config=config)
+                                repeat_kind=repeat_kind, interval_config=config)
 
-    def test_fires_once_then_throttles_by_minutes(self):
-        task = self.make_interval()
+    def test_fires_once_then_throttles(self):
+        task = self.make()
         now = clock.now().replace(microsecond=0)
         self.assertEqual(workbench_server.reminder_sweep(now_local=now), 1)
         with workbench_server.db_connect() as conn:
             row = conn.execute("SELECT last_reminded_at FROM tasks WHERE id=?", (task["id"],)).fetchone()
-            notice = conn.execute(
-                "SELECT title,body,event_type FROM notifications ORDER BY id DESC LIMIT 1").fetchone()
+            notice = conn.execute("SELECT title,body,event_type FROM notifications ORDER BY id DESC LIMIT 1").fetchone()
         self.assertEqual(row["last_reminded_at"], now.isoformat())
         self.assertEqual(notice["title"], "汇报进度")
         self.assertIn("每 20 分钟", notice["body"])
         self.assertEqual(notice["event_type"], "tasks.interval.reminder")
-        # 未到间隔不再提醒；到点后再次提醒并推进时间戳
         self.assertEqual(workbench_server.reminder_sweep(now_local=now + timedelta(minutes=5)), 0)
         self.assertEqual(workbench_server.reminder_sweep(now_local=now + timedelta(minutes=20)), 1)
-        with workbench_server.db_connect() as conn:
-            row = conn.execute("SELECT last_reminded_at FROM tasks WHERE id=?", (task["id"],)).fetchone()
-        self.assertEqual(row["last_reminded_at"], (now + timedelta(minutes=20)).isoformat())
+
+    def test_shift_task_is_silent_on_rest_days(self):
+        # 关键用例：按排班 + 间隔 -> 休息日一条都不发，上班日照常提醒
+        self.make(repeat_kind="shift", start="00:00", end="23:59")
+        saturday = datetime(2026, 11, 28, 10, 0)
+        monday = datetime(2026, 11, 30, 10, 0)
+        if clock.TZ:
+            saturday = saturday.replace(tzinfo=clock.TZ)
+            monday = monday.replace(tzinfo=clock.TZ)
+        self.assertEqual(workbench_server.reminder_sweep(now_local=saturday), 0)
+        self.assertEqual(workbench_server.reminder_sweep(now_local=monday), 1)
 
     def test_respects_window(self):
         base = clock.now().replace(microsecond=0)
-        start = (base - timedelta(hours=1)).isoformat(timespec="minutes")
-        end = (base + timedelta(hours=1)).isoformat(timespec="minutes")
-        self.make_interval(start=start, end=end)
-        # 窗口开始前：不提醒
-        self.assertEqual(workbench_server.reminder_sweep(now_local=base - timedelta(hours=2)), 0)
-        # 窗口内：提醒一次
+        self.make(start=base.strftime("%H:%M"), end=(base + timedelta(hours=1)).strftime("%H:%M"))
+        self.assertEqual(workbench_server.reminder_sweep(now_local=base - timedelta(minutes=30)), 0)
         self.assertEqual(workbench_server.reminder_sweep(now_local=base), 1)
-        # 窗口结束后：不再提醒
         self.assertEqual(workbench_server.reminder_sweep(now_local=base + timedelta(hours=2)), 0)
 
     def test_skips_when_today_done(self):
-        task = self.make_interval()
+        task = self.make()
         now = clock.now().replace(microsecond=0)
         with workbench_server.db_connect() as conn:
             tasks.set_day_state(conn, task["id"], now.date(), "done")
         self.assertEqual(workbench_server.reminder_sweep(now_local=now), 0)
 
-    def test_ignores_non_interval_tasks(self):
-        with workbench_server.db_connect() as conn:
-            identity_id = conn.execute("SELECT id FROM identities ORDER BY id LIMIT 1").fetchone()[0]
-            tasks.create(conn, identity_id=identity_id, title="每天喝水", repeat_kind="daily")
-        self.assertEqual(workbench_server.reminder_sweep(now_local=clock.now()), 0)
-
 
 class TasksIntervalApiTest(unittest.TestCase):
-    """/api/tasks 与 /api/data 返回 next_reminder_at（子进程 + 随机空闲端口）。"""
+    """HTTP：interval_config 与 repeat_kind 一起传，按排班也能挂间隔层。"""
 
     @classmethod
     def setUpClass(cls):
@@ -437,9 +464,9 @@ class TasksIntervalApiTest(unittest.TestCase):
             "WORKBENCH_HOST": "127.0.0.1",
             "PORT": str(cls.port),
             "WORKBENCH_COOKIE_SECURE": "0",
-            "WORKBENCH_REMINDERS": "0",  # HTTP 用例不依赖巡检线程，保持确定性
+            "WORKBENCH_REMINDERS": "0",
         })
-        env.pop("WORKBENCH_DEV_RELOAD", None)  # 子进程不许自重启/读 override
+        env.pop("WORKBENCH_DEV_RELOAD", None)
         cls.proc = subprocess.Popen(
             [sys.executable, str(ROOT / "server.py")], cwd=ROOT, env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -484,69 +511,75 @@ class TasksIntervalApiTest(unittest.TestCase):
             raw = exc.read()
             return exc.code, json.loads(raw) if raw else {}
 
-    def test_interval_task_api_contract(self):
+    def test_shift_task_with_interval_layer(self):
         status, _ = self.call("/api/setup", "POST", {"password": "test-passphrase-839"})
         self.assertEqual(status, 200)
         status, data = self.call("/api/data")
         identity_id = next(x for x in data["identities"] if x["name"] == "工作者")["id"]
 
-        # 非法 minutes / 非法窗口 -> 400，文案沿用 clean_repeat
+        # 非法分钟数 / 缺窗口 -> 400
         status, payload = self.call("/api/tasks", "POST", {
-            "title": "看火", "identity_id": identity_id,
-            "repeat_kind": "interval", "repeat_config": {"minutes": 3},
+            "title": "看火", "identity_id": identity_id, "repeat_kind": "shift",
+            "interval_config": {"minutes": 3, "start": "09:00", "end": "18:00"},
         })
         self.assertEqual(status, 400)
         self.assertIn("Interval minutes", payload.get("error", ""))
-        # 只有分钟数、没给起止时间 -> 400（窗口现在是必填）
         status, payload = self.call("/api/tasks", "POST", {
-            "title": "看火", "identity_id": identity_id,
-            "repeat_kind": "interval", "repeat_config": {"minutes": 20},
+            "title": "看火", "identity_id": identity_id, "repeat_kind": "shift",
+            "interval_config": {"minutes": 20},
         })
         self.assertEqual(status, 400)
-        self.assertIn("interval window", payload.get("error", ""))
-        status, _ = self.call("/api/tasks", "POST", {
-            "title": "看火", "identity_id": identity_id,
-            "repeat_kind": "interval",
-            "repeat_config": {"minutes": 20, "start": "2026-11-27T22:00", "end": "2026-11-27T08:00"},
-        })
-        self.assertEqual(status, 400)
+        self.assertIn("reminder window", payload.get("error", ""))
 
-        # 合法创建 -> 201，任务带 next_reminder_at（仅 interval 有）
-        now = clock.now().replace(second=0, microsecond=0, tzinfo=None)
-        window_start = (now - timedelta(hours=1)).isoformat(timespec="minutes")
-        window_end = (now + timedelta(hours=1)).isoformat(timespec="minutes")
+        # 按排班 + 间隔：两个字段并存
+        now = clock.now()
+        start = (now - timedelta(hours=1)).strftime("%H:%M")
+        end = (now + timedelta(hours=1)).strftime("%H:%M")
         status, payload = self.call("/api/tasks", "POST", {
-            "title": "每 20 分钟检查一次", "identity_id": identity_id,
-            "due_at": "2026-12-01",
-            "repeat_kind": "interval",
-            "repeat_config": {"minutes": 20, "start": window_start, "end": window_end},
+            "title": "开工前后巡检", "identity_id": identity_id,
+            "repeat_kind": "shift",
+            "interval_config": {"minutes": 20, "start": start, "end": end},
         })
         self.assertEqual(status, 201)
         task = payload["task"]
-        self.assertEqual(task["repeat_kind"], "interval")
-        self.assertEqual(json.loads(task["repeat_config"]),
-                         {"minutes": 20, "start": window_start, "end": window_end})
-        self.assertEqual(task["due_at"], "")  # 重复任务不落截止日
-        self.assertTrue(task.get("next_reminder_at"))
-        datetime.fromisoformat(task["next_reminder_at"])  # 本地 ISO 可解析
+        self.assertEqual(task["repeat_kind"], "shift")
+        self.assertEqual(json.loads(task["interval_config"]),
+                         {"minutes": 20, "start": start, "end": end})
+        self.assertEqual(task["repeat_config"], "{}")
 
-        # /api/data（UI 实际数据源）同样带 next_reminder_at；普通任务没有
+        # 同样的间隔层挂到"每天"上：next_reminder_at 才会出现
+        # （按排班的任务在休息日 applies_today=False，UI 不展示"下次提醒"）
+        status, daily = self.call("/api/tasks", "POST", {
+            "title": "整点喝水", "identity_id": identity_id, "repeat_kind": "daily",
+            "interval_config": {"minutes": 30, "start": "00:00", "end": "23:59"},
+        })
+        self.assertEqual(status, 201)
+        self.assertTrue(daily["task"].get("next_reminder_at"))
+
+        # /api/data：规则与间隔都在
         status, data = self.call("/api/data")
         served = next(x for x in data["tasks"] if x["id"] == task["id"])
-        self.assertTrue(served["next_reminder_at"])
-        self.assertTrue(served["applies_today"])
-        plain = next(x for x in data["tasks"] if x["repeat_kind"] == "none")
-        self.assertFalse(plain.get("next_reminder_at"))
+        self.assertEqual(served["repeat_kind"], "shift")
+        self.assertTrue(served["interval_config"])
+        served_daily = next(x for x in data["tasks"] if x["id"] == daily["task"]["id"])
+        datetime.fromisoformat(served_daily["next_reminder_at"])
 
-        # 只调配置不换规则：PUT /api/tasks/{id} 存下新 minutes
+        # 只改间隔层：规则不动
         status, _ = self.call(f"/api/tasks/{task['id']}", "PUT",
-                              {"repeat_config": {"minutes": 30, "start": window_start,
-                                                 "end": window_end}})
+                              {"interval_config": {"minutes": 30, "start": start, "end": end}})
         self.assertEqual(status, 200)
         status, data = self.call("/api/data")
         served = next(x for x in data["tasks"] if x["id"] == task["id"])
-        self.assertEqual(json.loads(served["repeat_config"])["minutes"], 30)
-        self.assertTrue(served["next_reminder_at"])
+        self.assertEqual(json.loads(served["interval_config"])["minutes"], 30)
+        self.assertEqual(served["repeat_kind"], "shift")
+
+        # 关掉间隔层：任务还在，只是不提醒了
+        status, _ = self.call(f"/api/tasks/{task['id']}", "PUT", {"interval_config": {}})
+        self.assertEqual(status, 200)
+        status, data = self.call("/api/data")
+        served = next(x for x in data["tasks"] if x["id"] == task["id"])
+        self.assertEqual(served["interval_config"], "")
+        self.assertFalse(served.get("next_reminder_at"))
 
 
 if __name__ == "__main__":

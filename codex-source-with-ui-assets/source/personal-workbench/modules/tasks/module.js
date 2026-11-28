@@ -30,7 +30,6 @@ const REPEAT_OPTIONS = [
   { value: 'workday', label: '每个工作日' },
   { value: 'shift', label: '按排班' },
   { value: 'weekly', label: '每周指定' },
-  { value: 'interval', label: '按间隔' },
 ];
 
 function repeatWeekdays(task) {
@@ -42,45 +41,40 @@ function repeatWeekdays(task) {
   }
 }
 
+/* 间隔提醒是独立的一层，存在 task.interval_config 里，与重复规则正交 */
 function intervalConfig(task) {
   try {
-    const cfg = JSON.parse(task.repeat_config || '{}');
+    const cfg = JSON.parse(task.interval_config || '{}');
     return {
       minutes: Number(cfg.minutes) || 0,
-      start: typeof cfg.start === 'string' ? cfg.start : '',
-      end: typeof cfg.end === 'string' ? cfg.end : '',
+      start: typeof cfg.start === 'string' ? cfg.start.slice(0, 5) : '',
+      end: typeof cfg.end === 'string' ? cfg.end.slice(0, 5) : '',
     };
   } catch (error) {
     return { minutes: 0, start: '', end: '' };
   }
 }
 
-/* 把 Date 变成 datetime-local 需要的 "YYYY-MM-DDTHH:MM" */
-function inputValue(date) {
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function hasInterval(task) {
+  return intervalConfig(task).minutes > 0;
 }
 
-/* 默认窗口：现在（向上取整到 5 分钟）开始，两小时后结束 */
+/* 默认窗口：上班时段 09:00–18:00（跨天窗口由 end <= start 表达） */
 function defaultIntervalWindow() {
-  const start = new Date();
-  start.setSeconds(0, 0);
-  start.setMinutes(Math.ceil(start.getMinutes() / 5) * 5);
-  const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
-  return { start: inputValue(start), end: inputValue(end) };
+  return { start: '09:00', end: '18:00' };
 }
 
-/* 窗口标签：同日显示 "23:00–01:00"，跨天给结束日期 */
+/* 窗口标签：结束早于开始就是跨午夜 */
 function intervalSpanLabel(cfg) {
   if (!cfg.start || !cfg.end) return '';
-  const start = new Date(cfg.start);
-  const end = new Date(cfg.end);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const sameDay = start.toDateString() === end.toDateString();
-  const tail = sameDay ? hhmm(end) : `${end.getMonth() + 1}/${end.getDate()} ${hhmm(end)}`;
-  return ` ${hhmm(start)}–${tail}`;
+  return `${cfg.start}–${cfg.end}`;
+}
+
+function intervalLabel(task) {
+  const cfg = intervalConfig(task);
+  if (!cfg.minutes) return '';
+  const span = intervalSpanLabel(cfg);
+  return span ? `每 ${cfg.minutes} 分钟 ${span}` : `每 ${cfg.minutes} 分钟`;
 }
 
 /* 下次提醒只显示 HH:MM；后端给的是本地 ISO 时间（可能带时区偏移） */
@@ -103,11 +97,6 @@ function repeatLabel(task) {
   if (task.repeat_kind === 'weekly') {
     const days = repeatWeekdays(task).map((d) => WEEKDAYS[d % 7]).join('·');
     return days ? `周${days}` : '每周';
-  }
-  if (task.repeat_kind === 'interval') {
-    const cfg = intervalConfig(task);
-    if (!cfg.minutes) return '按间隔';
-    return `每 ${cfg.minutes} 分钟${intervalSpanLabel(cfg)}`;
   }
   return '';
 }
@@ -171,21 +160,26 @@ export default {
         <div class="task-repeat-days" data-tt-repeat-days hidden>
           ${[1, 2, 3, 4, 5, 6, 7].map((day) => `<button type="button" class="task-weekday" data-tt-weekday="${day}">${WEEKDAYS[day % 7]}</button>`).join('')}
         </div>
-        <div class="task-interval-row" data-tt-interval hidden>
-          <label class="task-interval-field">每
-            <input class="module-input task-interval-minutes" type="number" name="interval_minutes" min="5" max="1440" step="5" value="30" inputmode="numeric" aria-label="间隔分钟数">
-            分钟</label>
-          <div class="task-interval-presets" role="group" aria-label="常用间隔">
-            <button type="button" class="task-interval-preset" data-tt-minutes="20">20 分</button>
-            <button type="button" class="task-interval-preset" data-tt-minutes="30">30 分</button>
-            <button type="button" class="task-interval-preset" data-tt-minutes="60">60 分</button>
+        <div class="task-interval-row" data-tt-interval>
+          <label class="task-interval-toggle">
+            <input type="checkbox" name="interval_on"> 间隔提醒
+          </label>
+          <div class="task-interval-body" data-tt-interval-body hidden>
+            <label class="task-interval-field">每
+              <input class="module-input task-interval-minutes" type="number" name="interval_minutes" min="5" max="1440" step="5" value="30" inputmode="numeric" aria-label="间隔分钟数">
+              分钟</label>
+            <div class="task-interval-presets" role="group" aria-label="常用间隔">
+              <button type="button" class="task-interval-preset" data-tt-minutes="20">20 分</button>
+              <button type="button" class="task-interval-preset" data-tt-minutes="30">30 分</button>
+              <button type="button" class="task-interval-preset" data-tt-minutes="60">60 分</button>
+            </div>
+            <div class="task-interval-window">
+              <input class="module-input" type="time" name="interval_start" aria-label="提醒开始时间">
+              <span class="task-interval-sep">至</span>
+              <input class="module-input" type="time" name="interval_end" aria-label="提醒结束时间">
+            </div>
+            <p class="task-interval-hint">在这条任务该做的日子（含按排班）里，这段时间内每 N 分钟提醒一次</p>
           </div>
-          <div class="task-interval-window">
-            <input class="module-input" type="datetime-local" name="interval_start" aria-label="开始时间">
-            <span class="task-interval-sep">至</span>
-            <input class="module-input" type="datetime-local" name="interval_end" aria-label="结束时间">
-          </div>
-          <p class="task-interval-hint">只在这段时间里，每 N 分钟提醒一次</p>
         </div>
       </form>`;
     return article;
@@ -208,6 +202,8 @@ export default {
     const repeatSelect = form.elements.repeat_kind;
     const repeatDays = root.querySelector('[data-tt-repeat-days]');
     const intervalRow = root.querySelector('[data-tt-interval]');
+    const intervalBody = root.querySelector('[data-tt-interval-body]');
+    const intervalOn = form.elements.interval_on;
     const intervalMinutes = form.elements.interval_minutes;
 
     function syncPresetActive() {
@@ -230,9 +226,10 @@ export default {
       const kind = repeatSelect ? repeatSelect.value : 'none';
       form.elements.due_at.hidden = kind !== 'none';
       if (repeatDays) repeatDays.hidden = kind !== 'weekly';
-      // 间隔任务：显示"每 N 分钟 + 起止时间"；截止日期对所有重复任务都隐藏
-      if (intervalRow) intervalRow.hidden = kind !== 'interval';
-      if (kind === 'interval') fillIntervalWindow();
+      // 间隔提醒是叠在重复规则上的一层：不随重复方式出现/消失，只看自己的开关
+      const on = !!(intervalOn && intervalOn.checked);
+      if (intervalBody) intervalBody.hidden = !on;
+      if (on) fillIntervalWindow();
     }
 
     repeatSelect?.addEventListener('change', syncRepeatUi);
@@ -247,6 +244,7 @@ export default {
       syncPresetActive();
     });
     intervalMinutes?.addEventListener('input', syncPresetActive);
+    intervalOn?.addEventListener('change', syncRepeatUi);
     syncRepeatUi();
     syncPresetActive();
 
@@ -341,9 +339,10 @@ export default {
           : '';
         const repeatBadge = isRepeat ? `<span class="task-repeat-badge">${ctx.escape(repeatLabel(task))}</span>` : '';
         const idleBadge = idle ? '<span class="task-repeat-badge is-muted">今天不做</span>' : '';
-        // interval 卡片除复选框外不显示日期："补登某天"对它没有意义
-        const isInterval = task.repeat_kind === 'interval';
-        const reminderAt = isInterval && !done ? reminderTime(task.next_reminder_at) : '';
+        // 带间隔提醒的卡片不提供"补登"：它是同一天内反复催的节奏，补登某天没意义
+        const isInterval = hasInterval(task);
+        const reminderAt = isInterval && !done && task.applies_today ? reminderTime(task.next_reminder_at) : '';
+        const intervalBadge = isInterval ? `<span class="task-repeat-badge is-interval">${ctx.escape(intervalLabel(task))}</span>` : '';
         const reminderBadge = reminderAt ? `<span class="task-reminder-badge">下次提醒 ${ctx.escape(reminderAt)}</span>` : '';
         const backfill = isRepeat && !isInterval && !done && task.missed_day
           ? `<button class="task-row-action" type="button" data-tt-backfill="${Number(task.id)}" data-tt-day="${ctx.escape(task.missed_day)}">补登 ${ctx.escape(shortDay(task.missed_day))}</button>`
@@ -360,7 +359,7 @@ export default {
           <div class="module-task-copy">
             <span class="module-task-title">${ctx.escape(task.title)}</span>
             <span class="module-task-meta">
-              ${repeatBadge}${idleBadge}${reminderBadge}
+              ${repeatBadge}${intervalBadge}${idleBadge}${reminderBadge}
               ${due ? `<span class="module-task-due ${late ? 'is-late' : ''}">${ctx.escape(due)}</span>` : ''}
               ${backfill}${defer}${habitHint}
             </span>
@@ -534,14 +533,15 @@ export default {
       const weekdays = [...(repeatDays ? repeatDays.querySelectorAll('.task-weekday.active') : [])].map((el) => Number(el.dataset.ttWeekday));
       if (repeatKind === 'weekly' && !weekdays.length) { ctx.toast?.('选一下每周哪几天'); return; }
       // 前端先拦一道，后端 clean_repeat 还会再校验一次
+      // 间隔提醒独立于重复方式：勾了就校验，因此能和"按排班/每个工作日"叠加
       let intervalCfg = null;
-      if (repeatKind === 'interval') {
+      if (intervalOn && intervalOn.checked) {
         const minutes = Number(form.elements.interval_minutes.value);
         if (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440) { ctx.toast?.('间隔分钟数需为 5–1440 的整数'); return; }
         const start = form.elements.interval_start.value || '';
         const end = form.elements.interval_end.value || '';
-        if (!start || !end) { ctx.toast?.('设置开始和结束时间'); return; }
-        if (new Date(end).getTime() <= new Date(start).getTime()) { ctx.toast?.('结束时间要晚于开始时间'); return; }
+        if (!start || !end) { ctx.toast?.('设置提醒的开始和结束时间'); return; }
+        if (start === end) { ctx.toast?.('开始和结束时间不能相同'); return; }
         intervalCfg = { minutes, start, end };
       }
       busy = true;
@@ -553,7 +553,8 @@ export default {
           repeat_kind: repeatKind,
         };
         if (repeatKind === 'weekly') payload.repeat_config = { weekdays };
-        if (intervalCfg) payload.repeat_config = intervalCfg;
+        // 总是发：取消勾选时传 {} 才会把这一层关掉
+        payload.interval_config = intervalCfg || {};
         await ctx.api('/api/tasks', 'POST', payload);
         form.reset();
         repeatDays?.querySelectorAll('.task-weekday.active').forEach((el) => el.classList.remove('active'));
