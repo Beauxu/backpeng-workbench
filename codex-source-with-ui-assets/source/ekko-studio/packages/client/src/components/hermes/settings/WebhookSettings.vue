@@ -33,6 +33,7 @@ import {
   type LocalChatWebhookTestEvent,
 } from '@/api/studio/chat-webhooks'
 import { useProfilesStore } from '@/stores/hermes/profiles'
+import ChatHookSettings from './ChatHookSettings.vue'
 
 const { t } = useI18n()
 const message = useMessage()
@@ -512,6 +513,8 @@ onBeforeUnmount(() => {
       :scroll-x="1200"
       size="small"
     />
+
+    <ChatHookSettings />
 
     <section class="local-inbox">
       <div class="toolbar local-inbox-toolbar">

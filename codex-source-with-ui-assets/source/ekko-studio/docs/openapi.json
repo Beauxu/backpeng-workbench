@@ -213,10 +213,6 @@
       "description": "Per-user appearance settings and background image"
     },
     {
-      "name": "Announcements",
-      "description": "Published Studio desktop announcements, newest first"
-    },
-    {
       "name": "API Docs",
       "description": "OpenAPI route catalog"
     },
@@ -12290,42 +12286,6 @@
         }
       }
     },
-    "/api/studio/announcements": {
-      "get": {
-        "tags": [
-          "Announcements"
-        ],
-        "summary": "Get announcements",
-        "description": "GET /api/studio/announcements",
-        "operationId": "getAnnouncements",
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        },
-        "parameters": [
-          {
-            "name": "locale",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      }
-    },
     "/api/studio/app-connections/{id}/push": {
       "patch": {
         "tags": [
@@ -22206,6 +22166,54 @@
         ]
       }
     },
+    "/api/studio/sessions/{id}/approval-mode": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Create approval-mode",
+        "description": "POST /api/studio/sessions/:id/approval-mode",
+        "operationId": "setApprovalMode",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studio/sessions/{id}/archive": {
       "post": {
         "tags": [
@@ -22497,6 +22505,42 @@
         ]
       }
     },
+    "/api/studio/sessions/{id}/message-variants": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get message-variants",
+        "description": "GET /api/studio/sessions/:id/message-variants",
+        "operationId": "getMessageVariants",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/studio/sessions/{id}/messages/batch-delete": {
       "post": {
         "tags": [
@@ -22601,6 +22645,118 @@
                     "minimum": 0
                   }
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/{id}/messages/{messageId}/rewind": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Create rewind",
+        "description": "POST /api/studio/sessions/:id/messages/:messageId/rewind",
+        "operationId": "rewindMessages",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/{id}/messages/{messageId}/variant": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Create variant",
+        "description": "POST /api/studio/sessions/:id/messages/:messageId/variant",
+        "operationId": "activateMessageVariant",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
               }
             }
           }
@@ -23384,6 +23540,47 @@
               "type": "string"
             },
             "description": "Optional exact session profile filter."
+          }
+        ]
+      }
+    },
+    "/api/studio/sessions/{id}/tasks/{taskId}": {
+      "delete": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Delete :taskId",
+        "description": "DELETE /api/studio/sessions/:id/tasks/:taskId",
+        "operationId": "removeTask",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }

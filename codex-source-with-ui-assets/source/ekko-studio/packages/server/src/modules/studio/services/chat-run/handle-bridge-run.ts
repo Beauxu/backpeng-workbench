@@ -462,10 +462,43 @@ async function ensureBridgeFixedContext(args: {
   }
 }
 
+/**
+ * Hermes 会话的「执行目标」→ 能力中枢 hand.* 可见性。
+ *
+ * Ekko Agent 会话由 chat-run 注入 ``WORKBENCH_HAND_SCOPE``（进程级，干净）。
+ * Hermes 会话的 workbench-control MCP 是常驻共享进程，注不进 per-run env，
+ * 只能走能力中枢的网关瞬时开关：run 前写一次，``tools/list`` 时读一次；
+ * 带 15 分钟 TTL，Ekko 崩了也不会让 hand 永久消失。
+ *
+ * 失败一律吞掉：作用域同步不该拖垮对话，最坏只是 hand 工具多露一会儿。
+ */
+async function syncWorkbenchHandScope(terminal?: string): Promise<void> {
+  const base = String(process.env.WORKBENCH_CONTROL_URL || '').trim().replace(/\/+$/, '')
+  const tokenFile = String(process.env.WORKBENCH_CONTROL_TOKEN_FILE || '').trim()
+  if (!base || !tokenFile) return
+  try {
+    const { readFile } = await import('node:fs/promises')
+    const token = (await readFile(tokenFile, 'utf8')).trim()
+    if (!token) return
+    const scope = terminal === 'server' || terminal === 'box' ? 'off' : 'on'
+    const response = await fetch(`${base}/api/control/hand-scope`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ scope, terminal: terminal || null, ttl_seconds: 900 }),
+      signal: AbortSignal.timeout(2000),
+    })
+    if (!response.ok) {
+      logger.warn('[hand-scope] sync failed status=%s terminal=%s', response.status, terminal || '(none)')
+    }
+  } catch (err) {
+    logger.warn(err, '[hand-scope] sync failed terminal=%s', terminal || '(none)')
+  }
+}
+
 export async function handleBridgeRun(
   nsp: ReturnType<Server['of']>,
   socket: Socket,
-  data: { task_plan_context_id?: string; input: string | ContentBlock[]; display_input?: string | ContentBlock[] | null; display_role?: 'user' | 'command'; storage_message?: string; session_id?: string; model?: string; provider?: string; model_groups?: RunModelGroup[]; instructions?: string; workspace?: string | null; category_id?: number | null; source?: string; session_source?: 'global_agent' | 'workflow' | 'group_chat'; queue_id?: string; peerExcludeSocketId?: string; reasoning_effort?: string; push_enabled?: boolean; background_delegation_enabled?: boolean; one_shot_model?: boolean; background_delegation_id?: string; background_claim_id?: string; autonomous?: boolean; onEvent?: (event: string, payload: any) => void },
+  data: { task_plan_context_id?: string; input: string | ContentBlock[]; display_input?: string | ContentBlock[] | null; display_role?: 'user' | 'command'; storage_message?: string; session_id?: string; model?: string; provider?: string; model_groups?: RunModelGroup[]; instructions?: string; workspace?: string | null; category_id?: number | null; source?: string; session_source?: 'global_agent' | 'workflow' | 'group_chat'; queue_id?: string; peerExcludeSocketId?: string; reasoning_effort?: string; push_enabled?: boolean; background_delegation_enabled?: boolean; one_shot_model?: boolean; background_delegation_id?: string; background_claim_id?: string; autonomous?: boolean; terminal?: 'server' | 'hand' | 'box'; onEvent?: (event: string, payload: any) => void },
   profile: string,
   sessionMap: Map<string, SessionState>,
   bridge: AgentBridgeClient,
@@ -484,6 +517,9 @@ export async function handleBridgeRun(
     socket.emit('run.failed', { event: 'run.failed', queue_id: data.queue_id, error: 'session_id is required for cli source' })
     return
   }
+  // 执行目标决定 hand.* 是否该出现在模型眼前；必须在 agent 拉起前写好，
+  // 否则它的第一次 tools/list 会读到上一轮的作用域。
+  await syncWorkbenchHandScope(data.terminal)
   const socketUser = socket.data.user as AuthenticatedUser | undefined
   const callbackContext = data.background_delegation_id
     && backgroundContinuationContext?.runtime === 'hermes'

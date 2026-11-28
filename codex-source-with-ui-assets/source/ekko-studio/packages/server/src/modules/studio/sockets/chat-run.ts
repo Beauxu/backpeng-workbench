@@ -332,7 +332,9 @@ function scopeWorkbenchHandTools<T>(
     if (!config || typeof config !== 'object') return servers
     const entry = config as { env?: Record<string, string> }
     const env = entry.env && typeof entry.env === 'object' ? entry.env : {}
-    return { ...servers, [name]: { ...entry, env: { ...env, WORKBENCH_HAND_SCOPE: 'off' } } }
+    const scoped = { ...servers } as Record<string, T>
+    scoped[name] = { ...entry, env: { ...env, WORKBENCH_HAND_SCOPE: 'off' } } as unknown as T
+    return scoped
   }
   return servers
 }

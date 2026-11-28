@@ -326,6 +326,53 @@ export const SKILL_USAGE_SYNC_SCHEMA: Record<string, string> = {
 }
 
 // ============================================================================
+// Chat Hook Endpoints (inbound webhooks)
+// ============================================================================
+
+export const CHAT_HOOK_ENDPOINTS_TABLE = 'chat_hook_endpoints'
+
+export const CHAT_HOOK_ENDPOINTS_SCHEMA: Record<string, string> = {
+  id: 'TEXT PRIMARY KEY',
+  name: 'TEXT NOT NULL',
+  token_hash: 'TEXT NOT NULL',
+  token_prefix: "TEXT NOT NULL DEFAULT ''",
+  session_id: 'TEXT NOT NULL',
+  profile: "TEXT NOT NULL DEFAULT 'default'",
+  prompt_template: "TEXT NOT NULL DEFAULT ''",
+  default_kind: "TEXT NOT NULL DEFAULT 'external.event'",
+  enabled: 'INTEGER NOT NULL DEFAULT 1',
+  rate_limit_per_min: 'INTEGER NOT NULL DEFAULT 30',
+  last_used_at: 'INTEGER NOT NULL DEFAULT 0',
+  created_at: 'INTEGER NOT NULL',
+  updated_at: 'INTEGER NOT NULL',
+}
+
+export const CHAT_HOOK_ENDPOINTS_INDEXES: Record<string, string> = {
+  uniq_chat_hook_token_hash: 'CREATE UNIQUE INDEX IF NOT EXISTS uniq_chat_hook_token_hash ON chat_hook_endpoints(token_hash)',
+}
+
+export const CHAT_HOOK_EVENTS_TABLE = 'chat_hook_events'
+
+export const CHAT_HOOK_EVENTS_SCHEMA: Record<string, string> = {
+  id: 'TEXT PRIMARY KEY',
+  hook_id: 'TEXT NOT NULL',
+  kind: 'TEXT NOT NULL',
+  source: "TEXT NOT NULL DEFAULT ''",
+  event_id: "TEXT NOT NULL DEFAULT ''",
+  status: 'TEXT NOT NULL',
+  run_id: "TEXT NOT NULL DEFAULT ''",
+  session_id: "TEXT NOT NULL DEFAULT ''",
+  error: "TEXT NOT NULL DEFAULT ''",
+  prompt_chars: 'INTEGER NOT NULL DEFAULT 0',
+  created_at: 'INTEGER NOT NULL',
+}
+
+export const CHAT_HOOK_EVENTS_INDEXES: Record<string, string> = {
+  uniq_chat_hook_events_event: "CREATE UNIQUE INDEX IF NOT EXISTS uniq_chat_hook_events_event ON chat_hook_events(hook_id, event_id) WHERE event_id <> ''",
+  idx_chat_hook_events_hook: 'CREATE INDEX IF NOT EXISTS idx_chat_hook_events_hook ON chat_hook_events(hook_id, created_at DESC)',
+}
+
+// ============================================================================
 // Chat Run Webhooks
 // ============================================================================
 
@@ -1803,6 +1850,12 @@ export function initAllHermesTables(): void {
     syncTable(SKILL_USAGE_SYNC_TABLE, SKILL_USAGE_SYNC_SCHEMA, { primaryKey: 'source' })
     syncTable(CHAT_WEBHOOK_ENDPOINTS_TABLE, CHAT_WEBHOOK_ENDPOINTS_SCHEMA, {
       indexes: CHAT_WEBHOOK_ENDPOINTS_INDEXES,
+    })
+    syncTable(CHAT_HOOK_ENDPOINTS_TABLE, CHAT_HOOK_ENDPOINTS_SCHEMA, {
+      indexes: CHAT_HOOK_ENDPOINTS_INDEXES,
+    })
+    syncTable(CHAT_HOOK_EVENTS_TABLE, CHAT_HOOK_EVENTS_SCHEMA, {
+      indexes: CHAT_HOOK_EVENTS_INDEXES,
     })
     syncTable(WORKSPACE_RUN_CHANGES_TABLE, WORKSPACE_RUN_CHANGES_SCHEMA, {
       indexes: WORKSPACE_RUN_CHANGES_INDEXES,

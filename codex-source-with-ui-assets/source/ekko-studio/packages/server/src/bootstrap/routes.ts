@@ -58,6 +58,7 @@ import { jevRoutes } from '../modules/studio/routes/jev'
 import { mediaRoutes } from '../modules/studio/routes/media'
 import { groupChatPublicRoutes, groupChatRoutes } from '../modules/studio/routes/group-chat'
 import { chatRunRoutes } from '../modules/studio/routes/chat-run'
+import { chatHookPublicRoutes, chatHookRoutes } from '../modules/studio/routes/chat-hooks'
 import { chatWebhookPublicRoutes, chatWebhookRoutes } from '../modules/studio/routes/chat-webhooks'
 import { performanceMonitorRoutes } from '../modules/studio/routes/performance-monitor'
 import { journeyRoutes } from '../modules/hermes/routes/journey'
@@ -91,6 +92,7 @@ export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, ne
   app.use(apiDocsRoutes.routes())
   app.use(groupChatPublicRoutes.routes())
   app.use(sessionSharePublicRoutes.routes())
+  app.use(chatHookPublicRoutes.routes())
   app.use(chatWebhookPublicRoutes.routes())
 
   // --- Auth middleware: all routes below require authentication ---
@@ -132,6 +134,7 @@ export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, ne
   app.use(minimaxAuthRoutes.routes())
   app.use(weixinRoutes.routes())
   app.use(chatRunRoutes.routes())
+  app.use(chatHookRoutes.routes())
   app.use(chatWebhookRoutes.routes())
   app.use(groupChatRoutes.routes())
   app.use(fileRoutes.routes())
