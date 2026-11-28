@@ -19,6 +19,8 @@ import sqlite3
 import sys
 import threading
 import uuid
+import signal
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -41,6 +43,7 @@ from services import ekko_chat
 from services import mail as mail_service
 from services import customers as customers_service
 from services import shifts as shifts_service
+from services import clock
 from hermes_diagnostics import (
     accept_client_attempt_event,
     associate_hermes_session,
@@ -792,6 +795,31 @@ def initialize_db() -> None:
         st_columns = {row[1] for row in conn.execute("PRAGMA table_info(shift_types)")}
         if "note" not in st_columns:
             conn.execute("ALTER TABLE shift_types ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+        # 班种自己声明"这天算不算工作日"：work / off / auto
+        if "work_kind" not in st_columns:
+            conn.execute("ALTER TABLE shift_types ADD COLUMN work_kind TEXT NOT NULL DEFAULT 'auto'")
+        # 重复待办：规则挂在任务行上，每天的勾选另存一张表
+        task_columns = {row[1] for row in conn.execute("PRAGMA table_info(tasks)")}
+        for column, ddl in (
+            ("repeat_kind", "TEXT NOT NULL DEFAULT 'none'"),
+            ("repeat_config", "TEXT NOT NULL DEFAULT '{}'"),
+            ("start_day", "TEXT NOT NULL DEFAULT ''"),
+            # interval 提醒的上次触发时间（本地 ISO 串），空表示从未提醒
+            ("last_reminded_at", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if column not in task_columns:
+                conn.execute(f"ALTER TABLE tasks ADD COLUMN {column} {ddl}")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS task_day_state (
+                task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                day TEXT NOT NULL,
+                state TEXT NOT NULL DEFAULT 'done',
+                at TEXT NOT NULL,
+                PRIMARY KEY (task_id, day)
+            )
+            """
+        )
         identity_columns = {row[1] for row in conn.execute("PRAGMA table_info(identities)")}
         if "module_id" not in identity_columns:
             conn.execute("ALTER TABLE identities ADD COLUMN module_id TEXT NOT NULL DEFAULT 'identity'")
@@ -962,6 +990,77 @@ def dispatch_notification_push(notification_id: int) -> None:
             # Never log subscription endpoints, keys, notification contents or push-provider bodies.
             sys.stderr.write(f"Web Push delivery failed for notification {notification_id}: {type(exc).__name__}\n")
 
+REMINDER_SWEEP_SECONDS = 30
+
+
+def reminder_sweep(now_local=None) -> int:
+    """巡检一轮 interval 任务：到点的推进 last_reminded_at 并发通知，返回发出条数。
+
+    连接短开短关：先在短事务里推进时间戳并收集待发项，提交后再发通知——
+    publish_notification 会另开连接写 notifications，嵌套在未提交事务里会互相锁。
+    通知失败只记日志：last_reminded_at 已推进，下个间隔自然重试。
+    """
+    now_local = now_local or clock.now()
+    today_key = now_local.date().isoformat()
+    pending = []
+    with db_connect() as conn:
+        rows = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT id,title,done,repeat_kind,repeat_config,last_reminded_at "
+                "FROM tasks WHERE repeat_kind='interval'"
+            )
+        ]
+        # 当天勾了 done/skip 的任务不再催，勾选状态直接从 day_state 取
+        marks = {
+            int(row["task_id"]): row["state"]
+            for row in conn.execute("SELECT task_id,state FROM task_day_state WHERE day=?", (today_key,))
+        }
+        for task in rows:
+            task["today_state"] = marks.get(int(task["id"]), "")
+            task["effective_done"] = task["today_state"] == "done"
+            due = tasks_service.due_reminder(task, now_local, task.get("last_reminded_at"))
+            if due is None:
+                continue
+            stamp = due.isoformat()
+            tasks_service.mark_reminded(conn, task["id"], due)
+            pending.append((task, stamp))
+    for task, stamp in pending:
+        minutes = tasks_service.interval_minutes(task)
+        start, end = tasks_service.interval_window(task)
+        window = f"（{start:%H:%M}–{end:%H:%M}）" if start and end else ""
+        try:
+            publish_notification(
+                title=str(task["title"]),
+                body=f"间隔提醒：每 {minutes} 分钟{window}",
+                event_type="tasks.interval.reminder",
+                event_key=f"task-interval:{task['id']}:{stamp}",
+                url="/",
+                payload={"task_id": int(task["id"])},
+            )
+        except Exception as exc:
+            # 只记类型不落内容，与推送失败的日志口径一致
+            sys.stderr.write(f"Interval reminder failed for task {task['id']}: {type(exc).__name__}\n")
+    return len(pending)
+
+
+def _start_reminder_thread() -> None:
+    """interval 提醒巡检线程：每 30 秒扫一轮。WORKBENCH_REMINDERS=0 可关。"""
+    if os.environ.get("WORKBENCH_REMINDERS", "1").strip() != "1":
+        return
+
+    def loop() -> None:
+        while True:
+            try:
+                reminder_sweep()
+            except Exception as exc:
+                # 单轮巡检出错不能带崩线程，下个周期再试
+                sys.stderr.write(f"Reminder sweep failed: {type(exc).__name__}: {exc}\n")
+            time.sleep(REMINDER_SWEEP_SECONDS)
+
+    threading.Thread(target=loop, name="task-reminders", daemon=True).start()
+    print("[reminders] 间隔提醒巡检已启动（每 30 秒）", flush=True)
+
 
 def derive_password(password: str, salt: bytes) -> bytes:
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ROUNDS, dklen=32)
@@ -1047,7 +1146,24 @@ def request_scheme(handler: BaseHTTPRequestHandler) -> str:
     return "https" if COOKIE_SECURE else "http"
 
 
+def header_token_user(handler: BaseHTTPRequestHandler):
+    """``X-WB-Token``：非浏览器客户端（快捷指令、脚本）用的长期设备令牌。
+
+    与 ``wb_session`` 同一套 devices 表，只是不放在 Cookie 里——浏览器不会自带，
+    也就不存在 CSRF 面，故 valid_origin 对它放行。
+    """
+    raw = (handler.headers.get("X-WB-Token") or "").strip()
+    if not raw:
+        return None
+    try:
+        return auth_store().authenticate(raw)
+    except Exception:
+        return None
+
+
 def valid_origin(handler: BaseHTTPRequestHandler) -> bool:
+    if header_token_user(handler):
+        return True
     origin = handler.headers.get("Origin")
     if not origin:
         referer = handler.headers.get("Referer", "")
@@ -1458,6 +1574,19 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
     def send_error_json(self, status: int, message: str):
         self.send_json(status, {"error": message})
 
+    def send_text(self, status: int, text: str):
+        """纯文本响应：给解析不了 JSON 的客户端（快捷指令、curl、语音入口）用。"""
+        body = str(text or "").encode("utf-8")
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+
     def body_json(self, max_bytes: int | None = None) -> dict:
         length = int(self.headers.get("Content-Length", "0"))
         limit = MAX_BODY if max_bytes is None else max_bytes
@@ -1470,16 +1599,21 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         return value
 
     def authenticated(self) -> bool:
+        if getattr(self, "_auth_user", None):
+            return True
         token = get_cookie(self.headers, "wb_session")
-        if not token:
-            return False
-        user = auth_store().authenticate(token)
-        if not user:
+        if token:
+            user = auth_store().authenticate(token)
+            if user:
+                self._auth_user = user
+                return True
             clear_openlist_session(self.headers)
             close_ekko_websockets_for_session(token)
-            return False
-        self._auth_user = user
-        return True
+        header_user = header_token_user(self)
+        if header_user:
+            self._auth_user = header_user
+            return True
+        return False
 
     def require_auth(self) -> bool:
         if self.authenticated():
@@ -1594,11 +1728,29 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         self.send_json(200, {"ok": True, "presence": entry})
 
     def workspace_data(self):
+        today = clock.today()
         with db_connect() as conn:
             identities = [dict(x) for x in conn.execute("SELECT * FROM identities ORDER BY id")]
             tasks = [dict(x) for x in conn.execute("SELECT * FROM tasks ORDER BY CASE WHEN done=1 THEN 1 ELSE 0 END, due_at, id")]
             language = conn.execute("SELECT value FROM app_settings WHERE key='language'").fetchone()[0]
-        return {"identities": identities, "tasks": tasks, "language": language, "user": getattr(self, "_auth_user", None)}
+            # 工作日由排班决定，按 (身份, 日期) 缓存，避免每条重复任务都回查
+            workday_cache: dict[tuple[int, str], bool] = {}
+
+            def workday_for(identity_id):
+                def check(day):
+                    key = (int(identity_id or 0), day.isoformat())
+                    if key not in workday_cache:
+                        workday_cache[key] = shifts_service.is_workday(conn, identity_id, day)
+                    return workday_cache[key]
+                return check
+
+            grouped: dict[int, list] = {}
+            for task in tasks:
+                grouped.setdefault(int(task.get("identity_id") or 0), []).append(task)
+            for identity_id, group in grouped.items():
+                tasks_service.annotate_today(conn, group, today, workday_for(identity_id))
+        return {"identities": identities, "tasks": tasks, "language": language,
+                "today": today.isoformat(), "user": getattr(self, "_auth_user", None)}
 
     def do_GET(self):
         if self.route_trusted_auth():
@@ -2085,11 +2237,26 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path == "/api/toolbox/cloud/init":
             self.init_toolbox_cloud_upload()
             return
-        try:
-            data = self.body_json(512 if path in {"/api/hermes/diagnostics/start", "/api/hermes/diagnostics/event"} else None)
-        except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            self.send_error_json(400, str(exc) or "Invalid JSON")
-            return
+        if path == "/api/ekko/chat" and "json" not in str(self.headers.get("Content-Type") or "").lower():
+            # 纯文本正文：快捷指令把变量直接放进「文本」正文，比塞进 JSON 字段可靠。
+            # 非 JSON 的 Content-Type（或干脆没有）都走这里，整段 body 就是一句话。
+            try:
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0) or 0)
+                body_text = raw.decode("utf-8", "replace").strip()
+            except (ValueError, UnicodeDecodeError):
+                self.send_text(400, "内容为空。")
+                return
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            req_key = str((qs.get("key") or ["voice"])[0]).strip()[:80]
+            if not re.fullmatch(r"[a-z0-9:_-]+", req_key):
+                req_key = "voice"
+            data = {"text": body_text, "key": req_key}
+        else:
+            try:
+                data = self.body_json(512 if path in {"/api/hermes/diagnostics/start", "/api/hermes/diagnostics/event"} else None)
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                self.send_error_json(400, str(exc) or "Invalid JSON")
+                return
         if path == "/api/hand/paircode":
             # 换一枚新配对码（旧码立即失效）。
             try:
@@ -2218,6 +2385,27 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_json(200, {"ok": True})
         elif path == "/api/tasks":
             self.create_task(data)
+        elif path.startswith("/api/tasks/") and path.endswith("/day"):
+            try:
+                task_id = int(path.split("/")[-2])
+            except (ValueError, IndexError):
+                self.send_error_json(400, "Invalid task id.")
+                return
+            self.task_day_state(task_id, data)
+        elif path.startswith("/api/tasks/") and path.endswith("/to-habit"):
+            try:
+                task_id = int(path.split("/")[-2])
+            except (ValueError, IndexError):
+                self.send_error_json(400, "Invalid task id.")
+                return
+            self.convert_task_to_habit(task_id, data)
+        elif path.startswith("/api/tasks/") and path.endswith("/defer"):
+            try:
+                task_id = int(path.split("/")[-2])
+            except (ValueError, IndexError):
+                self.send_error_json(400, "Invalid task id.")
+                return
+            self.task_defer(task_id, data)
         elif path == "/api/identities":
             self.create_identity(data)
         elif path == "/api/ai/config":
@@ -3311,6 +3499,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     identity_id=data.get("identity_id"),
                     title=data.get("title"),
                     due_at=data.get("due_at", ""),
+                    repeat_kind=data.get("repeat_kind") or "none",
+                    repeat_config=data.get("repeat_config"),
+                    start_day=data.get("start_day") or None,
                     source="ui",
                     actor="owner",
                 )
@@ -3320,7 +3511,107 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             except ValueError as exc:
                 self.send_error_json(400, str(exc))
                 return
+        if (task.get("repeat_kind") or "") == "interval":
+            # 仅 interval 任务带该字段：UI 拿到创建结果即可显示"下次提醒"
+            task["next_reminder_at"] = tasks_service.next_reminder_time(task) or ""
         self.send_json(201, {"task": task})
+
+    def task_day_state(self, task_id: int, data: dict):
+        """重复任务按天勾选 / 补登。"""
+        state = str(data.get("state") or "done").strip().lower()
+        day = data.get("day") or None
+        with db_connect() as conn:
+            try:
+                result = tasks_service.set_day_state(conn, task_id, day, state, source="ui", actor="owner")
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+            except ValueError as exc:
+                self.send_error_json(400, str(exc))
+                return
+        self.send_json(200, result)
+
+    def convert_task_to_habit(self, task_id: int, data: dict):
+        """把已经稳定成习惯的重复待办搬到习惯模块，历史回填 habit_logs。"""
+        role = (self._auth_user or {}).get("role") or "member"
+        with db_connect() as conn:
+            task = tasks_service.get(conn, task_id)
+            if task is None:
+                self.send_error_json(404, "Task not found.")
+                return
+            if not tasks_service.is_repeating(task):
+                self.send_error_json(400, "只有重复任务可以转成习惯。")
+                return
+            identity_id = int(task["identity_id"])
+            today = clock.today()
+            workday_cache: dict[str, bool] = {}
+
+            def workday_for(day):
+                key = day.isoformat()
+                if key not in workday_cache:
+                    workday_cache[key] = shifts_service.is_workday(conn, identity_id, day)
+                return workday_cache[key]
+
+            marked = {
+                row["day"]: row["state"]
+                for row in conn.execute(
+                    "SELECT day, state FROM task_day_state WHERE task_id=?", (int(task_id),)
+                )
+            }
+            stats = tasks_service.habit_stats(task, today, marked, workday_for)
+
+            instance_id = f"w_{format(int(time.time() * 1000), 'x')}{secrets.token_hex(3)}"
+            canvas_id = f"identity:{identity_id}"
+            layout, _ = canvas_store.load(conn, canvas_id, role)
+            instances = layout.setdefault("instances", [])
+            bottom = max(
+                (int(item.get("desktop", {}).get("y", 1)) + int(item.get("desktop", {}).get("h", 26))
+                 for item in instances),
+                default=1,
+            )
+            instances.append({
+                "instance_id": instance_id,
+                "type_id": "identity.habits",
+                "config": {"settings": {
+                    "habitName": str(task["title"])[:40],
+                    "schedule": tasks_service.habit_schedule(task),
+                    "views": ["checkin", "streak", "heatmap"],
+                    "blockOrder": ["checkin", "streak", "heatmap"],
+                }},
+                "desktop": {"x": 1, "y": bottom, "w": 12, "h": 26, "z": 0},
+                "mobile": {"x": 1, "y": bottom, "w": 24, "h": 26, "z": 0},
+            })
+            canvas_store.save(conn, canvas_id, layout, role)
+
+            now = tasks_service.utc_now()
+            filled = 0
+            for day, state in marked.items():
+                if state != "done":
+                    continue
+                conn.execute(
+                    "INSERT INTO habit_logs(identity_id,instance_id,log_date,value,note,created_at,updated_at) "
+                    "VALUES(?,?,?,1,'',?,?) ON CONFLICT(identity_id,instance_id,log_date) "
+                    "DO UPDATE SET value=1, updated_at=excluded.updated_at",
+                    (identity_id, instance_id, day, now, now),
+                )
+                filled += 1
+            # 待办本身退役：历史已经搬进习惯，留着只会重复提醒
+            tasks_service.delete(conn, task_id, source="ui", actor="owner", ts=now)
+        self.send_json(200, {"ok": True, "instance_id": instance_id,
+                             "backfilled": filled, "stats": stats})
+
+    def task_defer(self, task_id: int, data: dict):
+        """逾期任务顺延到今天（或指定日期）。"""
+        with db_connect() as conn:
+            try:
+                result = tasks_service.defer(conn, task_id, day=data.get("day") or None, source="ui", actor="owner")
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+            except ValueError as exc:
+                self.send_error_json(400, str(exc))
+                return
+        self.send_json(200, result)
 
     def update_task(self, task_id: int, data: dict):
         with db_connect() as conn:
@@ -3396,10 +3687,22 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error_json(502, "Could not retrieve models. Check the protocol, base URL, API key, and network.")
 
     def ekko_chat_bridge(self, data: dict):
-        """工作台模块 → Ekko 专用会话的同步问答（见 EKKO_SESSION_BRIDGE.md）。"""
+        """工作台模块 → Ekko 专用会话的同步问答（见 EKKO_SESSION_BRIDGE.md）。
+
+        ``?format=text``：回纯文本而不是 JSON —— 快捷指令拿到的「URL 内容」是
+        文本类型，套「获取词典值」常常解析不出 JSON，直接给正文最省事。
+        """
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        plain = (query.get("format") or [""])[0].lower() in ("text", "txt", "plain")
         text = str(data.get("text") or "").strip()
         if not text:
-            self.send_error_json(400, "内容为空。")
+            # URL 里带 ?text=…：快捷指令的 URL 字段插变量最可靠（实测正文框会被吞成空）。
+            text = str((query.get("text") or [""])[0]).strip()
+        if not text:
+            if plain:
+                self.send_text(400, "内容为空。")
+            else:
+                self.send_error_json(400, "内容为空。")
             return
         if len(text) > 20_000:
             self.send_error_json(400, "内容太长，请控制在 2 万字以内。")
@@ -3484,17 +3787,26 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             result = ekko_chat.chat_run(payload_text, session_id=session_id, timeout_ms=timeout_ms)
         except ekko_chat.EkkoChatTimeout as exc:
             # Ekko 那边的会话仍在跑；前端拿 started_at 去 /api/ekko/poll 轮询补拉结果。
-            self.send_json(200, {"ok": False, "pending": True, "session_id": session_id, "title": title,
-                                 "started_at": started_ms,
-                                 "message": "Ekko 还在处理中，稍等片刻就会自动补上。"})
+            if plain:
+                self.send_text(200, "（还在处理中，回复稍后出现在 Ekko 会话里）")
+            else:
+                self.send_json(200, {"ok": False, "pending": True, "session_id": session_id, "title": title,
+                                     "started_at": started_ms,
+                                     "message": "Ekko 还在处理中，稍等片刻就会自动补上。"})
             return
         except ekko_chat.EkkoChatError as exc:
-            self.send_error_json(502, str(exc))
+            if plain:
+                self.send_text(502, f"出错了：{exc}")
+            else:
+                self.send_error_json(502, str(exc))
             return
         stamp = utc_now()
         with db_connect() as conn:
             conn.execute("UPDATE ekko_session_links SET updated_at=? WHERE key=?", (stamp, key))
-        self.send_json(200, {"ok": True, "reply": result["reply"][:20_000], "session_id": session_id, "title": title})
+        if plain:
+            self.send_text(200, result["reply"][:20_000])
+        else:
+            self.send_json(200, {"ok": True, "reply": result["reply"][:20_000], "session_id": session_id, "title": title})
 
     def ekko_sessions_list(self):
         with db_connect() as conn:
@@ -3919,22 +4231,24 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         name = str(data.get("name") or "").strip()[:30]
         color = str(data.get("color") or "#f99732").strip()[:20]
         note = str(data.get("note") or "").strip()[:120]
+        work_kind = str(data.get("work_kind") or "auto").strip().lower()
         if not identity_id or not name:
             self.send_error_json(400, "班种名必填。")
             return
         with db_connect() as conn:
-            tid = shifts_service.add_type(conn, identity_id, name, color, note)
+            tid = shifts_service.add_type(conn, identity_id, name, color, note, work_kind)
         self.send_json(200, {"ok": True, "id": tid})
 
     def shift_type_edit(self, type_id: int, data: dict):
         name = str(data.get("name") or "").strip()[:30]
         color = str(data.get("color") or "#f99732").strip()[:20]
         note = str(data.get("note") or "").strip()[:120]
+        work_kind = str(data.get("work_kind") or "auto").strip().lower()
         if not name:
             self.send_error_json(400, "班种名必填。")
             return
         with db_connect() as conn:
-            shifts_service.update_type(conn, type_id, name, color, note)
+            shifts_service.update_type(conn, type_id, name, color, note, work_kind)
         self.send_json(200, {"ok": True})
 
     def shift_day_set(self, data: dict):
@@ -4234,6 +4548,8 @@ def _start_dev_reloader() -> None:
     if os.environ.get("WORKBENCH_DEV_RELOAD") != "1":
         return
 
+    import signal
+    import subprocess
     import time
 
     def snapshot() -> dict:
@@ -4286,6 +4602,7 @@ def main():
     except Exception as exc:  # never block startup because of the gateway
         print(f"Control-plane token unavailable: {exc}", flush=True)
     _start_dev_reloader()
+    _start_reminder_thread()
     server = WorkbenchHTTPServer((HOST, PORT), WorkbenchHandler)
     server.daemon_threads = True
     print(f"Personal Workbench running at http://{HOST}:{PORT}", flush=True)

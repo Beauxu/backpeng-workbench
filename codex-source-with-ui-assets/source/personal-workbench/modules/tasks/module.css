@@ -193,11 +193,83 @@
 }
 
 .module-task-add {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 132px auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 7px;
   margin-top: auto;
 }
+
+.module-task-add > input[name="title"] { flex: 1 1 170px; }
+.module-task-add > select.module-input { flex: 0 0 108px; }
+.module-task-add > input.module-date { flex: 0 0 126px; }
+.module-task-add > .module-primary-button { flex: 0 0 auto; }
+.module-task-add > [hidden] { display: none !important; }
+
+/* 每周指定：7 个小圆按钮，独占一行 */
+.task-repeat-days {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 6px;
+}
+
+.task-weekday {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted, #8b7e6d);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.task-weekday.active {
+  border-color: var(--accent, #f99732);
+  background: var(--accent, #f99732);
+  color: #fff;
+}
+
+.module-task-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.module-task-meta:empty { display: none; }
+
+.task-repeat-badge {
+  padding: 1px 7px;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 999px;
+  color: var(--muted, #8b7e6d);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.task-repeat-badge.is-muted { opacity: .7; border-style: dashed; }
+
+.task-row-action {
+  padding: 2px 8px;
+  border: 1px solid var(--accent, #f99732);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent, #f99732);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.task-row-action:hover { background: var(--accent, #f99732); color: #fff; }
+
+.task-row-action.is-strong { background: var(--accent, #f99732); color: #fff; }
+
+.task-row-action.is-strong:hover { filter: brightness(0.95); }
+
+.module-task-row.is-idle { opacity: .55; }
 
 .module-input {
   min-width: 0;
@@ -231,11 +303,17 @@
 }
 
 @media (max-width: 760px) {
-  .module-task-add {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
+  .module-task-add > select.module-input { flex: 1 1 108px; }
   .module-date {
     display: none;
+  }
+  .task-weekday {
+    width: 40px;
+    height: 40px;
+  }
+  .task-row-action {
+    padding: 6px 10px;
+    font-size: 12px;
   }
   .module-input {
     font-size: 16px;
@@ -258,3 +336,110 @@
 }
 .module-task-identity:hover { color: var(--accent, #f99732); border-color: var(--accent, #f99732); }
 .module-task-add select.module-input { max-width: 130px; }
+
+/* 间隔提醒：每 N 分钟 + 快捷预设 + 起止窗口，独占一行、可换行 */
+.task-interval-row {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.task-interval-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.task-interval-minutes {
+  width: 86px;
+  text-align: center;
+}
+
+.task-interval-presets {
+  display: flex;
+  gap: 6px;
+}
+
+.task-interval-preset {
+  min-width: 44px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.task-interval-preset.active {
+  border-color: var(--accent, #f99732);
+  background: var(--accent, #f99732);
+  color: #fff;
+}
+
+.task-interval-window {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.task-interval-window input[type="datetime-local"] {
+  flex: 0 1 172px;
+  min-width: 0;
+}
+
+.task-interval-sep {
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.task-interval-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted, #8b7e6d);
+  font-size: 12px;
+}
+
+/* 任务卡上的"下次提醒 HH:MM" */
+.task-reminder-badge {
+  padding: 1px 7px;
+  border: 1px solid var(--accent, #f99732);
+  border-radius: 999px;
+  color: var(--accent, #f99732);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  /* 390px 手机：点击热区 ≥44px；输入字号 ≥16px，避免 iOS 聚焦自动放大 */
+  .task-interval-row { gap: 10px; }
+  .task-interval-preset {
+    min-width: 56px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .task-interval-minutes {
+    width: 96px;
+    height: 44px;
+    font-size: 16px;
+  }
+  .task-interval-window {
+    flex-wrap: wrap;
+  }
+  .task-interval-window input[type="datetime-local"] {
+    flex: 1 1 0;
+    height: 44px;
+    font-size: 16px;
+  }
+}

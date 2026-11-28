@@ -17,6 +17,101 @@ function isThisWeek(value) {
   return date >= monday && date < next;
 }
 
+/* 本地日期：后端按 Asia/Shanghai 算"今天"，前端也要同一口径，
+ * 否则晚上八点后两边的"今天"会差一天。 */
+function localDay(value = new Date()) {
+  const d = value instanceof Date ? value : new Date(value);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const REPEAT_OPTIONS = [
+  { value: 'none', label: '不重复' },
+  { value: 'daily', label: '每天' },
+  { value: 'workday', label: '每个工作日' },
+  { value: 'shift', label: '按排班' },
+  { value: 'weekly', label: '每周指定' },
+  { value: 'interval', label: '按间隔' },
+];
+
+function repeatWeekdays(task) {
+  try {
+    const cfg = JSON.parse(task.repeat_config || '{}');
+    return Array.isArray(cfg.weekdays) ? cfg.weekdays.map(Number) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function intervalConfig(task) {
+  try {
+    const cfg = JSON.parse(task.repeat_config || '{}');
+    return {
+      minutes: Number(cfg.minutes) || 0,
+      start: typeof cfg.start === 'string' ? cfg.start : '',
+      end: typeof cfg.end === 'string' ? cfg.end : '',
+    };
+  } catch (error) {
+    return { minutes: 0, start: '', end: '' };
+  }
+}
+
+/* 把 Date 变成 datetime-local 需要的 "YYYY-MM-DDTHH:MM" */
+function inputValue(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/* 默认窗口：现在（向上取整到 5 分钟）开始，两小时后结束 */
+function defaultIntervalWindow() {
+  const start = new Date();
+  start.setSeconds(0, 0);
+  start.setMinutes(Math.ceil(start.getMinutes() / 5) * 5);
+  const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+  return { start: inputValue(start), end: inputValue(end) };
+}
+
+/* 窗口标签：同日显示 "23:00–01:00"，跨天给结束日期 */
+function intervalSpanLabel(cfg) {
+  if (!cfg.start || !cfg.end) return '';
+  const start = new Date(cfg.start);
+  const end = new Date(cfg.end);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const sameDay = start.toDateString() === end.toDateString();
+  const tail = sameDay ? hhmm(end) : `${end.getMonth() + 1}/${end.getDate()} ${hhmm(end)}`;
+  return ` ${hhmm(start)}–${tail}`;
+}
+
+/* 下次提醒只显示 HH:MM；后端给的是本地 ISO 时间（可能带时区偏移） */
+function reminderTime(value) {
+  if (!value) return '';
+  // 提醒时间按服务器本地时钟显示：后端给的就是 "2026-11-27T23:04+08:00"，
+  // 直接取钟面时间，避免浏览器时区不同时显示成别的时刻。
+  const match = /^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2})/.exec(String(value));
+  if (match) return match[1];
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function repeatLabel(task) {
+  if (!task.is_repeat) return '';
+  if (task.repeat_kind === 'daily') return '每天';
+  if (task.repeat_kind === 'workday') return '工作日';
+  if (task.repeat_kind === 'shift') return '按排班';
+  if (task.repeat_kind === 'weekly') {
+    const days = repeatWeekdays(task).map((d) => WEEKDAYS[d % 7]).join('·');
+    return days ? `周${days}` : '每周';
+  }
+  if (task.repeat_kind === 'interval') {
+    const cfg = intervalConfig(task);
+    if (!cfg.minutes) return '按间隔';
+    return `每 ${cfg.minutes} 分钟${intervalSpanLabel(cfg)}`;
+  }
+  return '';
+}
+
 function dueLabel(value) {
   if (!value) return '';
   const date = new Date(value);
@@ -68,8 +163,30 @@ export default {
       <form class="module-task-add" data-task-form>
         ${isOverview ? '<select class="module-input" name="identity_id" required aria-label="归属身份"></select>' : ''}
         <input class="module-input" name="title" maxlength="120" placeholder="添加一项待办…" autocomplete="off" required>
+        <select class="module-input module-select task-repeat-select" name="repeat_kind" aria-label="重复方式">
+          ${REPEAT_OPTIONS.map((item) => `<option value="${item.value}">${item.label}</option>`).join('')}
+        </select>
         <input class="module-input module-date" name="due_at" type="date" aria-label="截止日期">
         <button class="module-primary-button" type="submit">添加</button>
+        <div class="task-repeat-days" data-tt-repeat-days hidden>
+          ${[1, 2, 3, 4, 5, 6, 7].map((day) => `<button type="button" class="task-weekday" data-tt-weekday="${day}">${WEEKDAYS[day % 7]}</button>`).join('')}
+        </div>
+        <div class="task-interval-row" data-tt-interval hidden>
+          <label class="task-interval-field">每
+            <input class="module-input task-interval-minutes" type="number" name="interval_minutes" min="5" max="1440" step="5" value="30" inputmode="numeric" aria-label="间隔分钟数">
+            分钟</label>
+          <div class="task-interval-presets" role="group" aria-label="常用间隔">
+            <button type="button" class="task-interval-preset" data-tt-minutes="20">20 分</button>
+            <button type="button" class="task-interval-preset" data-tt-minutes="30">30 分</button>
+            <button type="button" class="task-interval-preset" data-tt-minutes="60">60 分</button>
+          </div>
+          <div class="task-interval-window">
+            <input class="module-input" type="datetime-local" name="interval_start" aria-label="开始时间">
+            <span class="task-interval-sep">至</span>
+            <input class="module-input" type="datetime-local" name="interval_end" aria-label="结束时间">
+          </div>
+          <p class="task-interval-hint">只在这段时间里，每 N 分钟提醒一次</p>
+        </div>
       </form>`;
     return article;
   },
@@ -88,10 +205,56 @@ export default {
     const form = root.querySelector('[data-task-form]');
     const identityRow = root.querySelector('[data-tt-identity-row]');
     const settings = ctx.settings || {};
+    const repeatSelect = form.elements.repeat_kind;
+    const repeatDays = root.querySelector('[data-tt-repeat-days]');
+    const intervalRow = root.querySelector('[data-tt-interval]');
+    const intervalMinutes = form.elements.interval_minutes;
+
+    function syncPresetActive() {
+      if (!intervalRow) return;
+      intervalRow.querySelectorAll('[data-tt-minutes]').forEach((button) =>
+        button.classList.toggle('active', !!intervalMinutes && String(intervalMinutes.value) === button.dataset.ttMinutes));
+    }
+
+    function fillIntervalWindow() {
+      const startInput = form.elements.interval_start;
+      const endInput = form.elements.interval_end;
+      if (!startInput || !endInput) return;
+      if (startInput.value && endInput.value) return;
+      const defaults = defaultIntervalWindow();
+      if (!startInput.value) startInput.value = defaults.start;
+      if (!endInput.value) endInput.value = defaults.end;
+    }
+
+    function syncRepeatUi() {
+      const kind = repeatSelect ? repeatSelect.value : 'none';
+      form.elements.due_at.hidden = kind !== 'none';
+      if (repeatDays) repeatDays.hidden = kind !== 'weekly';
+      // 间隔任务：显示"每 N 分钟 + 起止时间"；截止日期对所有重复任务都隐藏
+      if (intervalRow) intervalRow.hidden = kind !== 'interval';
+      if (kind === 'interval') fillIntervalWindow();
+    }
+
+    repeatSelect?.addEventListener('change', syncRepeatUi);
+    repeatDays?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-tt-weekday]');
+      if (button) button.classList.toggle('active');
+    });
+    intervalRow?.addEventListener('click', (event) => {
+      const preset = event.target.closest('[data-tt-minutes]');
+      if (!preset || !intervalMinutes) return;
+      intervalMinutes.value = preset.dataset.ttMinutes;
+      syncPresetActive();
+    });
+    intervalMinutes?.addEventListener('input', syncPresetActive);
+    syncRepeatUi();
+    syncPresetActive();
 
     function weeklyStats() {
       const { monday, next } = weekBounds();
+      // 周目标只算一次性任务：重复任务一天一条，算进来会被"每天喝水"刷满。
       const weekly = tasks.filter((task) => {
+        if (task.is_repeat) return false;
         const date = new Date(task.due_at || task.created_at);
         return !Number.isNaN(date.getTime()) && date >= monday && date < next;
       });
@@ -134,17 +297,31 @@ export default {
       }
     }
 
+    function taskDone(task) {
+      return task.is_repeat ? !!task.effective_done : !!task.done;
+    }
+
+    function shortDay(value) {
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return '';
+      return `${date.getMonth() + 1}月${date.getDate()}日`;
+    }
+
     function visibleTasks() {
-      let rows = tasks;
-      if (filter === 'done') rows = rows.filter((task) => task.done);
-      else if (filter !== 'all') rows = rows.filter((task) => !task.done);
+      let rows = tasks.slice();
+      if (filter === 'done') rows = rows.filter((task) => taskDone(task));
+      else if (filter !== 'all') rows = rows.filter((task) => !taskDone(task));
+      // "今天"视图只留今天该做的；看全部时把不适用的重复任务也列出来（灰行），
+      // 否则用户找不到那条任务的删除入口。
+      if (filter !== 'all') rows = rows.filter((task) => !task.is_repeat || task.applies_today);
       if (isOverview && identityFilter !== 'all') rows = rows.filter((task) => String(task.identity_id) === identityFilter);
-      return rows;
+      return rows.sort((a, b) => Number(taskDone(a)) - Number(taskDone(b)) || Number(b.id) - Number(a.id));
     }
 
     function renderList() {
-      const open = tasks.filter((task) => !task.done).length;
-      const done = tasks.length - open;
+      const live = tasks.filter((task) => !task.is_repeat || task.applies_today);
+      const open = live.filter((task) => !taskDone(task)).length;
+      const done = live.length - open;
       sub.textContent = tasks.length ? `${open} 项未完成 · ${done} 项已完成` : '还没有待办';
       renderIdentityFilters();
       const rows = visibleTasks();
@@ -152,17 +329,41 @@ export default {
         list.innerHTML = `<p class="module-empty">${tasks.length ? '这一栏是空的' : '添加第一项待办，或从设置里调整周目标。'}</p>`;
         return;
       }
+      const todayStr = localDay();
       list.innerHTML = rows.map((task) => {
-        const due = dueLabel(task.due_at);
-        const late = !task.done && task.due_at && new Date(task.due_at) < new Date(new Date().toDateString());
+        const done = taskDone(task);
+        const isRepeat = !!task.is_repeat;
+        const idle = isRepeat && !task.applies_today;
+        const due = isRepeat ? '' : dueLabel(task.due_at);
+        const late = !isRepeat && !done && !!task.due_at && localDay(task.due_at) < todayStr;
         const badge = isOverview
           ? `<button class="module-task-identity" type="button" data-open-identity="${Number(task.identity_id)}">${ctx.escape(identityName(task.identity_id))}</button>`
           : '';
-        return `<div class="module-task-row ${task.done ? 'is-done' : ''}" data-task-id="${Number(task.id)}">
-          <button class="task-check ${task.done ? 'checked' : ''}" type="button" data-tt-toggle aria-label="${task.done ? '标记为未完成' : '标记为完成'}">${task.done ? '✓' : ''}</button>
+        const repeatBadge = isRepeat ? `<span class="task-repeat-badge">${ctx.escape(repeatLabel(task))}</span>` : '';
+        const idleBadge = idle ? '<span class="task-repeat-badge is-muted">今天不做</span>' : '';
+        // interval 卡片除复选框外不显示日期："补登某天"对它没有意义
+        const isInterval = task.repeat_kind === 'interval';
+        const reminderAt = isInterval && !done ? reminderTime(task.next_reminder_at) : '';
+        const reminderBadge = reminderAt ? `<span class="task-reminder-badge">下次提醒 ${ctx.escape(reminderAt)}</span>` : '';
+        const backfill = isRepeat && !isInterval && !done && task.missed_day
+          ? `<button class="task-row-action" type="button" data-tt-backfill="${Number(task.id)}" data-tt-day="${ctx.escape(task.missed_day)}">补登 ${ctx.escape(shortDay(task.missed_day))}</button>`
+          : '';
+        const defer = late
+          ? `<button class="task-row-action" type="button" data-tt-defer="${Number(task.id)}">顺延到今天</button>`
+          : '';
+        // 连续足够多天都做到了，说明它已经是习惯，提示搬去习惯模块
+        const habitHint = isRepeat && task.habit_candidate
+          ? `<button class="task-row-action is-strong" type="button" data-tt-to-habit="${Number(task.id)}" title="${ctx.escape(habitTitle(task))}">转成习惯</button>`
+          : '';
+        return `<div class="module-task-row ${done ? 'is-done' : ''} ${idle ? 'is-idle' : ''}" data-task-id="${Number(task.id)}">
+          <button class="task-check ${done ? 'checked' : ''}" type="button" data-tt-toggle aria-label="${done ? '标记为未完成' : '标记为完成'}">${done ? '✓' : ''}</button>
           <div class="module-task-copy">
             <span class="module-task-title">${ctx.escape(task.title)}</span>
-            ${due ? `<span class="module-task-due ${late ? 'is-late' : ''}">${ctx.escape(due)}</span>` : ''}
+            <span class="module-task-meta">
+              ${repeatBadge}${idleBadge}${reminderBadge}
+              ${due ? `<span class="module-task-due ${late ? 'is-late' : ''}">${ctx.escape(due)}</span>` : ''}
+              ${backfill}${defer}${habitHint}
+            </span>
           </div>
           ${badge}
           <button class="module-icon-button module-task-remove" type="button" data-tt-delete title="删除">×</button>
@@ -188,15 +389,78 @@ export default {
 
     async function toggle(id) {
       if (busy) return;
-      busy = true;
       const task = tasks.find((item) => Number(item.id) === Number(id));
+      if (!task) return;
+      busy = true;
       try {
-        await ctx.api(`/api/tasks/${Number(id)}`, 'PUT', { done: !task.done });
-        task.done = !task.done;
+        if (task.is_repeat) {
+          // 重复任务勾的是"今天"，模板行本身不变
+          const next = task.effective_done ? 'clear' : 'done';
+          await ctx.api(`/api/tasks/${Number(id)}/day`, 'POST', { state: next });
+          task.effective_done = next === 'done';
+          task.today_state = next === 'done' ? 'done' : '';
+          if (next === 'done') task.missed_day = '';
+        } else {
+          await ctx.api(`/api/tasks/${Number(id)}`, 'PUT', { done: !task.done });
+          task.done = task.done ? 0 : 1;
+        }
         renderProgress();
         renderList();
       } catch (error) {
         ctx.toast?.(error.message || '更新失败');
+      } finally {
+        busy = false;
+      }
+    }
+
+    async function backfill(id, day) {
+      if (busy || !day) return;
+      busy = true;
+      try {
+        await ctx.api(`/api/tasks/${Number(id)}/day`, 'POST', { day, state: 'done' });
+        await load();
+        ctx.toast?.(`已补登 ${shortDay(day)}`);
+      } catch (error) {
+        ctx.toast?.(error.message || '补登失败');
+      } finally {
+        busy = false;
+      }
+    }
+
+    function habitTitle(task) {
+      const stats = task.habit_stats;
+      if (!stats) return '';
+      return `${stats.days} 天里完成 ${stats.done} 天，近两周 ${Math.round(stats.recent_rate * 100)}%，最长中断 ${stats.max_miss} 天`;
+    }
+
+    async function convertToHabit(id) {
+      if (busy) return;
+      const task = tasks.find((item) => Number(item.id) === Number(id));
+      if (!task) return;
+      const ok = window.confirm(`把「${task.title}」转成习惯？\n历史打卡会一起搬过去，这条待办会被移除。`);
+      if (!ok) return;
+      busy = true;
+      try {
+        const result = await ctx.api(`/api/tasks/${Number(id)}/to-habit`, 'POST', {});
+        ctx.toast?.(`已转成习惯，回填 ${result.backfilled || 0} 天记录`);
+        setTimeout(() => window.location.reload(), 900);
+      } catch (error) {
+        ctx.toast?.(error.message || '转换失败');
+      } finally {
+        busy = false;
+      }
+    }
+
+    async function deferToToday(id) {
+      if (busy) return;
+      busy = true;
+      try {
+        const result = await ctx.api(`/api/tasks/${Number(id)}/defer`, 'POST', {});
+        const task = tasks.find((item) => Number(item.id) === Number(id));
+        if (task && result.task) task.due_at = result.task.due_at;
+        renderList();
+      } catch (error) {
+        ctx.toast?.(error.message || '顺延失败');
       } finally {
         busy = false;
       }
@@ -231,6 +495,21 @@ export default {
         renderList();
         return;
       }
+      const backfillButton = event.target.closest('[data-tt-backfill]');
+      if (backfillButton) {
+        backfill(backfillButton.dataset.ttBackfill, backfillButton.dataset.ttDay);
+        return;
+      }
+      const habitButton = event.target.closest('[data-tt-to-habit]');
+      if (habitButton) {
+        convertToHabit(habitButton.dataset.ttToHabit);
+        return;
+      }
+      const deferButton = event.target.closest('[data-tt-defer]');
+      if (deferButton) {
+        deferToToday(deferButton.dataset.ttDefer);
+        return;
+      }
       const toggleButton = event.target.closest('[data-tt-toggle]');
       if (toggleButton) {
         toggle(Number(toggleButton.closest('[data-task-id]').dataset.taskId));
@@ -251,13 +530,36 @@ export default {
       if (!title) return;
       const identityId = isOverview ? Number(form.elements.identity_id.value) : Number(ctx.identity.id);
       if (!identityId) { ctx.toast?.('请选择归属身份'); return; }
+      const repeatKind = repeatSelect ? repeatSelect.value : 'none';
+      const weekdays = [...(repeatDays ? repeatDays.querySelectorAll('.task-weekday.active') : [])].map((el) => Number(el.dataset.ttWeekday));
+      if (repeatKind === 'weekly' && !weekdays.length) { ctx.toast?.('选一下每周哪几天'); return; }
+      // 前端先拦一道，后端 clean_repeat 还会再校验一次
+      let intervalCfg = null;
+      if (repeatKind === 'interval') {
+        const minutes = Number(form.elements.interval_minutes.value);
+        if (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440) { ctx.toast?.('间隔分钟数需为 5–1440 的整数'); return; }
+        const start = form.elements.interval_start.value || '';
+        const end = form.elements.interval_end.value || '';
+        if (!start || !end) { ctx.toast?.('设置开始和结束时间'); return; }
+        if (new Date(end).getTime() <= new Date(start).getTime()) { ctx.toast?.('结束时间要晚于开始时间'); return; }
+        intervalCfg = { minutes, start, end };
+      }
       busy = true;
       try {
-        const result = await ctx.api('/api/tasks', 'POST', { identity_id: identityId, title, due_at: form.elements.due_at.value || '' });
-        tasks.push(result.task);
+        const payload = {
+          identity_id: identityId,
+          title,
+          due_at: repeatKind === 'none' ? (form.elements.due_at.value || '') : '',
+          repeat_kind: repeatKind,
+        };
+        if (repeatKind === 'weekly') payload.repeat_config = { weekdays };
+        if (intervalCfg) payload.repeat_config = intervalCfg;
+        await ctx.api('/api/tasks', 'POST', payload);
         form.reset();
-        renderProgress();
-        renderList();
+        repeatDays?.querySelectorAll('.task-weekday.active').forEach((el) => el.classList.remove('active'));
+        syncRepeatUi();
+        syncPresetActive();
+        await load();
         form.elements.title.focus();
       } catch (error) {
         ctx.toast?.(error.message || '添加失败');

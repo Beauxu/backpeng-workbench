@@ -1,8 +1,8 @@
 {
   "id": "tasks",
   "name": "待办",
-  "version": "2.1.0",
-  "description": "任务清单、周目标与完成进度",
+  "version": "2.7.1",
+  "description": "待办与排班任务：支持按天/每周/排班重复，以及「设定开始—结束时间，窗口内每 N 分钟提醒」的间隔提醒。",
   "kind": "card",
   "api_version": 2,
   "surface": [
@@ -11,8 +11,8 @@
   ],
   "multiple": true,
   "default_size": {
-    "w": 8,
-    "h": 14
+    "w": 16,
+    "h": 28
   },
   "entry": "module.js",
   "style": "module.css",
