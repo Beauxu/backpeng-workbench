@@ -1,7 +1,7 @@
 {
   "id": "mail",
   "name": "邮箱",
-  "version": "1.4.3",
+  "version": "1.5.0",
   "description": "添加多个邮箱账号，在卡片里收信、读信、写信。密码用授权码，加密存储。",
   "kind": "card",
   "api_version": 2,
@@ -11,8 +11,8 @@
   ],
   "multiple": true,
   "default_size": {
-    "w": 6,
-    "h": 12
+    "w": 12,
+    "h": 24
   },
   "entry": "module.js",
   "style": "module.css",

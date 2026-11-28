@@ -166,9 +166,9 @@ def registered_widgets(surface, role):
                 continue
             if surface not in spec.get('surfaces', []) or (spec.get('admin_only') and role != 'admin'):
                 continue
-            w = spec.get('width', 6)
-            h = spec.get('height', 6)
-            if type(w) is not int or type(h) is not int or not (1 <= w <= 12 and 3 <= h <= 40):
+            w = spec.get('width', 12)
+            h = spec.get('height', 12)
+            if type(w) is not int or type(h) is not int or not (1 <= w <= GRID_COLUMNS and 3 <= h <= GRID_MAX_HEIGHT):
                 continue
             result.append({'type_id': f'{surface}.{key}', 'key': key, 'name': str(spec['name'])[:80],
                            'width': w, 'height': h, 'multiple': bool(spec.get('multiple')),
@@ -202,10 +202,10 @@ def registered_cards(surface, role):
             if spec.get('admin_only') and role != 'admin':
                 continue
             size = spec.get('default_size') or {}
-            w = size.get('w', 6)
-            h = size.get('h', 12)
-            if type(w) is not int or type(h) is not int or not (1 <= w <= 12 and 3 <= h <= 40):
-                w, h = 6, 12
+            w = size.get('w', 12)
+            h = size.get('h', 20)
+            if type(w) is not int or type(h) is not int or not (1 <= w <= GRID_COLUMNS and 3 <= h <= GRID_MAX_HEIGHT):
+                w, h = 12, 20
             schema = _clean_schema(spec.get('settings'))
             result.append({
                 'type_id': f'{surface}.{module_id}',
@@ -233,12 +233,12 @@ def registered_cards(surface, role):
 DEFINITIONS = {
     # overview 的 tasks/plans 已由同名卡片模块接管（总览全模块化）；openlist/ai-search
     # 是无入口的遗留内置，仅保留以保证旧存档能校验，不会出现在添加列表里。
-    'overview': [('openlist', '网盘管理', 12, 3), ('ai-search', '总览 AI', 12, 7)],
-    'identity': [('summary', '身份概况', 12, 5), ('plan', '身份计划', 4, 12)],
-    'worker': [('summary', '身份概况', 12, 5), ('tasks', '待办事项', 8, 14), ('plan', '身份计划', 4, 12)],
-    'learner': [('progress', '学习进度', 6, 5), ('arrangements', '学习安排', 6, 8), ('shortcuts', '快捷访问', 6, 7), ('materials', '课程资料', 6, 10)],
-    'toolbox': [('collaboration', '设备协作', 12, 7)],
-    'tool-device': [('devices', '设备与接收者', 6, 12), ('send', '发送内容', 6, 12), ('history', '收件箱与发送记录', 12, 12)],
+    'overview': [('openlist', '网盘管理', 24, 6), ('ai-search', '总览 AI', 24, 14)],
+    'identity': [('summary', '身份概况', 24, 10), ('plan', '身份计划', 8, 24)],
+    'worker': [('summary', '身份概况', 24, 10), ('tasks', '待办事项', 16, 28), ('plan', '身份计划', 8, 24)],
+    'learner': [('progress', '学习进度', 12, 10), ('arrangements', '学习安排', 12, 16), ('shortcuts', '快捷访问', 12, 14), ('materials', '课程资料', 12, 20)],
+    'toolbox': [('collaboration', '设备协作', 24, 14)],
+    'tool-device': [('devices', '设备与接收者', 12, 24), ('send', '发送内容', 12, 24), ('history', '收件箱与发送记录', 24, 24)],
 }
 
 
@@ -273,6 +273,63 @@ def catalog(surface, role):
     cards = [item for item in registered_cards(surface, role) if item['key'] not in keys]
     widgets = [item for item in registered_widgets(surface, role) if item['key'] not in keys | {c['key'] for c in cards}]
     return builtins + cards + widgets
+
+
+# --- Canvas grid generation -------------------------------------------------
+# Generation 1 was 12 columns x 34px rows with a 12px gap.  Generation 2
+# doubles the resolution on both axes (24 columns, 17px rows, 6px gap), so one
+# drag step is half as far.  Geometry is stored in grid cells, therefore every
+# saved layout is scaled exactly once by _upgrade_grid().
+GRID_GENERATION = 2
+GRID_COLUMNS = 24
+GRID_ROWS = 360
+GRID_MAX_HEIGHT = 80
+GRID_MAX_START_ROW = 300
+
+
+def _upgrade_grid(value):
+    """Scale a generation-1 layout (12 columns) onto the fine grid, once."""
+    if not isinstance(value, dict):
+        return value, False
+    if value.get('grid') == GRID_GENERATION:
+        return value, False
+    items = value.get('instances')
+    if isinstance(items, list):
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            for profile in ('desktop', 'mobile'):
+                geo = item.get(profile)
+                if not isinstance(geo, dict):
+                    continue
+                try:
+                    x, y, w, h = (int(geo['x']), int(geo['y']), int(geo['w']), int(geo['h']))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                geo.update({'x': x * 2 - 1, 'y': y * 2 - 1, 'w': w * 2, 'h': h * 2})
+    value['grid'] = GRID_GENERATION
+    return value, True
+
+
+def _layout_needs_fine_grid(value):
+    """True when stored geometry can only belong to the fine grid."""
+    items = value.get('instances') if isinstance(value, dict) else None
+    if not isinstance(items, list):
+        return False
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        for profile in ('desktop', 'mobile'):
+            geo = item.get(profile)
+            if not isinstance(geo, dict):
+                continue
+            try:
+                x, y, w, h = (int(geo['x']), int(geo['y']), int(geo['w']), int(geo['h']))
+            except (KeyError, TypeError, ValueError):
+                return False
+            if w > 12 or h > 40 or x + w > 13 or y > 150:
+                return True
+    return False
 
 
 def intersects(a, b):
@@ -316,6 +373,13 @@ def validate(value, canvas_id, surface, role, strict=True):
     canvas = value.get('canvas', {})
     if not isinstance(canvas, dict) or canvas.get('id') != canvas_id or type(canvas.get('allow_overlap')) is not bool:
         raise ValueError('无效的画布设置。')
+    grid = value.get('grid', 1)
+    if type(grid) is not int or grid not in (1, GRID_GENERATION):
+        raise ValueError('不支持的画布网格版本。')
+    columns = GRID_COLUMNS if grid == GRID_GENERATION else 12
+    max_height = GRID_MAX_HEIGHT if grid == GRID_GENERATION else 40
+    max_start_row = GRID_MAX_START_ROW if grid == GRID_GENERATION else 150
+    max_bottom = GRID_ROWS + 1 if grid == GRID_GENERATION else 181
     items = value.get('instances')
     if not isinstance(items, list) or len(items) > 64:
         raise ValueError('模块列表无效。')
@@ -378,7 +442,7 @@ def validate(value, canvas_id, surface, role, strict=True):
             geo = item.get(profile)
             if not isinstance(geo, dict) or set(geo) != {'x', 'y', 'w', 'h', 'z'} or any(type(v) is not int for v in geo.values()):
                 raise ValueError('模块位置和尺寸必须是整数。')
-            if not (1 <= geo['w'] <= 12 and 3 <= geo['h'] <= 40 and 1 <= geo['x'] <= 13 - geo['w'] and 1 <= geo['y'] <= 150 and geo['y'] + geo['h'] <= 181 and 0 <= geo['z'] <= 1000):
+            if not (1 <= geo['w'] <= columns and 3 <= geo['h'] <= max_height and 1 <= geo['x'] <= columns + 1 - geo['w'] and 1 <= geo['y'] <= max_start_row and geo['y'] + geo['h'] <= max_bottom and 0 <= geo['z'] <= 1000):
                 raise ValueError('模块超出画布边界。')
             if not canvas['allow_overlap'] and any(intersects(geo, other[profile]) for other in normalized):
                 raise ValueError('请先关闭模块重叠，或开启允许重叠。')
@@ -386,7 +450,7 @@ def validate(value, canvas_id, surface, role, strict=True):
         ids.add(iid)
         types[tid] = types.get(tid, 0) + 1
         normalized.append(result)
-    return {'version': 3, 'canvas': {'id': canvas_id, 'allow_overlap': canvas['allow_overlap']}, 'instances': normalized}
+    return {'version': 3, 'grid': grid, 'canvas': {'id': canvas_id, 'allow_overlap': canvas['allow_overlap']}, 'instances': normalized}
 
 
 def learner_default_layout(canvas_id, role, goal=0):
@@ -399,10 +463,10 @@ def learner_default_layout(canvas_id, role, goal=0):
     """
     by_key = {item['key']: item for item in registered_cards('identity', role)}
     specs = (
-        ('tasks', 1, 1, 7, 12),
-        ('progress', 8, 1, 5, 8),
-        ('shortcuts', 8, 9, 5, 8),
-        ('materials', 1, 13, 7, 12),
+        ('tasks', 1, 1, 14, 24),
+        ('progress', 15, 1, 10, 16),
+        ('shortcuts', 15, 17, 10, 16),
+        ('materials', 1, 25, 14, 24),
     )
     instances = []
     mobile_y = 1
@@ -418,10 +482,10 @@ def learner_default_layout(canvas_id, role, goal=0):
             'type_id': definition['type_id'],
             'config': {'settings': settings},
             'desktop': {'x': x, 'y': y, 'w': w, 'h': h, 'z': 0},
-            'mobile': {'x': 1, 'y': mobile_y, 'w': 12, 'h': h, 'z': 0},
+            'mobile': {'x': 1, 'y': mobile_y, 'w': GRID_COLUMNS, 'h': h, 'z': 0},
         })
         mobile_y += h
-    return {'version': 3, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': instances}
+    return {'version': 3, 'grid': GRID_GENERATION, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': instances}
 
 
 def default_for_canvas(db, canvas_id, surface, role):
@@ -451,35 +515,35 @@ def default_layout(canvas_id, surface, role):
         if 'tasks' in cards:
             instances.append({'instance_id': 'w_ov_tasks', 'type_id': 'overview.tasks',
                               'config': {'settings': copy.deepcopy(cards['tasks'].get('settings_defaults') or {})},
-                              'desktop': {'x': 1, 'y': 1, 'w': 7, 'h': 12, 'z': 1},
-                              'mobile': {'x': 1, 'y': 1, 'w': 12, 'h': 12, 'z': 1}})
+                              'desktop': {'x': 1, 'y': 1, 'w': 14, 'h': 24, 'z': 1},
+                              'mobile': {'x': 1, 'y': 1, 'w': GRID_COLUMNS, 'h': 24, 'z': 1}})
         if 'plans' in cards:
             instances.append({'instance_id': 'w_ov_plans', 'type_id': 'overview.plans',
                               'config': {'settings': copy.deepcopy(cards['plans'].get('settings_defaults') or {})},
-                              'desktop': {'x': 8, 'y': 1, 'w': 5, 'h': 12, 'z': 2},
-                              'mobile': {'x': 1, 'y': 13, 'w': 12, 'h': 12, 'z': 2}})
-        return {'version': 3, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': instances}
+                              'desktop': {'x': 15, 'y': 1, 'w': 10, 'h': 24, 'z': 2},
+                              'mobile': {'x': 1, 'y': 25, 'w': GRID_COLUMNS, 'h': 24, 'z': 2}})
+        return {'version': 3, 'grid': GRID_GENERATION, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': instances}
     if canvas_id.startswith('identity:'):
         cards = registered_cards('identity', role)
         definition = next((item for item in cards if item['key'] == 'tasks'), cards[0] if cards else None)
         if definition:
-            return {'version': 3, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': [{
+            return {'version': 3, 'grid': GRID_GENERATION, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': [{
                 'instance_id': 'w_tasks',
                 'type_id': definition['type_id'],
                 'config': {'settings': copy.deepcopy(definition.get('settings_defaults') or {})},
-                'desktop': {'x': 1, 'y': 1, 'w': 12, 'h': 10, 'z': 0},
-                'mobile': {'x': 1, 'y': 1, 'w': 12, 'h': 10, 'z': 0},
+                'desktop': {'x': 1, 'y': 1, 'w': GRID_COLUMNS, 'h': 20, 'z': 0},
+                'mobile': {'x': 1, 'y': 1, 'w': GRID_COLUMNS, 'h': 20, 'z': 0},
             }]}
     items = []
     y = 1
     for index, definition in enumerate(catalog(surface, role)):
         if definition.get('entry'):
             continue
-        h = definition['height']
-        w = definition['width']
+        h = int(definition['height'])
+        w = int(definition['width'])
         desktop = None
-        for row in range(1, 151):
-            for column in range(1, 14 - w):
+        for row in range(1, GRID_MAX_START_ROW + 1):
+            for column in range(1, GRID_COLUMNS + 2 - w):
                 candidate = {'x': column, 'y': row, 'w': w, 'h': h, 'z': index}
                 if all(not intersects(candidate, item['desktop']) for item in items):
                     desktop = candidate
@@ -488,9 +552,9 @@ def default_layout(canvas_id, surface, role):
                 break
         items.append({'instance_id': f"w_{definition['key']}", 'type_id': definition['type_id'], 'config': {},
                       'desktop': desktop,
-                      'mobile': {'x': 1, 'y': y, 'w': 12, 'h': h, 'z': index}})
+                      'mobile': {'x': 1, 'y': y, 'w': GRID_COLUMNS, 'h': h, 'z': index}})
         y += h
-    return {'version': 3, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': items}
+    return {'version': 3, 'grid': GRID_GENERATION, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': items}
 
 
 def _read(db, key):
@@ -502,6 +566,10 @@ def load(db, canvas_id, role):
     surface = surface_for(db, canvas_id)
     saved = _read(db, 'canvas:' + canvas_id)
     if saved is not None:
+        saved, upgraded = _upgrade_grid(saved)
+        if upgraded:
+            db.execute('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                       ('canvas:' + canvas_id, json.dumps(saved, separators=(',', ':'))))
         if canvas_id.startswith('identity:'):
             saved = _migrate_identity_instances(saved)
             try:
@@ -534,12 +602,14 @@ def load(db, canvas_id, role):
     if legacy:
         desktop = legacy.get('desktop', legacy).get('widgets', {})
         mobile = legacy.get('mobile', {}).get('widgets', {})
-        shift = 3 if surface == 'overview' and 'openlist' not in desktop and role == 'admin' else 0
+        shift = 6 if surface == 'overview' and 'openlist' not in desktop and role == 'admin' else 0
+        scaled = {key: {'x': geo['x'] * 2 - 1, 'y': geo['y'] * 2 - 1,
+                        'w': geo['w'] * 2, 'h': geo['h'] * 2} for key, geo in desktop.items()}
         for item in result['instances']:
             key = item['type_id'].split('.', 1)[1]
-            if key in desktop:
-                item['desktop'] = {**desktop[key], 'y': desktop[key]['y'] + shift, 'z': item['desktop']['z']}
-        bottom = max((g['y'] + g['h'] + shift for g in desktop.values()), default=1)
+            if key in scaled:
+                item['desktop'] = {**scaled[key], 'y': scaled[key]['y'] + shift, 'z': item['desktop']['z']}
+        bottom = max((g['y'] * 2 + g['h'] * 2 + shift for g in desktop.values()), default=1)
         for item in result['instances']:
             key = item['type_id'].split('.', 1)[1]
             if key not in desktop and key != 'openlist':
@@ -552,7 +622,7 @@ def load(db, canvas_id, role):
             key = item['type_id'].split('.', 1)[1]
             height = mobile.get(key, {}).get('height')
             if height:
-                item['mobile']['h'] = max(3, min(40, round(height / 44)))
+                item['mobile']['h'] = max(6, min(GRID_MAX_HEIGHT, round(height / 22)))
             item['mobile']['y'] = y
             y += item['mobile']['h']
         result = validate(result, canvas_id, surface, role)
@@ -574,6 +644,13 @@ def find_instance(db, identity_id, instance_id):
 
 def save(db, canvas_id, value, role):
     surface = surface_for(db, canvas_id)
+    if isinstance(value, dict) and value.get('grid') is None:
+        # Older clients omit the marker.  Geometry that cannot fit the coarse
+        # grid is already fine-grained; anything else is scaled up once.
+        if _layout_needs_fine_grid(value):
+            value = {**value, 'grid': GRID_GENERATION}
+        else:
+            value, _ = _upgrade_grid(value)
     result = validate(value, canvas_id, surface, role)
     db.execute('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                ('canvas:' + canvas_id, json.dumps(result, separators=(',', ':'))))

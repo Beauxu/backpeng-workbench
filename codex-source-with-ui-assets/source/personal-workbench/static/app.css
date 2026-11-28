@@ -92,7 +92,8 @@
 /* 我的电脑（EkkoHand 设备）设置区块 */
 .hand-code-row{gap:10px}
 .hand-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:22px;letter-spacing:.14em;font-weight:700;color:#c8974c;background:#fdf8f1;border:1px solid #f7ecda;border-radius:10px;padding:6px 12px;line-height:1.2}
-.hand-code-ttl{font-size:11px;color:#a0a2ae;white-space:nowrap}
+.hand-code-ttl{font-size:11px;color:#a0a2ae;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hand-code-ttl.is-expired{color:#c0563f}
 .hand-code-empty{font-size:12px;color:#a0a2ae}
 .hand-devices{display:flex;flex-direction:column;gap:6px;margin-top:4px}
 .hand-device-row{align-items:center;gap:10px}
@@ -105,4 +106,5 @@
 /* 夜间：配对码与状态色 */
 html[data-wb-theme="night"] .hand-code{background:rgb(200 151 76 / 16%);border-color:rgb(200 151 76 / 28%);color:#e7c08a}
 html[data-wb-theme="night"] .hand-code-ttl,html[data-wb-theme="night"] .hand-code-empty,html[data-wb-theme="night"] .hand-status.offline{color:#989189}
+html[data-wb-theme="night"] .hand-code-ttl.is-expired{color:#e08a72}
 html[data-wb-theme="night"] .hand-status.online{color:#6fbf9d}

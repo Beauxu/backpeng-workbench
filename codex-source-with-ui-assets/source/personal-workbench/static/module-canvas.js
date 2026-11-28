@@ -4,7 +4,7 @@ import { openModuleSettingsDialog } from '/module-settings.js';
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261111-ui30';
+const ASSET_VERSION = '20261118-ui35';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -18,6 +18,12 @@ function configOf(value) {
   }
   return appearance;
 }
+
+// 画布网格：24 列 × 17px 行 + 6px 间距（第 2 代网格，比原来的 12 列 / 34px 细一倍）
+const GRID_COLUMNS = 24;
+const GRID_ROWS = 360;
+const GRID_MAX_HEIGHT = 80;
+const GRID_MIN_HEIGHT = 6;
 
 function instanceId() {
   return `w_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -316,6 +322,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     grid.hidden = count === 0;
     grid.classList.toggle('is-editing', editing);
     root.classList.toggle('is-editing', editing);
+    syncGridPattern();
     const overlapToggle = root.querySelector('[data-mc-overlap]') || (useHeader && headerActions?.querySelector('[data-mc-overlap]'));
     if (overlapToggle && layout?.canvas) {
       const on = Boolean(layout.canvas.allow_overlap);
@@ -327,17 +334,40 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     if (editLabel) editLabel.textContent = editing ? '完成调整' : '调整布局';
   }
 
+  // 编辑态的点阵背景要和真实网格对齐，所以间距由列宽算出来写进 CSS 变量。
+  function syncGridPattern() {
+    if (!editing || !grid.clientWidth) {
+      grid.style.removeProperty('--mc-dot-x');
+      grid.style.removeProperty('--mc-dot-y');
+      return;
+    }
+    const css = getComputedStyle(grid);
+    const gap = parseFloat(css.columnGap) || 6;
+    const pitch = (grid.clientWidth + gap) / GRID_COLUMNS;
+    const rowPitch = (parseFloat(css.gridAutoRows) || 17) + (parseFloat(css.rowGap) || 6);
+    grid.style.setProperty('--mc-dot-x', `${pitch.toFixed(2)}px`);
+    grid.style.setProperty('--mc-dot-y', `${rowPitch.toFixed(2)}px`);
+  }
+
+  function ctxNodeUpdate(instanceId, geo) {
+    // 拖动中只动被拖的那一块，不全量 render() —— 否则每次移动都重排所有模块，越拖越卡
+    const node = nodes.get(instanceId);
+    if (!node) return;
+    node.tile.style.gridColumn = `${geo.x} / span ${geo.w}`;
+    node.tile.style.gridRow = `${geo.y} / span ${geo.h}`;
+  }
+
   function nearest(item, candidate, p) {
     let best = null;
     let bestDistance = Infinity;
-    for (let y = 1; y <= 150; y += 1) {
-      for (let x = 1; x <= 13 - candidate.w; x += 1) {
+    for (let y = 1; y <= GRID_ROWS - candidate.h + 1; y += 1) {
+      for (let x = 1; x <= GRID_COLUMNS + 1 - candidate.w; x += 1) {
         const geo = { ...candidate, x, y };
         if (!free(item, geo, p)) continue;
         const distance = Math.abs(x - candidate.x) + Math.abs(y - candidate.y);
         if (distance < bestDistance) { best = geo; bestDistance = distance; }
       }
-      if (best && y > candidate.y + 3) break;
+      if (best && y > candidate.y + GRID_MIN_HEIGHT) break;
     }
     return best;
   }
@@ -390,20 +420,20 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       return;
     }
     const p = profile();
-    const w = Math.max(1, Math.min(12, definition.width || 6));
-    const h = Math.max(3, Math.min(40, definition.height || 10));
+    const w = Math.max(2, Math.min(GRID_COLUMNS, definition.width || 12));
+    const h = Math.max(GRID_MIN_HEIGHT, Math.min(GRID_MAX_HEIGHT, definition.height || 20));
     const item = {
       instance_id: instanceId(),
       type_id: definition.type_id,
       config: { settings: clone(definition.settings_defaults || {}) },
       desktop: { x: 1, y: 1, w, h, z: 0 },
-      mobile: { x: 1, y: 1, w: 12, h, z: 0 },
+      mobile: { x: 1, y: 1, w: GRID_COLUMNS, h, z: 0 },
     };
     const placed = nearest(item, { ...item[p], x: 1, y: 1 }, p);
     item[p] = placed || { ...item[p], y: 1 };
     if (p === 'desktop') {
       const mobileBottom = layout.instances.reduce((bottom, other) => Math.max(bottom, (other.mobile?.y || 1) + (other.mobile?.h || 0)), 1);
-      item.mobile = { x: 1, y: mobileBottom, w: 12, h, z: 0 };
+      item.mobile = { x: 1, y: mobileBottom, w: GRID_COLUMNS, h, z: 0 };
     }
     layout.instances.push(item);
     // Persist before mounting: modules such as habits read their instance from
@@ -519,37 +549,35 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     const resize = handle.hasAttribute('data-mc-resize');
     const pid = event.pointerId;
     const css = getComputedStyle(grid);
-    const gap = parseFloat(css.columnGap) || 12;
-    const pitch = (grid.clientWidth + gap) / 12;
-    const rowPitch = (parseFloat(css.gridAutoRows) || 34) + (parseFloat(css.rowGap) || 12);
+    const gap = parseFloat(css.columnGap) || 6;
+    const pitch = (grid.clientWidth + gap) / GRID_COLUMNS;
+    const rowPitch = (parseFloat(css.gridAutoRows) || 17) + (parseFloat(css.rowGap) || 6);
+    const clampX = (value, width) => Math.max(1, Math.min(GRID_COLUMNS + 1 - width, value));
+    const clampY = (value, height) => Math.max(1, Math.min(GRID_ROWS + 1 - height, value));
+    // 拖动（非缩放）：先用 transform 连续跟手，松手才落到最近合法格子。
+    // 旧实现每 pointermove 就把坐标 round 到整格，所以视觉上是一格一格地跳。
+    let pending = null;
     const move = (moveEvent) => {
       if (moveEvent.pointerId !== pid) return;
-      const dx = Math.round((moveEvent.clientX - x) / pitch);
-      const dy = Math.round((moveEvent.clientY - y) / rowPitch);
-      let candidate;
-      if (resize) {
-        candidate = { ...initial, w: Math.max(1, Math.min(13 - initial.x, initial.w + dx)), h: Math.max(3, Math.min(40, 181 - initial.y, initial.h + dy)) };
-        if (!layout.canvas?.allow_overlap && !free(item, candidate, p)) return;
-      } else if (layout.canvas?.allow_overlap) {
-        // 自由重叠模式（PS 式）：位置完全跟随指针，层级用「上移/下移一层」管理
-        candidate = { ...initial,
-          x: Math.max(1, Math.min(13 - initial.w, initial.x + dx)),
-          y: Math.max(1, Math.min(181 - initial.h, initial.y + dy)) };
-      } else {
-        candidate = nearest(item, { ...initial, x: initial.x + dx, y: initial.y + dy }, p);
+      const rawDx = moveEvent.clientX - x;
+      const rawDy = moveEvent.clientY - y;
+      const dx = Math.round(rawDx / pitch);
+      const dy = Math.round(rawDy / rowPitch);
+      if (!resize) {
+        tile.style.transform = `translate3d(${rawDx}px, ${rawDy}px, 0)`;
+        tile.classList.add('is-dragging');
+        const target = { ...initial, x: clampX(initial.x + dx, initial.w), y: clampY(initial.y + dy, initial.h) };
+        pending = layout.canvas?.allow_overlap ? target : nearest(item, target, p);
+        tile.classList.toggle('is-blocked', !pending);
+        return;
       }
-      if (candidate) {
-        const current = item[p];
-        // 格子没变就不碰 DOM（pointermove 触发频率远高于格子变化）
-        if (current.x !== candidate.x || current.y !== candidate.y || current.w !== candidate.w || current.h !== candidate.h) {
-          item[p] = candidate;
-          // 拖动中只动被拖的那一块，不全量 render() —— 否则每次移动都重排所有模块，越拖越卡
-          const node = nodes.get(item.instance_id);
-          if (node) {
-            node.tile.style.gridColumn = `${candidate.x} / span ${candidate.w}`;
-            node.tile.style.gridRow = `${candidate.y} / span ${candidate.h}`;
-          }
-        }
+      const candidate = { ...initial, w: Math.max(2, Math.min(GRID_COLUMNS + 1 - initial.x, initial.w + dx)), h: Math.max(GRID_MIN_HEIGHT, Math.min(GRID_MAX_HEIGHT, GRID_ROWS + 1 - initial.y, initial.h + dy)) };
+      if (!layout.canvas?.allow_overlap && !free(item, candidate, p)) return;
+      const current = item[p];
+      // 格子没变就不碰 DOM（pointermove 触发频率远高于格子变化）
+      if (current.x !== candidate.x || current.y !== candidate.y || current.w !== candidate.w || current.h !== candidate.h) {
+        item[p] = candidate;
+        ctxNodeUpdate(item.instance_id, candidate);
       }
     };
     const end = (endEvent) => {
@@ -558,6 +586,12 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       document.removeEventListener('pointerup', end);
       document.removeEventListener('pointercancel', cancel);
       gestureCancel = null;
+      tile.style.transform = '';
+      tile.classList.remove('is-dragging', 'is-blocked');
+      if (!resize && pending) {
+        item[p] = pending;
+        ctxNodeUpdate(item.instance_id, pending);
+      }
       if (!disposed && JSON.stringify(initial) !== JSON.stringify(item[p])) persist();
     };
     const cancel = (cancelEvent) => {
@@ -647,11 +681,11 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     if (!item) return;
     const p = profile();
     const old = item[p];
-    const step = event.shiftKey ? 3 : 1;
+    const step = event.shiftKey ? 6 : 2;
     const dx = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0;
     const dy = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0;
     const candidate = handle.hasAttribute('data-mc-resize')
-      ? { ...old, w: Math.max(1, Math.min(13 - old.x, old.w + dx)), h: Math.max(3, Math.min(40, 181 - old.y, old.h + dy)) }
+      ? { ...old, w: Math.max(2, Math.min(GRID_COLUMNS + 1 - old.x, old.w + dx)), h: Math.max(GRID_MIN_HEIGHT, Math.min(GRID_MAX_HEIGHT, GRID_ROWS + 1 - old.y, old.h + dy)) }
       : nearest(item, { ...old, x: old.x + dx, y: old.y + dy }, p);
     event.preventDefault();
     if (candidate && (handle.hasAttribute('data-mc-resize') ? free(item, candidate, p) : true)) {
@@ -670,6 +704,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       const result = await api(endpoint);
       if (disposed) return;
       layout = result.layout;
+      if (!layout.grid) layout.grid = 2;
       defs = new Map((result.widgets || []).map((definition) => [definition.type_id, definition]));
       for (const item of layout.instances) item.config = configOf(item.config);
       savedLayout = clone(layout);
@@ -683,12 +718,15 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
   const media = matchMedia('(max-width: 760px)');
   const onProfile = () => { gestureCancel?.(); render(); };
   media.addEventListener('change', onProfile);
+  const onResize = () => syncGridPattern();
+  window.addEventListener('resize', onResize);
   load();
 
   return () => {
     disposed = true;
     gestureCancel?.();
     media.removeEventListener('change', onProfile);
+    window.removeEventListener('resize', onResize);
     toolbar.removeEventListener('click', action);
     grid.removeEventListener('click', action);
     grid.removeEventListener('pointerdown', beginGesture);

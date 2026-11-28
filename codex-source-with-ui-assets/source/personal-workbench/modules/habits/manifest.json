@@ -1,7 +1,7 @@
 {
   "id": "habits",
   "name": "习惯",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "打卡、连续天数、热力图，可自由组合显示块",
   "kind": "card",
   "api_version": 2,
@@ -10,8 +10,8 @@
   ],
   "multiple": true,
   "default_size": {
-    "w": 6,
-    "h": 13
+    "w": 12,
+    "h": 26
   },
   "entry": "module.js",
   "style": "module.css",

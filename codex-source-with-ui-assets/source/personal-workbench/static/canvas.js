@@ -42,10 +42,10 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   const collide=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
   function free(item,g,p=profile()){return layout.canvas.allow_overlap||layout.instances.every(other=>other===item||!collide(other[p],g));}
   function nearest(item,g,p=profile()){
-    g={...g,x:Math.max(1,Math.min(13-g.w,g.x)),y:Math.max(1,Math.min(150,g.y))};
+    g={...g,x:Math.max(1,Math.min(25-g.w,g.x)),y:Math.max(1,Math.min(300,g.y))};
     if(free(item,g,p))return g;
     let best=null,score=Infinity;
-    for(let y=1;y<=Math.min(150,181-g.h);y++)for(let x=1;x<=13-g.w;x++){
+    for(let y=1;y<=Math.min(300,361-g.h);y++)for(let x=1;x<=25-g.w;x++){
       const s=Math.abs(x-g.x)+Math.abs(y-g.y);if(s>=score)continue;
       const candidate={...g,x,y};if(free(item,candidate,p)){best=candidate;score=s;}
     }return best;
@@ -101,7 +101,7 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
       }catch(error){status.textContent='模块加载失败：'+error.message;return;}
     }
     const item={instance_id:'w_'+crypto.randomUUID().replaceAll('-',''),type_id:def.type_id,config:{}};
-    for(const p of ['desktop','mobile']){const candidate=nearest(item,{x:1,y:1,w:p==='mobile'?12:def.width,h:def.height,z:Math.min(1000,layout.instances.length)},p);if(!candidate){status.textContent='画布空间不足，请先整理模块。';return;}item[p]=candidate;}
+    for(const p of ['desktop','mobile']){const candidate=nearest(item,{x:1,y:1,w:p==='mobile'?24:(def.width||12),h:def.height||20,z:Math.min(1000,layout.instances.length)},p);if(!candidate){status.textContent='画布空间不足，请先整理模块。';return;}item[p]=candidate;}
     layout.instances.push(item);render();persist();
   }
   function picker(){
@@ -179,9 +179,9 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     const gestureCfg=item.config||{};const resizeHandle=handle.hasAttribute('data-canvas-resize');
     if(resizeHandle?gestureCfg.lockedSize:gestureCfg.locked)return;
     event.preventDefault();const initial=clone(item[profile()]),p=profile(),x=event.clientX,y=event.clientY,resize=resizeHandle,pid=event.pointerId;
-    const css=getComputedStyle(grid),gap=parseFloat(css.columnGap)||12,pitch=(grid.clientWidth+gap)/12,rowPitch=(parseFloat(css.gridAutoRows)||32)+(parseFloat(css.rowGap)||12);
+    const css=getComputedStyle(grid),gap=parseFloat(css.columnGap)||6,pitch=(grid.clientWidth+gap)/24,rowPitch=(parseFloat(css.gridAutoRows)||17)+(parseFloat(css.rowGap)||6);
     const move=e=>{if(e.pointerId!==pid)return;const dx=Math.round((e.clientX-x)/pitch),dy=Math.round((e.clientY-y)/rowPitch);let g;
-      if(resize){g={...initial,w:Math.max(1,Math.min(13-initial.x,initial.w+dx)),h:Math.max(3,Math.min(40,181-initial.y,initial.h+dy))};if(!free(item,g,p))return;}
+      if(resize){g={...initial,w:Math.max(2,Math.min(25-initial.x,initial.w+dx)),h:Math.max(6,Math.min(80,361-initial.y,initial.h+dy))};if(!free(item,g,p))return;}
       else g=nearest(item,{...initial,x:initial.x+dx,y:initial.y+dy},p);
       if(g){item[p]=g;render();}
     };
@@ -193,9 +193,9 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     if(!editing||busy||!layout||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
     const handle=event.target.closest('[data-canvas-drag],[data-canvas-resize]');if(!handle)return;
     const item=layout.instances.find(i=>i.instance_id===handle.closest('[data-instance-id]').dataset.instanceId);if(!item)return;
-    event.preventDefault();const p=profile(),old=item[p],step=event.shiftKey?3:1,dx=event.key==='ArrowRight'?step:event.key==='ArrowLeft'?-step:0,dy=event.key==='ArrowDown'?step:event.key==='ArrowUp'?-step:0;
+    event.preventDefault();const p=profile(),old=item[p],step=event.shiftKey?6:2,dx=event.key==='ArrowRight'?step:event.key==='ArrowLeft'?-step:0,dy=event.key==='ArrowDown'?step:event.key==='ArrowUp'?-step:0;
     let candidate;
-    if(handle.hasAttribute('data-canvas-resize')){candidate={...old,w:Math.max(1,Math.min(13-old.x,old.w+dx)),h:Math.max(3,Math.min(40,181-old.y,old.h+dy))};if(!free(item,candidate,p))return;}
+    if(handle.hasAttribute('data-canvas-resize')){candidate={...old,w:Math.max(2,Math.min(25-old.x,old.w+dx)),h:Math.max(6,Math.min(80,361-old.y,old.h+dy))};if(!free(item,candidate,p))return;}
     else candidate=nearest(item,{...old,x:old.x+dx,y:old.y+dy},p);
     if(candidate){item[p]=candidate;render();persist();}
   };

@@ -58,5 +58,29 @@ class CanvasTests(unittest.TestCase):
         old={'version':2,'desktop':{'widgets':{'tasks':{'x':1,'y':8,'w':7,'h':11},'plans':{'x':8,'y':8,'w':5,'h':11},'ai-search':{'x':1,'y':1,'w':12,'h':7}}},'mobile':{'widgets':{}}}
         self.db.execute('INSERT INTO app_settings VALUES(?,?)',('module_layout:overview',json.dumps(old)))
         layout,_=cs.load(self.db,'overview','admin');tasks=next(i for i in layout['instances'] if i['type_id']=='overview.tasks')
-        self.assertEqual(tasks['desktop']['y'],11);self.assertEqual(tasks['desktop']['w'],7)
+        # 第 2 代网格：legacy y=8 (shift 3) -> 11，再按细网格 x2-1 放大 -> 21；w=7 -> 14
+        self.assertEqual(layout['grid'],cs.GRID_GENERATION)
+        self.assertEqual(tasks['desktop']['y'],21);self.assertEqual(tasks['desktop']['w'],14)
         cs.save(self.db,'overview',layout,'admin')
+
+    def test_fine_grid_migration_is_idempotent(self):
+        coarse={'version':3,'canvas':{'id':'overview','allow_overlap':False},'instances':[
+            {'instance_id':'w_a','type_id':'overview.tasks','config':{},'desktop':{'x':1,'y':1,'w':7,'h':12,'z':1},'mobile':{'x':1,'y':1,'w':12,'h':12,'z':1}}]}
+        self.db.execute('INSERT INTO app_settings VALUES(?,?)',('canvas:overview',json.dumps(coarse)))
+        first,_=cs.load(self.db,'overview','admin')
+        geo=first['instances'][0]['desktop']
+        self.assertEqual((geo['x'],geo['y'],geo['w'],geo['h']),(1,1,14,24))
+        cs.save(self.db,'overview',first,'admin')
+        second,_=cs.load(self.db,'overview','admin')
+        self.assertEqual(second['instances'][0]['desktop'],geo)
+
+    def test_fine_grid_bounds_are_enforced(self):
+        layout,_=cs.load(self.db,'overview','admin')
+        single={'version':3,'grid':cs.GRID_GENERATION,'canvas':{'id':'overview','allow_overlap':True},
+                'instances':[copy.deepcopy(layout['instances'][0])]}
+        single['instances'][0]['desktop']={'x':2,'y':1,'w':cs.GRID_COLUMNS,'h':6,'z':0}
+        with self.assertRaises(ValueError):cs.save(self.db,'overview',single,'admin')
+        single['instances'][0]['desktop']={'x':1,'y':1,'w':cs.GRID_COLUMNS,'h':cs.GRID_MAX_HEIGHT+1,'z':0}
+        with self.assertRaises(ValueError):cs.save(self.db,'overview',single,'admin')
+        single['instances'][0]['desktop']={'x':1,'y':1,'w':cs.GRID_COLUMNS,'h':6,'z':0}
+        cs.save(self.db,'overview',single,'admin')

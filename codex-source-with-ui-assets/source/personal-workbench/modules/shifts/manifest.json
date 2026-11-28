@@ -1,7 +1,7 @@
 {
   "id": "shifts",
   "name": "日历",
-  "version": "1.1.4",
+  "version": "1.4.3",
   "description": "月历视图：标排班只是其中一个功能。点一天标班，月份翻页，班种名字颜色备注自己定。",
   "kind": "card",
   "api_version": 2,
@@ -10,8 +10,8 @@
   ],
   "multiple": false,
   "default_size": {
-    "w": 8,
-    "h": 14
+    "w": 16,
+    "h": 28
   },
   "entry": "module.js",
   "style": "module.css",
