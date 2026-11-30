@@ -1067,3 +1067,185 @@ textarea.ms-input {
 .module-tile.is-blocked {
   opacity: .5;
 }
+
+
+/* ---------- 极窄 / 方形小屏：手表、分屏窄条、横屏矮窗 ----------
+   这类屏（≤460×460 的方形，或视口高度 ≤300）上，顶栏 60 + 底栏 64 +
+   hero ~100 + 画布工具栏三行 ≈ 300px，而视口只有 200px，首屏只能看到
+   「个人总览」标题，模块全在折叠线以下，看起来就像空白页。
+   这里只做减法：去掉装饰性 hero、压扁顶栏/底栏、工具栏收成一行，让第一块
+   模块落进首屏。不改画布行列结构，桌面与普通手机布局不受影响。
+   放在 module-canvas.css 末尾，因为它是最后加载的样式表，能压过后面的规则。 */
+@media (max-width: 480px) and (max-height: 480px), (max-height: 360px) {
+  .app-shell {
+    padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .hero {
+    display: none;
+  }
+
+  .topbar {
+    height: 42px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .mobile-brand,
+  .search-wrap,
+  .top-actions .notification-action {
+    display: none;
+  }
+
+  .top-actions {
+    gap: 0;
+    margin-left: auto;
+  }
+
+  .top-actions .icon-button {
+    width: 32px;
+    height: 32px;
+  }
+
+  .top-actions .icon-button.primary-round {
+    width: 30px;
+    height: 30px;
+  }
+
+  .main-content {
+    padding: 6px 8px calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .page-title-row {
+    margin-bottom: 8px;
+  }
+
+  .page-title {
+    font-size: 17px;
+    margin-bottom: 2px;
+  }
+
+  .page-subtitle,
+  .identity-module-copy p {
+    display: none;
+  }
+
+  /* 画布工具栏：一行放下「添加模块 / 调整布局」，其余收起 */
+  .module-canvas-bar,
+  .canvas-toolbar {
+    margin: 2px 0 6px;
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    font-size: 11px;
+  }
+
+  .module-canvas-bar::-webkit-scrollbar,
+  .canvas-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .module-canvas-actions,
+  .wb-layout-actions {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .canvas-toolbar [data-canvas-profile],
+  .wb-layout-bar .wb-layout-scope,
+  .wb-layout-bar .wb-layout-status,
+  .module-canvas-status {
+    display: none;
+  }
+
+  .canvas-button,
+  .wb-layout-bar .wb-layout-btn {
+    min-height: 26px;
+    padding: 0 8px;
+    font-size: 11px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+
+  .canvas-button svg,
+  .wb-layout-bar .wb-layout-btn svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  /* 编辑态才用的开关与重置，小屏先不占行 */
+  .module-canvas-bar .canvas-button-quiet,
+  .wb-layout-check {
+    display: none;
+  }
+
+  .module-canvas-grid {
+    grid-auto-rows: 14px;
+    gap: 3px;
+  }
+
+  .module-tile {
+    border-radius: 12px;
+  }
+
+  .module-tile-content {
+    padding: 9px;
+  }
+
+  .identity-module-head {
+    gap: 8px;
+    padding: 0;
+  }
+
+  .identity-module-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+
+  .identity-module-copy h1 {
+    font-size: 16px;
+  }
+
+  /* 底栏：64px → 50px */
+  .mobile-nav {
+    height: calc(50px + env(safe-area-inset-bottom, 0px));
+    padding: 2px 4px env(safe-area-inset-bottom, 0px);
+  }
+
+  .mobile-nav-item {
+    height: 44px;
+    font-size: 9px;
+    gap: 1px;
+  }
+
+  .mobile-nav-item svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .mobile-add {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    margin-top: -7px;
+  }
+
+  .mobile-add svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .toast-root {
+    left: 8px;
+    right: 8px;
+    bottom: calc(58px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal-card {
+    max-height: 96dvh;
+    padding: 14px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+}
