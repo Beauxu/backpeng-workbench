@@ -34,6 +34,11 @@ const fmtPct = (value, digits = 2) => {
 
 const autoPrecision = (symbol) => (symbol === 'BTC' ? 4 : symbol === 'ETH' ? 3 : 2);
 
+const numOr = (element, key, fallback = 0) => {
+  const n = Number(element.querySelector(`[data-pc="${key}"]`)?.value);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+
 export default {
   id: 'trading-position',
   apiVersion: 2,
@@ -123,6 +128,24 @@ export default {
               <div class="pc-unit"><input data-pc="qtyPrecision" value="4" inputmode="numeric" aria-label="数量小数位"><i>位</i></div>
             </label>
           </div>
+          <div class="pc-adv-grid pc-adv-grid-spec">
+            <label class="pc-field">
+              <span>合约面值 <small>1 = 按币数量</small></span>
+              <div class="pc-unit"><input data-pc="contractSize" value="1" inputmode="decimal" aria-label="合约面值，币每张"><i>币/张</i></div>
+            </label>
+            <label class="pc-field">
+              <span>最小下单量</span>
+              <div class="pc-unit"><input data-pc="minQty" value="0" inputmode="decimal" aria-label="最小下单量，张"><i>张</i></div>
+            </label>
+            <label class="pc-field">
+              <span>最小名义价值</span>
+              <div class="pc-unit"><input data-pc="minNotional" value="0" inputmode="decimal" aria-label="最小名义价值 USDT"><i>USDT</i></div>
+            </label>
+            <label class="pc-field">
+              <span>单边滑点</span>
+              <div class="pc-unit"><input data-pc="slippage" value="0" inputmode="decimal" aria-label="单边滑点 bps"><i>bps</i></div>
+            </label>
+          </div>
         </details>
         <p class="pc-error" data-pc-error role="alert" hidden></p>
       </form>
@@ -138,7 +161,7 @@ export default {
           </div>
           <div class="pc-hero-foot">
             <div><span>所需保证金</span><b data-pc-margin>—</b></div>
-            <div><span>下单数量</span><b data-pc-qty>—</b></div>
+            <div><span>下单数量</span><b data-pc-qty>—</b><small data-pc-contracts>—</small></div>
           </div>
         </section>
         <section class="pc-chart">
@@ -229,11 +252,13 @@ export default {
 
     const resetEmpty = () => {
       element.classList.add('is-empty');
+      badge.classList.remove('is-warn');
       element.querySelector('[data-pc-notional]').textContent = '—';
       element.querySelector('[data-pc-efflev]').textContent = '—';
       element.querySelector('[data-pc-efflev-note]').textContent = '—';
       element.querySelector('[data-pc-margin]').textContent = '—';
       element.querySelector('[data-pc-qty]').textContent = '—';
+      element.querySelector('[data-pc-contracts]').textContent = '—';
       element.querySelector('[data-pc-rr]').textContent = '—';
       element.querySelector('[data-pc-entry-pill] b').textContent = '—';
       element.querySelectorAll('[data-pc-stop-box] b, [data-pc-target-box] b').forEach((node) => { node.textContent = '—'; });
@@ -255,6 +280,9 @@ export default {
         { text: `盈亏比 1:${fmt(data.rr, 2)}`, warn: Number(data.rr) < 3 },
         { text: `数量精度 ${data.qtyPrecision} 位`, warn: false },
       ];
+      if (numOr(element, 'slippage', 0) > 0) {
+        chips.push({ text: `滑点 ${fmt(Number(data.notional) * numOr(element, 'slippage', 0) / 10000 * 2, 2)}`, warn: false });
+      }
       checks.replaceChildren();
       for (const chip of chips) {
         const node = document.createElement('span');
@@ -279,10 +307,18 @@ export default {
       element.querySelector('[data-pc-efflev]').textContent = `${fmt(data.effectiveLeverage, 2)}×`;
       element.querySelector('[data-pc-efflev-note]').textContent = `${fmt(data.notional, 2)} ÷ ${fmt(get('balance').value, 2)}`;
       element.querySelector('[data-pc-margin]').textContent = fmt(data.margin, 2);
+      const contractSize = Math.max(1e-12, numOr(element, 'contractSize', 1) || 1);
+      const contracts = Number(data.qty) / contractSize;
+      const minQty = numOr(element, 'minQty', 0);
+      const minNotional = numOr(element, 'minNotional', 0);
+      const slippageBps = numOr(element, 'slippage', 0);
+      const contractNote = (contractSize !== 1 || minQty > 0) ? `≈ ${fmt(contracts, 2)} 张` : '按币数量';
       element.querySelector('[data-pc-qty]').textContent = `${fmtQty(data.qty, data.qtyPrecision)} ${data.symbol}`;
+      element.querySelector('[data-pc-contracts]').textContent = contractNote;
       element.querySelector('[data-pc-rr]').textContent = `1 : ${fmt(data.rr, 2)}`;
+      const slippageCost = Number(data.notional) * (slippageBps / 10000) * 2;
       element.querySelector('[data-pc-entry-pill] b').textContent = fmtPrice(data.entry);
-      element.querySelector('[data-pc-fee]').textContent = `双边手续费 ${fmt(data.fees, 2)} USDT · 优惠后多赚 ${fmt(data.feeSavings, 2)} USDT · 实际风险 ${fmt(data.loss, 2)} USDT`;
+      element.querySelector('[data-pc-fee]').textContent = `双边手续费 ${fmt(data.fees, 2)} USDT · 优惠后多赚 ${fmt(data.feeSavings, 2)} USDT${slippageBps > 0 ? ` · 滑点成本 ${fmt(slippageCost, 2)} USDT · 含滑点风险 ${fmt(Number(data.loss) + slippageCost, 2)} USDT` : ` · 实际风险 ${fmt(data.loss, 2)} USDT`}`;
       feeHint.textContent = `${get('fee').value}% / ${get('discount').value}%`;
 
       const stop = Number(data.stop);
@@ -319,7 +355,20 @@ export default {
 
       renderChecks(data);
       alerts.replaceChildren();
-      for (const item of data.alerts || []) {
+      const specWarnings = [];
+      if (minQty > 0 && contracts + 1e-12 < minQty) {
+        specWarnings.push(`合约张数 ${fmt(contracts, 2)} 张，低于最小下单量 ${fmt(minQty, 2)} 张。`);
+      }
+      if (minNotional > 0 && Number(data.notional) < minNotional) {
+        specWarnings.push(`名义价值 ${fmt(data.notional, 2)} USDT，低于最小名义价值 ${fmt(minNotional, 2)} USDT。`);
+      }
+      if (specWarnings.length) {
+        badge.textContent = '需调整';
+        badge.classList.add('is-warn');
+      } else {
+        badge.classList.remove('is-warn');
+      }
+      for (const item of [...(data.alerts || []), ...specWarnings.map((text) => ({ level: 'warn', text }))]) {
         const row = document.createElement('p');
         row.className = `pc-alert ${item.level}`;
         row.textContent = item.text;

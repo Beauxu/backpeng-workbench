@@ -15,7 +15,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   color: var(--pc-ink);
 }
 
@@ -31,6 +33,7 @@
   background: #fbfcfa;
 }
 .pc-card:not(.is-empty) .pc-badge { color: var(--pc-green); background: var(--pc-green-soft); border-color: transparent; }
+.pc-badge.is-warn { color: #8a5a16 !important; background: #fff0d9 !important; border-color: transparent !important; }
 .pc-card.is-empty .pc-hero-value b { color: rgba(244, 248, 243, 0.28); }
 .pc-card.is-empty .pc-rr b { color: rgba(31, 107, 79, 0.35); }
 
@@ -183,6 +186,8 @@
 .pc-adv-grid { display: grid; grid-template-columns: 1.2fr repeat(3, 1fr); gap: 8px; padding-top: 8px; }
 .pc-adv-grid .pc-field input,
 .pc-adv-grid .pc-field select { height: 29px; font-size: 11px; }
+.pc-adv-grid .pc-field span small { color: rgba(107, 117, 111, 0.65); font-size: 8px; }
+.pc-adv-grid-spec { margin-top: 2px; padding-top: 0; }
 
 .pc-error {
   margin: 0;
@@ -271,6 +276,7 @@
 .pc-hero-foot div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pc-hero-foot span { color: rgba(244, 248, 243, 0.5); font-size: 9px; }
 .pc-hero-foot b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.pc-hero-foot small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(244, 248, 243, 0.42); font-size: 8px; font-variant-numeric: tabular-nums; }
 
 .pc-chart {
   display: flex;

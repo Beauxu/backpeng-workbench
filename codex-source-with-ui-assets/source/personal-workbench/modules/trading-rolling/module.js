@@ -45,6 +45,11 @@ const parsePositive = (value) => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
+const numOr = (element, key, fallback = 0) => {
+  const n = Number(element.querySelector(`[data-rc="${key}"]`)?.value);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+
 export default {
   id: 'trading-rolling',
   apiVersion: 2,
@@ -107,6 +112,27 @@ export default {
           </label>
         </div>
         <p class="rc-form-note">USDT 本位：本金、盈亏、手续费均以 USDT 计；每级只把「毛盈利」滚入下一级，手续费单列。</p>
+        <details class="rc-advanced">
+          <summary>合约规格与滑点 <span data-rc="spec-hint">1 币/张 · 0 bps</span></summary>
+          <div class="rc-adv-grid">
+            <label class="rc-field">
+              <span>合约面值 <small>1 = 按币数量</small></span>
+              <div class="rc-unit"><input data-rc="contractSize" value="1" inputmode="decimal" aria-label="合约面值，币每张"><i>币/张</i></div>
+            </label>
+            <label class="rc-field">
+              <span>最小下单量</span>
+              <div class="rc-unit"><input data-rc="minQty" value="0" inputmode="decimal" aria-label="最小下单量，张"><i>张</i></div>
+            </label>
+            <label class="rc-field">
+              <span>最小名义价值</span>
+              <div class="rc-unit"><input data-rc="minNotional" value="0" inputmode="decimal" aria-label="最小名义价值 USDT"><i>USDT</i></div>
+            </label>
+            <label class="rc-field">
+              <span>单边滑点</span>
+              <div class="rc-unit"><input data-rc="slippage" value="0" inputmode="decimal" aria-label="单边滑点 bps"><i>bps</i></div>
+            </label>
+          </div>
+        </details>
         <p class="rc-error" data-rc="error" role="alert" hidden></p>
       </form>
       <section class="rc-hero">
@@ -155,6 +181,7 @@ export default {
           <tbody data-rc="rows"></tbody>
         </table>
       </div>
+      <p class="rc-warnings" data-rc="warnings" hidden></p>
       <p class="rc-foot" data-rc="foot">每级以结算本金毛盈利 100% 为目标，手续费单列，未从本金扣除。</p>`;
     return root;
   },
@@ -212,7 +239,9 @@ export default {
       get('spark-fill').setAttribute('d', '');
       get('spark-note').textContent = '按每级完成后资产';
       get('rows').replaceChildren();
-      get('foot').textContent = '每级以结算本金毛盈利 100% 为目标，手续费单列，未从本金扣除；模型假设每级均达到目标且无滑点，不代表收益承诺。';
+      get('warnings').hidden = true;
+      get('warnings').textContent = '';
+      get('foot').textContent = '每级以结算本金毛盈利 100% 为目标，手续费单列，未从本金扣除；模型假设每级均达到目标，不代表收益承诺。';
     };
 
     const request = () => {
@@ -278,6 +307,12 @@ export default {
       get('spark-note').textContent = `${fmt(data.initialUsd, 0)} → ${fmt(data.finalUsd, 0)} USDT · 对数刻度`;
 
       drawSpark(data.rows);
+      const contractSize = Math.max(1e-12, numOr(element, 'contractSize', 1) || 1);
+      const minQty = numOr(element, 'minQty', 0);
+      const minNotional = numOr(element, 'minNotional', 0);
+      const slippageBps = numOr(element, 'slippage', 0);
+      const warnings = [];
+      get('spec-hint').textContent = `${fmt(contractSize, 4)} 币/张 · ${fmt(slippageBps, 0)} bps`;
       const tbody = get('rows');
       tbody.replaceChildren();
       for (const row of data.rows) {
@@ -297,7 +332,7 @@ export default {
             <i>×</i>
           </td>
           <td class="rc-num">${fmt(row.principal, 2)}</td>
-          <td class="rc-num rc-muted">${fmt(row.notional, 2)}<small>${fmtQty(row.quantity)} ${data.coin}</small></td>
+          <td class="rc-num rc-muted">${fmt(row.notional, 2)}<small>${(contractSize !== 1 || minQty > 0) ? `≈ ${fmt(Number(row.quantity) / contractSize, 2)} 张` : `${fmtQty(row.quantity)} ${data.coin}`}</small></td>
           <td class="rc-num rc-after"><b>${fmt(row.afterUsd, 2)}</b><small>${fmt(row.pnl, 2)}</small></td>
           <td class="rc-fee"><span>${fmt(row.feeDiscount, 2)}</span><small>${fmt(row.feeOriginal, 2)}</small></td>
           <td class="rc-actions">
@@ -306,7 +341,19 @@ export default {
           </td>`;
         tbody.append(tr);
       }
-      get('foot').textContent = `每级以结算本金毛盈利 100% 为目标，手续费单列，未从本金扣除；累计优惠 ${fmt(data.savingsUsd, 2)} USDT，扣费后资产 ${fmt(data.netUsd, 2)} USDT。模型假设每级均达到目标且无滑点，不代表收益承诺。`;
+      for (const row of data.rows) {
+        const contracts = Number(row.quantity) / contractSize;
+        if (minQty > 0 && contracts + 1e-12 < minQty) {
+          warnings.push(`第 ${row.index + 1} 级 ${fmt(contracts, 2)} 张 < 最小 ${fmt(minQty, 2)} 张`);
+        }
+        if (minNotional > 0 && Number(row.notional) < minNotional) {
+          warnings.push(`第 ${row.index + 1} 级名义 ${fmt(row.notional, 2)} < 最小 ${fmt(minNotional, 2)} USDT`);
+        }
+      }
+      get('warnings').hidden = warnings.length === 0;
+      get('warnings').textContent = warnings.length ? `${warnings.slice(0, 3).join('；')}${warnings.length > 3 ? `；另 ${warnings.length - 3} 项` : ''}` : '';
+      const slippageCost = data.rows.reduce((sum, row) => sum + Number(row.notional), 0) * (slippageBps / 10000) * 2;
+      get('foot').textContent = `每级以结算本金毛盈利 100% 为目标，手续费单列，未从本金扣除；累计优惠 ${fmt(data.savingsUsd, 2)} USDT，扣费后资产 ${fmt(data.netUsd, 2)} USDT${slippageBps > 0 ? `；按 ${fmt(slippageBps, 0)} bps 滑点，全程约 ${fmt(slippageCost, 2)} USDT` : ''}。模型假设每级均达到目标，不代表收益承诺。`;
       get('initialLeverage').value = String(state.levels[0]?.leverage ?? DEFAULT_LEVELS[0]);
     };
 
