@@ -159,7 +159,7 @@ def fetch_market():
 def _okx_tick(inst_id: str):
     """单个合约/现货最新价，短 TTL 共享，供前端 2-3 秒级刷新。"""
     key = f"okx:tick:{inst_id}"
-    rows = _shared(key, 2, lambda: _okx(f"/api/v5/market/ticker?instId={inst_id}"))
+    rows = _shared(key, 3, lambda: _okx(f"/api/v5/market/ticker?instId={inst_id}"))
     row = rows[0] if rows else {}
     last = _num(row.get("last"))
     open24 = _num(row.get("open24h"))
