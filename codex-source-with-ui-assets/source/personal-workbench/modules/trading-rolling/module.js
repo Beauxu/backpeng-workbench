@@ -193,6 +193,8 @@ export default {
 
     const setDirection = (dir) => {
       state.direction = dir;
+      element.classList.toggle('is-short', dir === 'short');
+      element.classList.toggle('is-long', dir === 'long');
       element.querySelectorAll('[data-dir]').forEach((button) => {
         button.setAttribute('aria-pressed', String(button.dataset.dir === dir));
       });
@@ -303,7 +305,7 @@ export default {
       get('net').textContent = `${fmt(data.netUsd, 2)} USDT`;
       get('count').textContent = `${data.rows.length} 级`;
       const finalQty = Number(data.finalUsd) / Number(data.finalTarget);
-      get('summary').textContent = `${data.rows.length} 级完成 · 最终持仓约 ${fmtQty(finalQty)} ${data.coin}`;
+      get('summary').textContent = `${state.direction === 'long' ? '做多' : '做空'} · ${data.rows.length} 级完成 · 最终持仓约 ${fmtQty(finalQty)} ${data.coin}`;
       get('spark-note').textContent = `${fmt(data.initialUsd, 0)} → ${fmt(data.finalUsd, 0)} USDT · 对数刻度`;
 
       drawSpark(data.rows);

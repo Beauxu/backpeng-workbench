@@ -213,10 +213,14 @@ export default {
 
     const setDirection = (dir) => {
       state.direction = dir;
+      element.classList.toggle('is-short', dir === 'short');
+      element.classList.toggle('is-long', dir === 'long');
       element.querySelectorAll('[data-dir]').forEach((button) => {
         button.setAttribute('aria-pressed', String(button.dataset.dir === dir));
       });
       element.querySelector('[data-pc-dir-label]').textContent = dir === 'long' ? '做多' : '做空';
+      get('stop').placeholder = dir === 'long' ? '做多低于开仓价' : '做空高于开仓价';
+      get('target').placeholder = dir === 'long' ? '做多高于开仓价' : '做空低于开仓价';
     };
 
     const payload = () => ({
