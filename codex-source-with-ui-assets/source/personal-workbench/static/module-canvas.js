@@ -102,6 +102,8 @@ const MC_ICONS = {
   market: '<path d="M3 17l5-5 3 3 4-6 6 4"/><path d="M3 21h18"/>',
   contracts: '<path d="M7 4v4"/><path d="M7 16v4"/><rect x="4" y="8" width="6" height="8" rx="1"/><path d="M17 4v4"/><path d="M17 16v4"/><rect x="14" y="8" width="6" height="8" rx="1"/>',
   pulse: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
+  calculator: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 10h.01"/><path d="M12 10h.01"/><path d="M16 10h.01"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h4"/>',
+  rolling: '<path d="M3 17l5-5 3 3 4-7 6 4"/><path d="M3 21h18"/><path d="M16 8h5v5"/>',
 };
 function mcIcon(name) {
   const body = MC_ICONS[name] || MC_ICONS.identity;

@@ -38,6 +38,7 @@ from toolbox_server import ToolboxRoutesMixin
 from control import events, presence
 from control.gateway import route_control
 from services import settings as settings_service
+from services import calculators as calculators_service
 from services import trading as trading_service
 from services import tasks as tasks_service
 from services import ekko_chat
@@ -2342,6 +2343,16 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 self.send_error_json(400, str(exc) or "Invalid JSON")
                 return
+        if path in ("/api/tools/position", "/api/tools/rolling"):
+            # 纯计算接口：输入原样用 Decimal 计算，前端只做展示。
+            try:
+                result = (calculators_service.position(data) if path.endswith("position")
+                          else calculators_service.rolling(data))
+            except Exception as exc:
+                self.send_error_json(400, f"计算失败：{exc}")
+                return
+            self.send_json(200, result)
+            return
         if path == "/api/hand/paircode":
             # 换一枚新配对码（旧码立即失效）。
             try:

@@ -1,0 +1,20 @@
+{
+  "id": "trading-position",
+  "name": "仓位计算器",
+  "version": "1.1.0",
+  "category": "交易",
+  "description": "USDT 本位仓位计算：按最大止损、止损距离与双边手续费反推仓位、保证金、真实杠杆、下单数量和盈亏比；提供盈亏图、RR 与开仓前检查。",
+  "kind": "card",
+  "api_version": 2,
+  "surface": [
+    "identity"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 24,
+    "h": 30
+  },
+  "entry": "module.js",
+  "style": "module.css",
+  "icon": "calculator"
+}
