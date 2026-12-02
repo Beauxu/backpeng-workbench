@@ -156,6 +156,37 @@ def fetch_market():
             if row["symbol"] not in STABLE_SYMBOLS and not row["symbol"].startswith("USD")][:120]
 
 
+def _okx_tick(inst_id: str):
+    """单个合约/现货最新价，短 TTL 共享，供前端 2-3 秒级刷新。"""
+    key = f"okx:tick:{inst_id}"
+    rows = _shared(key, 2, lambda: _okx(f"/api/v5/market/ticker?instId={inst_id}"))
+    row = rows[0] if rows else {}
+    last = _num(row.get("last"))
+    open24 = _num(row.get("open24h"))
+    change = (last - open24) / open24 * 100 if last and open24 else None
+    return {"inst": inst_id, "price": last, "d1": change,
+            "high": _num(row.get("high24h")), "low": _num(row.get("low24h")),
+            "vol": _num(row.get("vol24h")), "ts": _num(row.get("ts"))}
+
+
+def quotes(symbols, market: str = "spot"):
+    """批量取最新报价；symbols 为币种代号，market=swap 时取永续。"""
+    def suffix():
+        return "-USDT-SWAP" if market == "swap" else "-USDT"
+
+    def one(symbol):
+        try:
+            return {"symbol": symbol, **_okx_tick(f"{symbol}{suffix()}")}
+        except Exception as exc:
+            return {"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"[:120]}
+
+    symbols = [s for s in symbols if s][:20]
+    if not symbols:
+        return []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return list(pool.map(one, symbols))
+
+
 def search_coins(query: str):
     """按名称/代号搜币，返回 CoinPaprika 的 id（加自选时前端只存 symbol）。"""
     q = (query or "").strip()
@@ -486,19 +517,19 @@ class Provider:
 
 
 class Market(Provider):
-    name, ttl = "market", 45
+    name, ttl = "market", 30
     def fetch(self):
         return fetch_market()
 
 
 class Contracts(Provider):
-    name, ttl = "contracts", 90
+    name, ttl = "contracts", 60
     def fetch(self):
         return fetch_contracts()
 
 
 class Pulse(Provider):
-    name, ttl = "pulse", 90
+    name, ttl = "pulse", 60
     def fetch(self):
         return fetch_pulse()
 

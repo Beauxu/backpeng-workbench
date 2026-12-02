@@ -153,3 +153,10 @@
 .tmk-hit em { font-style: normal; color: var(--muted, #8a8378); font-size: 11px; }
 .tmk-hint { margin: 0; padding: 7px 9px; font-size: 11px; color: var(--muted, #8a8378); }
 .tmk-row.is-missing { opacity: .6; }
+
+/* 实时跳动：价格变化时闪底色 */
+.is-flash-up { animation: tickFlashUp .8s ease; border-radius: 3px; }
+.is-flash-down { animation: tickFlashDown .8s ease; border-radius: 3px; }
+@keyframes tickFlashUp { 0% { background: rgba(194, 69, 47, .20); } 100% { background: transparent; } }
+@keyframes tickFlashDown { 0% { background: rgba(47, 139, 107, .20); } 100% { background: transparent; } }
+.tmk-card .tmk-pct, .tct-card .tct-num, .tp-card .tp-num { font-variant-numeric: tabular-nums; }

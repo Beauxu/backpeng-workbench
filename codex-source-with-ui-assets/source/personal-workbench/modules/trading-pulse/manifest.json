@@ -1,7 +1,7 @@
 {
   "id": "trading-pulse",
   "name": "市场脉搏",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "category": "交易",
   "description": "一眼看市场：BTC/ETH 报价、总市值与 24 小时变化、BTC 占比、恐贪指数、领涨领跌板块。",
   "kind": "card",

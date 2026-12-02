@@ -1,4 +1,6 @@
-/* 行情：CoinPaprika 现货。可自选关注币种（搜索添加、点 × 移除）。 */
+/* 行情：CoinPaprika 结构 + OKX 实时报价（2.5s），可自选关注币种。 */
+
+import { setNumber, seedNumber, createQuoteFeed } from '/modules/shared/trading-live.js';
 
 const MAX_SYMBOLS = 12;
 
@@ -10,6 +12,18 @@ const fmtPrice = (value) => {
   if (n >= 1) return n.toFixed(3);
   if (n >= 0.01) return n.toFixed(4);
   return n.toPrecision(4);
+};
+
+const fmtPct = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`;
+};
+
+const tone = (el, value) => {
+  const n = Number(value);
+  el.classList.toggle('is-up', n > 0.0001);
+  el.classList.toggle('is-down', n < -0.0001);
 };
 
 const normSymbols = (value) => {
@@ -47,7 +61,7 @@ export default {
   },
 
   mount(element, ctx) {
-    const state = { symbols: normSymbols(ctx.settings?.symbols), payload: null };
+    const state = { symbols: normSymbols(ctx.settings?.symbols), rows: new Map(), payload: null, view: [] };
     const refreshMs = Math.max(30, Number(ctx.settings?.refreshSec) || 60) * 1000;
     const showCount = Math.min(10, Math.max(5, Number(ctx.settings?.showCount) || 8));
     const list = element.querySelector('[data-tmk-list]');
@@ -61,69 +75,87 @@ export default {
     let searchTimer = null;
     let disposed = false;
 
-    const pct = (value) => {
-      const n = Number(value);
-      if (!Number.isFinite(n)) return '<span class="tmk-pct">—</span>';
-      const tone = n > 0.0001 ? ' is-up' : n < -0.0001 ? ' is-down' : '';
-      return `<span class="tmk-pct${tone}">${n > 0 ? '+' : ''}${n.toFixed(2)}%</span>`;
-    };
+    const feed = createQuoteFeed({
+      api: ctx.api,
+      market: 'spot',
+      interval: 2500,
+      getSymbols: () => state.view,
+      onQuotes: (items) => {
+        for (const item of items) {
+          if (!item || item.error || !Number.isFinite(Number(item.price))) continue;
+          const row = state.rows.get(item.symbol);
+          if (row) { row.price = item.price; row.liveD1 = item.d1; }
+          const priceEl = list.querySelector(`[data-tmk-price="${item.symbol}"]`);
+          if (priceEl) setNumber(priceEl, item.price, fmtPrice);
+          const d1El = list.querySelector(`[data-tmk-d1="${item.symbol}"]`);
+          if (d1El && Number.isFinite(Number(item.d1))) {
+            setNumber(d1El, item.d1, fmtPct);
+            tone(d1El, item.d1);
+          }
+        }
+        if (items.length) sub.dataset.live = '1';
+      },
+    });
 
     function renderChips() {
-      const listHtml = state.symbols.map((symbol) => `
+      chips.innerHTML = state.symbols.map((symbol) => `
         <button type="button" class="tmk-chip" data-tmk-drop="${ctx.escape(symbol)}" title="移出关注">
           <b>${ctx.escape(symbol)}</b><i>×</i>
-        </button>`).join('');
-      chips.innerHTML = `${listHtml}<button type="button" class="tmk-chip tmk-chip-add" data-tmk-add>＋ 添加</button>`;
+        </button>`).join('')
+        + '<button type="button" class="tmk-chip tmk-chip-add" data-tmk-add>＋ 添加</button>';
       chips.hidden = false;
     }
 
     function rowHtml(symbol, row) {
-      if (!row) {
-        return `<div class="tmk-row is-missing">
-          <span class="tmk-sym"><b>${ctx.escape(symbol)}</b><i>暂无报价</i></span>
-          <span class="tmk-price">—</span><span class="tmk-pct">—</span><span class="tmk-pct">—</span>
+      return `<div class="tmk-row${row ? '' : ' is-missing'}" data-tmk-row="${ctx.escape(symbol)}">
+          <span class="tmk-sym"><b>${ctx.escape(symbol)}</b><i>${ctx.escape(row?.name || (row ? '' : '暂无报价'))}</i></span>
+          <span class="tmk-price" data-tmk-price="${ctx.escape(symbol)}">—</span>
+          <span class="tmk-pct" data-tmk-h1="${ctx.escape(symbol)}">—</span>
+          <span class="tmk-pct" data-tmk-d1="${ctx.escape(symbol)}">—</span>
         </div>`;
-      }
-      return `<div class="tmk-row">
-          <span class="tmk-sym"><b>${ctx.escape(row.symbol)}</b><i>${ctx.escape(row.name || '')}</i></span>
-          <span class="tmk-price">${fmtPrice(row.price)}</span>
-          ${pct(row.h1)}
-          ${pct(row.d1)}
-        </div>`;
+    }
+
+    function seedRow(symbol, row) {
+      const h1 = list.querySelector(`[data-tmk-h1="${symbol}"]`);
+      const d1 = list.querySelector(`[data-tmk-d1="${symbol}"]`);
+      const price = list.querySelector(`[data-tmk-price="${symbol}"]`);
+      if (!row) return;
+      seedNumber(price, row.price, fmtPrice);
+      seedNumber(h1, row.h1, fmtPct);
+      tone(h1, row.h1);
+      const day = row.liveD1 !== undefined ? row.liveD1 : row.d1;
+      seedNumber(d1, day, fmtPct);
+      tone(d1, day);
     }
 
     function paint(payload) {
       state.payload = payload;
       const slice = payload.market || {};
       const rows = (slice.data || []).filter((row) => row && Number.isFinite(Number(row.price)));
-      const bySymbol = new Map(rows.map((row) => [String(row.symbol).toUpperCase(), row]));
-      let view;
+      state.rows = new Map(rows.map((row) => [String(row.symbol).toUpperCase(), { ...row }]));
+      const bySymbol = state.rows;
+      let viewSymbols;
       if (state.symbols.length) {
-        // 自选在前；不够一屏时用热门币补满，避免大片留白
         const extra = rows.filter((row) => !state.symbols.includes(String(row.symbol).toUpperCase()))
           .slice(0, Math.max(0, showCount - state.symbols.length));
-        view = state.symbols.map((symbol) => rowHtml(symbol, bySymbol.get(symbol))).join('')
-          + extra.map((row) => rowHtml(row.symbol, row)).join('');
+        viewSymbols = [...state.symbols, ...extra.map((row) => String(row.symbol).toUpperCase())];
       } else {
-        view = rows.slice(0, showCount).map((row) => rowHtml(row.symbol, row)).join('');
+        viewSymbols = rows.slice(0, showCount).map((row) => String(row.symbol).toUpperCase());
       }
-      if (!view) {
+      state.view = viewSymbols;
+      if (!viewSymbols.length) {
         list.innerHTML = `<p class="tmk-empty">${slice.error ? '行情暂时拉不到，稍后自动重试。' : '暂无行情数据。'}</p>`;
         sub.textContent = slice.error ? '数据源异常' : '等待数据';
         return;
       }
-      list.innerHTML = view;
+      list.innerHTML = viewSymbols.map((symbol) => rowHtml(symbol, bySymbol.get(symbol))).join('');
+      for (const symbol of viewSymbols) seedRow(symbol, bySymbol.get(symbol));
       const age = Number(slice.age);
       const stamp = Number.isFinite(age) ? (age < 60 ? `${age} 秒前` : `${Math.round(age / 60)} 分钟前`) : '刚刚';
-      sub.textContent = `CoinPaprika · ${state.symbols.length ? state.symbols.length + ' 个自选' : '热门'} · 更新于 ${stamp}${slice.stale ? ' · 数据可能滞后' : ''}`;
+      sub.textContent = `OKX 实时 · ${state.symbols.length ? state.symbols.length + ' 个自选' : '热门'} · 快照 ${stamp}${slice.stale ? ' · 结构数据滞后' : ''}`;
     }
 
-    function closeFind() {
-      find.hidden = true;
-      hits.innerHTML = '';
-      query.value = '';
-    }
-
+    function closeFind() { find.hidden = true; hits.innerHTML = ''; query.value = ''; }
     function openFind() {
       find.hidden = false;
       hits.innerHTML = '<p class="tmk-hint">输入币种代号或名称</p>';
@@ -193,9 +225,7 @@ export default {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => search(query.value), 220);
     });
-    query.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') closeFind();
-    });
+    query.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeFind(); });
     refresh.addEventListener('click', () => load());
 
     this._state = state;
@@ -203,8 +233,9 @@ export default {
     this._paint = paint;
     renderChips();
     load();
+    feed.start();
     timer = setInterval(() => load(), refreshMs);
-    this._cleanup = () => { disposed = true; clearInterval(timer); clearTimeout(searchTimer); };
+    this._cleanup = () => { disposed = true; clearInterval(timer); clearTimeout(searchTimer); feed.stop(); };
   },
 
   update(element, item) {

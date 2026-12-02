@@ -182,3 +182,10 @@
 
 .tct-num.is-up { color: var(--up, #c2452f); }
 .tct-num.is-down { color: var(--dn, #2f8b6b); }
+
+/* 实时跳动：价格变化时闪底色 */
+.is-flash-up { animation: tickFlashUp .8s ease; border-radius: 3px; }
+.is-flash-down { animation: tickFlashDown .8s ease; border-radius: 3px; }
+@keyframes tickFlashUp { 0% { background: rgba(194, 69, 47, .20); } 100% { background: transparent; } }
+@keyframes tickFlashDown { 0% { background: rgba(47, 139, 107, .20); } 100% { background: transparent; } }
+.tmk-card .tmk-pct, .tct-card .tct-num, .tp-card .tp-num { font-variant-numeric: tabular-nums; }
