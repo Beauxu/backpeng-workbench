@@ -531,6 +531,51 @@ def habit_stats(logs: dict, schedule: dict, today: date) -> dict:
     }
 
 
+def migrate_trading_layouts(conn) -> None:
+    """把旧的行情/脉搏/合约三卡布局迁到合并后的行情卡 + 总览概览卡。"""
+    rows = conn.execute("SELECT key,value FROM app_settings WHERE key LIKE 'canvas:%'").fetchall()
+    for key, raw in rows:
+        try:
+            layout = json.loads(raw or "{}")
+        except (TypeError, ValueError):
+            continue
+        instances = layout.get("instances")
+        if not isinstance(instances, list):
+            continue
+        before = json.dumps(instances, sort_keys=True, ensure_ascii=False)
+        identity = str(key).startswith("canvas:identity")
+        old = {"identity.trading-pulse", "identity.trading-contracts"} if identity else {
+            "overview.trading-market", "overview.trading-pulse", "overview.trading-contracts"}
+        kept = [item for item in instances if item.get("type_id") not in old]
+        if identity:
+            market = next((item for item in kept if item.get("type_id") == "identity.trading-market"), None)
+            if market:
+                for profile in ("desktop", "mobile"):
+                    geo = market.get(profile)
+                    if isinstance(geo, dict):
+                        geo["w"] = 24
+                        geo["x"] = 1
+                        geo["h"] = max(int(geo.get("h") or 0), 24)
+        else:
+            if not any(item.get("type_id") == "overview.trading-brief" for item in kept):
+                bottom = 0
+                for item in kept:
+                    geo = item.get("desktop") or {}
+                    bottom = max(bottom, int(geo.get("y") or 0) + int(geo.get("h") or 0) - 1)
+                kept.append({
+                    "instance_id": "w_ov_trading_brief",
+                    "type_id": "overview.trading-brief",
+                    "config": {"settings": {"refreshSec": 60}},
+                    "desktop": {"x": 1, "y": bottom + 1, "w": 24, "h": 12, "z": 0},
+                    "mobile": {"x": 1, "y": bottom + 1, "w": 24, "h": 12, "z": 0},
+                })
+        if json.dumps(kept, sort_keys=True, ensure_ascii=False) == before:
+            continue
+        layout["instances"] = kept
+        conn.execute("UPDATE app_settings SET value=? WHERE key=?",
+                     (json.dumps(layout, ensure_ascii=False, separators=(",", ":")), key))
+
+
 def initialize_db() -> None:
     directory = workspace_dir()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -866,6 +911,8 @@ def initialize_db() -> None:
         _control_audit.ensure_table(conn)
         # 老库里"按间隔"曾是独立重复类型，现在拆成"每天/按排班 + 间隔层"
         tasks_service.migrate_interval(conn)
+        # 行情与市场脉搏合并为一个模块，合约模块下线；同步迁移旧画布布局。
+        migrate_trading_layouts(conn)
 
 
 def vapid_key_path() -> Path:

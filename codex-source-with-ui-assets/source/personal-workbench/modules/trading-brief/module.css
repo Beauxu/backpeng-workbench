@@ -1,0 +1,128 @@
+/* 交易概览：总览页的一张整合卡 */
+.tb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  padding: 2px;
+}
+
+.tb-card .module-card-head { align-items: center; }
+.tb-card .module-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text, #2a2119);
+  font-size: 16px;
+  font-weight: 720;
+  letter-spacing: -.01em;
+  line-height: 1.2;
+}
+.tb-card .module-card-title::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent, #f99732);
+  box-shadow: 0 0 0 3px rgba(249, 151, 50, .14);
+}
+.tb-card .module-card-sub {
+  margin: 3px 0 0;
+  color: var(--muted, #8b7e6d);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.module-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted, #8b7e6d);
+  cursor: pointer;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.module-icon-button:hover { background: rgba(249, 151, 50, .09); border-color: rgba(249, 151, 50, .35); color: var(--text, #2a2119); }
+.module-icon-button.is-busy svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.is-up { color: var(--up, #c2452f); }
+.is-down { color: var(--dn, #2f8b6b); }
+
+.tb-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.tb-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line-soft, #f0eae2);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(249, 151, 50, .04), transparent 70%);
+  overflow: hidden;
+}
+.tb-tile > span {
+  font-size: 9.5px;
+  letter-spacing: .04em;
+  color: var(--muted, #8b7e6d);
+  white-space: nowrap;
+}
+.tb-tile b {
+  font-size: clamp(15px, 1.6vw, 20px);
+  font-weight: 740;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-tile em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--muted, #8b7e6d);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-tile em i { font-style: normal; font-weight: 650; }
+.tb-tile.tb-btc { background: linear-gradient(160deg, rgba(249, 151, 50, .13), rgba(249, 151, 50, .02)); border-color: rgba(249, 151, 50, .22); }
+.tb-tile.tb-eth { background: linear-gradient(160deg, rgba(90, 120, 200, .10), rgba(90, 120, 200, .015)); border-color: rgba(90, 120, 200, .18); }
+.tb-tile.tb-alert b { font-size: clamp(13px, 1.35vw, 16px); letter-spacing: .02em; }
+
+.tb-skeleton {
+  min-height: 58px;
+  background: linear-gradient(90deg, #f5f1ea 25%, #fbf8f3 50%, #f5f1ea 75%);
+  background-size: 200% 100%;
+  animation: tb-shimmer 1.3s infinite;
+}
+@keyframes tb-shimmer { to { background-position: -200% 0; } }
+
+@media (max-width: 900px) {
+  .tb-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .tb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .tb-tile { padding: 7px 8px; }
+}
+
+/* 密码锁数字轮 */
+.odo { display: inline-flex; align-items: flex-end; }
+.odo .col { display: inline-block; height: 1em; line-height: 1em; overflow: hidden; vertical-align: bottom; }
+.odo .col .roll { display: block; will-change: transform; }
+.odo .col i { display: block; height: 1em; line-height: 1em; font-style: normal; text-align: center; }
+.odo .st { display: inline-block; }
+@media (prefers-reduced-motion: reduce) { .odo .col { overflow: visible; } }
