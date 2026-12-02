@@ -3,7 +3,7 @@
   "name": "习惯",
   "version": "2.1.0",
   "description": "打卡、连续天数、热力图，可自由组合显示块",
-  "category": "记录",
+  "category": "效率",
   "kind": "card",
   "api_version": 2,
   "surface": [

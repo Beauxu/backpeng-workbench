@@ -1,7 +1,7 @@
 {
   "id": "trading-market",
   "name": "行情",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "category": "交易",
   "description": "加密现货行情：主流币价格、1 小时与 24 小时涨跌，数据来自 CoinPaprika。",
   "kind": "card",
@@ -32,6 +32,14 @@
       "min": 5,
       "max": 10,
       "default": 8
+    },
+    {
+      "key": "symbols",
+      "type": "text",
+      "label": "关注币种",
+      "default": "",
+      "maxlength": 200,
+      "placeholder": "BTC,ETH,SOL"
     }
   ],
   "icon": "market"

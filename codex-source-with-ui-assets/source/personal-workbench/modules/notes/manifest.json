@@ -3,7 +3,7 @@
   "name": "便签",
   "version": "1.5.0",
   "description": "随手记下一闪而过的想法：内容自动保存，按实例各自独立。",
-  "category": "记录",
+  "category": "效率",
   "kind": "card",
   "api_version": 2,
   "surface": [

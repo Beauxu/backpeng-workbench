@@ -147,11 +147,36 @@ def _coingecko_rows(limit: int = 15):
 
 
 def fetch_market():
+    """取前 120 个币种，前端按每个模块自己关注的标的过滤，不用回源。"""
     try:
-        rows = _coin_rows(15)
+        rows = _coin_rows(120)
     except Exception:
-        rows = _coingecko_rows(15)
-    return [row for row in rows if row["symbol"] not in STABLE_SYMBOLS][:TOP_N]
+        rows = _coingecko_rows(120)
+    return [row for row in rows
+            if row["symbol"] not in STABLE_SYMBOLS and not row["symbol"].startswith("USD")][:120]
+
+
+def search_coins(query: str):
+    """按名称/代号搜币，返回 CoinPaprika 的 id（加自选时前端只存 symbol）。"""
+    q = (query or "").strip()
+    if not q:
+        return []
+    key = f"paprika:search:{q.lower()}"
+    rows = _shared(key, 600,
+                   lambda: _get_json("https://api.coinpaprika.com/v1/search?q=%s&c=currencies&limit=15"
+                                     % urllib.parse.quote(q)))
+    if isinstance(rows, dict):
+        rows = rows.get("currencies") or []
+    found = []
+    for item in rows or []:
+        if item.get("is_active") is False:
+            continue
+        symbol = str(item.get("symbol") or "").upper()
+        if not symbol:
+            continue
+        found.append({"id": item.get("id"), "symbol": symbol,
+                      "name": item.get("name"), "rank": item.get("rank")})
+    return found[:12]
 
 
 def _market_cap_pulse():

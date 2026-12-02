@@ -1,7 +1,7 @@
 {
   "id": "trading-contracts",
   "name": "合约",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "交易",
   "description": "永续合约异动：急涨急跌、量能放大、资金费率与 OI 变化，附 BTC/ETH 多空比与近 1 小时爆仓。",
   "kind": "card",

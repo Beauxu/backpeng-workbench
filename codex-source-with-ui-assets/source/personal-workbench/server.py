@@ -2026,6 +2026,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/modules":
                 self.send_json(200, {"api_version": 1, "modules": discover_modules()})
                 return
+            if path == "/api/trading/search":
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("q", [""])[0]
+                self.send_json(200, {"items": trading_service.search_coins(query)})
+                return
             if path == "/api/trading":
                 self.send_json(200, trading_service.snapshot())
                 return

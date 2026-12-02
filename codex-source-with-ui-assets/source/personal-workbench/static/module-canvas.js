@@ -449,7 +449,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
 
   function picker() {
     const cards = [...defs.values()].filter((definition) => definition.entry && !definition.legacy);
-    const CATEGORY_ORDER = ['交易', '任务', '日程', '记录', '资料', '通讯', '工具', '其他'];
+    const CATEGORY_ORDER = ['交易', '效率', '资料', '工具', '其他'];
     const categoryOf = (definition) => String(definition?.category || '其他').trim() || '其他';
     const usedCategories = [...new Set(cards.map(categoryOf))];
     const categories = CATEGORY_ORDER.filter((name) => usedCategories.includes(name))
