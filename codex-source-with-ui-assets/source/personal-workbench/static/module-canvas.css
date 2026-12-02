@@ -1024,6 +1024,96 @@ textarea.ms-input {
   font-weight: 600;
 }
 .mcp-item-action svg { width: 13px; height: 13px; }
+.mcp-tools {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px 2px;
+}
+.mcp-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 38px;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 12px;
+  background: var(--surface-2, #f7f1e6);
+  color: var(--muted, #8b7e6d);
+}
+.mcp-search:focus-within {
+  border-color: rgba(249, 151, 50, .6);
+  background: var(--card-bg, #fffdf9);
+}
+.mcp-search-icon { display: inline-flex; flex: 0 0 16px; }
+.mcp-search-icon svg { width: 16px; height: 16px; }
+.mcp-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text, #2a2119);
+  font: inherit;
+  font-size: 13px;
+}
+.mcp-search input::placeholder { color: var(--muted, #8b7e6d); }
+.mcp-search input::-webkit-search-cancel-button { cursor: pointer; }
+.mcp-cats {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.mcp-cats::-webkit-scrollbar { display: none; }
+.mcp-cat {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border: 1px solid var(--line, #e6dccb);
+  border-radius: 999px;
+  background: var(--card-bg, #fffdf9);
+  color: var(--ink-2, #5f574c);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mcp-cat i {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--muted, #8b7e6d);
+}
+.mcp-cat:hover { border-color: rgba(249, 151, 50, .45); }
+.mcp-cat.is-on {
+  border-color: var(--accent, #f99732);
+  background: rgba(249, 151, 50, .12);
+  color: var(--accent-strong, #b96a14);
+  font-weight: 600;
+}
+.mcp-cat.is-on i { color: var(--accent-strong, #b96a14); }
+.mcp-item-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-2, #f7f1e6);
+  color: var(--muted, #8b7e6d);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 500;
+  vertical-align: 1px;
+}
+.mcp-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 26px 10px;
+  text-align: center;
+  color: var(--muted, #8b7e6d);
+  font-size: 12.5px;
+}
 .mcp-list .module-empty { grid-column: 1 / -1; }
 @media (max-width: 640px) {
   .mcp-list { grid-template-columns: minmax(0, 1fr); }

@@ -172,6 +172,7 @@ def registered_widgets(surface, role):
                 continue
             result.append({'type_id': f'{surface}.{key}', 'key': key, 'name': str(spec['name'])[:80],
                            'width': w, 'height': h, 'multiple': bool(spec.get('multiple')),
+                           'category': str(spec.get('category', '其他'))[:20],
                            'entry': f'/widgets/{key}/{entry}'})
         except (ValueError, KeyError, TypeError, OSError):
             continue
@@ -212,6 +213,7 @@ def registered_cards(surface, role):
                 'key': module_id,
                 'name': str(spec.get('name', module_id))[:80],
                 'description': str(spec.get('description', ''))[:240],
+                'category': str(spec.get('category', '其他'))[:20],
                 'width': w,
                 'height': h,
                 'multiple': bool(spec.get('multiple')),

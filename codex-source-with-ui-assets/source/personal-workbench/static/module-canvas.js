@@ -98,6 +98,10 @@ const MC_ICONS = {
   paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   folderPlus: '<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L12.63 8.5a2 2 0 0 0 1.436 1.437l6.135 1.582a.5.5 0 0 1 0 .963L14.063 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  market: '<path d="M3 17l5-5 3 3 4-6 6 4"/><path d="M3 21h18"/>',
+  contracts: '<path d="M7 4v4"/><path d="M7 16v4"/><rect x="4" y="8" width="6" height="8" rx="1"/><path d="M17 4v4"/><path d="M17 16v4"/><rect x="14" y="8" width="6" height="8" rx="1"/>',
+  pulse: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
 };
 function mcIcon(name) {
   const body = MC_ICONS[name] || MC_ICONS.identity;
@@ -107,7 +111,9 @@ function moduleIconName(definition) {
   if (definition?.icon && MC_ICONS[definition.icon]) return definition.icon;
   const typeId = String(definition?.type_id || definition?.id || '');
   const suffix = typeId.split('.').pop();
-  return MC_ICONS[suffix] ? suffix : 'identity';
+  if (MC_ICONS[suffix]) return suffix;
+  const stripped = suffix.replace(/^trading-/, '');
+  return MC_ICONS[stripped] ? stripped : 'identity';
 }
 
 function profile() {
@@ -443,27 +449,93 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
 
   function picker() {
     const cards = [...defs.values()].filter((definition) => definition.entry && !definition.legacy);
+    const CATEGORY_ORDER = ['交易', '任务', '日程', '记录', '资料', '通讯', '工具', '其他'];
+    const categoryOf = (definition) => String(definition?.category || '其他').trim() || '其他';
+    const usedCategories = [...new Set(cards.map(categoryOf))];
+    const categories = CATEGORY_ORDER.filter((name) => usedCategories.includes(name))
+      .concat(usedCategories.filter((name) => !CATEGORY_ORDER.includes(name)).sort());
+    let activeCategory = '';
+    let query = '';
     const uid = `mc-picker-${Date.now()}`;
     const dialog = document.createElement('div');
     dialog.className = 'mcp-overlay';
     dialog.id = uid;
-    dialog.innerHTML = `<div class="mcp-card">
+    const chips = categories.map((name) => {
+      const count = cards.filter((definition) => categoryOf(definition) === name).length;
+      return `<button type="button" class="mcp-cat" data-cat="${escape(name)}" role="tab">${escape(name)}<i>${count}</i></button>`;
+    }).join('');
+    dialog.innerHTML = `<div class="mcp-card" role="dialog" aria-modal="true" aria-label="添加模块">
       <header class="mcp-head">
         <span class="mcp-head-icon">${mcIcon('plus')}</span>
         <div class="mcp-head-copy"><h3>添加模块</h3><p>把需要的能力放进这个身份，同一模块可以加多个。</p></div>
         <button type="button" class="mcp-close" data-picker-close aria-label="关闭">${mcIcon('close')}</button>
       </header>
-      <div class="mcp-list">${cards.map((definition) => {
+      <div class="mcp-tools">
+        <label class="mcp-search">
+          <span class="mcp-search-icon">${mcIcon('search')}</span>
+          <input type="search" data-picker-search placeholder="搜索模块名或用途" autocomplete="off" spellcheck="false" aria-label="搜索模块">
+        </label>
+        <div class="mcp-cats" data-picker-cats role="tablist" aria-label="模块分类">
+          <button type="button" class="mcp-cat is-on" data-cat="" role="tab" aria-selected="true">全部<i>${cards.length}</i></button>${chips}
+        </div>
+      </div>
+      <div class="mcp-list" data-picker-list></div>
+    </div>`;
+    root.appendChild(dialog);
+
+    const list = dialog.querySelector('[data-picker-list]');
+    const search = dialog.querySelector('[data-picker-search]');
+    const catBar = dialog.querySelector('[data-picker-cats]');
+
+    function matches(definition) {
+      if (activeCategory && categoryOf(definition) !== activeCategory) return false;
+      if (!query) return true;
+      const hay = [definition.name, definition.description, definition.type_id, categoryOf(definition)]
+        .filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(query);
+    }
+
+    function renderList() {
+      const rows = cards.filter(matches);
+      list.innerHTML = rows.map((definition) => {
         const used = !definition.multiple && layout.instances.some((item) => item.type_id === definition.type_id);
         return `<button type="button" class="mcp-item" data-add="${escape(definition.type_id)}" ${used ? 'disabled' : ''}>
           <span class="mcp-item-icon">${mcIcon(moduleIconName(definition))}</span>
-          <span class="mcp-item-copy"><strong>${escape(definition.name)}</strong><small>${escape(definition.description || '')}</small></span>
+          <span class="mcp-item-copy"><strong>${escape(definition.name)}<em class="mcp-item-tag">${escape(categoryOf(definition))}</em></strong><small>${escape(definition.description || '')}</small></span>
           <span class="mcp-item-action">${used ? '已添加' : mcIcon('plus') + '添加'}</span>
         </button>`;
-      }).join('') || '<p class="module-empty">没有可用的模块。</p>'}</div>
-    </div>`;
-    root.appendChild(dialog);
-    const close = () => dialog.remove();
+      }).join('') || `<p class="mcp-empty">${query ? `没有找到「${escape(query)}」相关的模块` : '这个分类下还没有模块'}</p>`;
+    }
+
+    function setCategory(name) {
+      activeCategory = name;
+      catBar.querySelectorAll('[data-cat]').forEach((button) => {
+        const on = button.dataset.cat === name;
+        button.classList.toggle('is-on', on);
+        button.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      renderList();
+    }
+
+    renderList();
+    search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); renderList(); });
+    catBar.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-cat]');
+      if (button) setCategory(button.dataset.cat);
+    });
+
+    const close = () => {
+      document.removeEventListener('keydown', onKey);
+      dialog.remove();
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') close();
+      if (event.key === 'Enter' && document.activeElement === search) {
+        const first = list.querySelector('[data-add]:not([disabled])');
+        if (first) first.click();
+      }
+    };
+    document.addEventListener('keydown', onKey);
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog || event.target.closest('[data-picker-close]')) close();
       const button = event.target.closest('[data-add]');
@@ -472,6 +544,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
         close();
       }
     });
+    setTimeout(() => search.focus(), 30);
     return close;
   }
 

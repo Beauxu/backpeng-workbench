@@ -38,6 +38,7 @@ from toolbox_server import ToolboxRoutesMixin
 from control import events, presence
 from control.gateway import route_control
 from services import settings as settings_service
+from services import trading as trading_service
 from services import tasks as tasks_service
 from services import ekko_chat
 from services import mail as mail_service
@@ -461,6 +462,7 @@ def discover_modules() -> list[dict]:
             found.append({"id": module_id, "name": str(manifest.get("name", module_id))[:80],
                           "version": version,
                           "description": str(manifest.get("description", ""))[:240],
+                          "category": str(manifest.get("category", "其他"))[:20],
                           "api_version": int(manifest.get("api_version", 1)),
                           "kind": str(manifest.get("kind", "page"))[:20],
                           "multiple": bool(manifest.get("multiple")),
@@ -2023,6 +2025,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             if path == "/api/modules":
                 self.send_json(200, {"api_version": 1, "modules": discover_modules()})
+                return
+            if path == "/api/trading":
+                self.send_json(200, trading_service.snapshot())
                 return
             if path == "/api/ai/config":
                 with db_connect() as conn:
@@ -4626,6 +4631,7 @@ def main():
         print(f"Control-plane token unavailable: {exc}", flush=True)
     _start_dev_reloader()
     _start_reminder_thread()
+    trading_service.start()
     server = WorkbenchHTTPServer((HOST, PORT), WorkbenchHandler)
     server.daemon_threads = True
     print(f"Personal Workbench running at http://{HOST}:{PORT}", flush=True)

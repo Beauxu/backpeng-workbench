@@ -3,6 +3,7 @@
   "name": "快捷访问",
   "version": "1.1.0",
   "description": "把常用课程文件和文件夹固定在这里，一键打开。",
+  "category": "工具",
   "kind": "card",
   "api_version": 2,
   "surface": [
