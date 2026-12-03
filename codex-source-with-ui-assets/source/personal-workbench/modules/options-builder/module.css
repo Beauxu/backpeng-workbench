@@ -279,6 +279,7 @@
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
 }
 
 .ob-seg button[aria-pressed="true"] {
@@ -289,7 +290,7 @@
 
 .ob-order {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 102px;
+  grid-template-columns: minmax(0, 1fr) 132px;
   gap: 8px;
   align-items: start;
 }
@@ -301,7 +302,7 @@
 }
 
 .ob-unit input {
-  padding-right: 38px;
+  padding-right: 48px;
   font-family: "SF Mono", "Cascadia Code", Consolas, monospace;
 }
 
@@ -315,6 +316,152 @@
   font-style: normal;
   pointer-events: none;
 }
+
+.ob-help {
+  display: block;
+  margin-top: 4px;
+  color: var(--wb-muted);
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.ob-qty-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ob-qty-head > span {
+  color: var(--wb-muted);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.ob-qty-mode {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.ob-qty-mode button {
+  min-height: 18px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--wb-muted);
+  font: inherit;
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.ob-qty-mode button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--wb-accent) 14%, var(--wb-surface));
+  color: var(--wb-ink-hero);
+  box-shadow: 0 1px 2px rgba(50, 40, 20, .08);
+}
+
+.ob-coach {
+  margin-bottom: 10px;
+  padding: 10px;
+  border: 1px solid var(--wb-line);
+  border-radius: 12px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--wb-accent) 8%, var(--wb-surface)), var(--wb-surface) 68%);
+}
+
+.ob-coach-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ob-coach-head b { font-size: 11px; color: var(--wb-ink-strong); }
+.ob-coach-head span { color: var(--wb-muted); font-size: 9px; white-space: nowrap; }
+.ob-coach > p { margin: 3px 0 7px; color: var(--wb-muted); font-size: 9px; }
+
+.ob-coach-views {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ob-coach-views button {
+  min-height: 28px;
+  border: 1px solid var(--wb-line);
+  border-radius: 8px;
+  background: var(--wb-surface);
+  color: var(--wb-ink-strong);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  transition: border-color .16s ease, background .16s ease, color .16s ease;
+}
+
+.ob-coach-views button[aria-pressed="true"] {
+  border-color: var(--wb-accent);
+  background: color-mix(in srgb, var(--wb-accent) 14%, var(--wb-surface));
+  color: var(--wb-ink-hero);
+}
+
+.ob-coach-card {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--wb-line-soft);
+  border-radius: 9px;
+  background: var(--wb-surface);
+}
+
+.ob-coach-card[hidden] { display: none; }
+
+.ob-coach-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ob-coach-title b { font-size: 10px; color: var(--wb-ink-strong); }
+.ob-coach-title span {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ob-up) 12%, var(--wb-surface));
+  color: var(--ob-up);
+  font-size: 8px;
+}
+
+.ob-coach-card p { margin: 4px 0 7px; color: var(--wb-muted); font-size: 9px; line-height: 1.5; }
+
+.ob-coach-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ob-coach-actions button:first-child {
+  min-height: 27px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--wb-gradient-primary);
+  color: var(--ob-on-accent);
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.ob-coach-actions button:first-child:disabled { opacity: .55; cursor: default; }
+
+.ob-verdict {
+  padding: 8px 10px;
+  border-left: 3px solid var(--ob-up);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ob-up) 7%, var(--wb-surface));
+}
+
+.ob-verdict b { color: var(--wb-ink-strong); font-size: 9px; }
+.ob-verdict p { margin: 2px 0 0; color: var(--wb-muted); font-size: 10px; line-height: 1.55; }
 
 .ob-quote {
   min-height: 68px;
@@ -379,6 +526,11 @@
   color: var(--wb-ink-strong);
   font-size: 11px;
   font-weight: 650;
+}
+
+.ob-quote-side small {
+  color: var(--wb-muted);
+  font-size: 8px;
 }
 
 .ob-primary {

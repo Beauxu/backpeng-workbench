@@ -11,6 +11,27 @@ const META = {
   BTC: { label: '比特币', unit: 'BTC', index: 'btc_usd', step: 0.1, defaultQty: 0.1, decimals: 6 },
   ETH: { label: '以太坊', unit: 'ETH', index: 'eth_usd', step: 1, defaultQty: 1, decimals: 4 },
 };
+const COACH = {
+  bull: {
+    preset: 'bull_call',
+    title: '温和看涨：牛市价差',
+    badge: '风险有限',
+    text: '买一张平值看涨，再卖一张更高行权价的看涨。比单买 Call 便宜，最大亏损封顶；代价是上方盈利也封顶。适合第一次做期权。',
+  },
+  bear: {
+    preset: 'bear_put',
+    title: '温和看跌：熊市价差',
+    badge: '风险有限',
+    text: '买一张平值看跌，再卖一张更低行权价的看跌。下跌时赚钱，最大亏损封顶；比单买 Put 便宜，但下方盈利也封顶。',
+  },
+  range: {
+    preset: 'iron_condor',
+    title: '震荡收租：铁鹰',
+    badge: '收权利金',
+    text: '在现价上方卖看涨、下方卖看跌，两边各买一张更远的期权做保护。价格留在区间内就赚权利金，最大亏损封顶；适合判断“不会大涨大跌”。',
+  },
+};
+
 const PRESETS = [
   { key: 'long_call', label: '买看涨', hint: '看涨，亏损有限、上行无限' },
   { key: 'long_put', label: '买看跌', hint: '看跌，亏损有限、下行有上限' },
@@ -20,6 +41,7 @@ const PRESETS = [
   { key: 'bear_put', label: '熊市价差', hint: '买高行权价看跌 + 卖低行权价看跌' },
   { key: 'straddle', label: '跨式', hint: '同价买看涨 + 买看跌，押大波动' },
   { key: 'strangle', label: '宽跨式', hint: '买虚值看涨 + 买虚值看跌，成本更低' },
+  { key: 'iron_condor', label: '铁鹰', hint: '押价格落在区间内；两翼保护，最大亏损封顶' },
   { key: 'ratio_call', label: '1:2 看涨比例', hint: '买 1 份平值看涨，卖 2 份更高行权价看涨' },
 ];
 
@@ -242,11 +264,33 @@ export default {
 
       <div class="ob-body">
         <aside class="ob-builder">
+          <section class="ob-coach" data-ob-coach>
+            <div class="ob-coach-head">
+              <b>不知道选哪个？</b>
+              <span>先选看法，再套组合</span>
+            </div>
+            <p>到期时你觉得价格会怎么走？新手建议选 7 天以上，优先最大亏损封顶的组合。<br>数量单位可切 USDT，按稳定币名义金额填。</p>
+            <div class="ob-coach-views" role="group" aria-label="新手策略向导">
+              <button type="button" data-ob-view="bull">看涨</button>
+              <button type="button" data-ob-view="bear">看跌</button>
+              <button type="button" data-ob-view="range">震荡</button>
+            </div>
+            <div class="ob-coach-card" data-ob-coach-card hidden>
+              <div class="ob-coach-title"><b data-ob-coach-title>—</b><span data-ob-coach-badge>新手友好</span></div>
+              <p data-ob-coach-text>—</p>
+              <div class="ob-coach-actions">
+                <button type="button" data-ob-coach-apply>用这个组合</button>
+                <button type="button" class="ob-text-btn" data-ob-coach-dismiss>我自己选</button>
+              </div>
+            </div>
+          </section>
+
           <section class="ob-panel">
             <div class="ob-panel-head"><span>01</span><h4>选合约</h4></div>
             <label class="ob-field">
               <span>到期日</span>
               <select data-ob-expiry aria-label="到期日"></select>
+              <small class="ob-help">新手建议 7 天以上；越近越便宜，但时间价值消耗更快。</small>
             </label>
             <div class="ob-field">
               <span>方向</span>
@@ -254,10 +298,12 @@ export default {
                 <button type="button" data-ob-type="call" aria-pressed="true">看涨 Call</button>
                 <button type="button" data-ob-type="put" aria-pressed="false">看跌 Put</button>
               </div>
+              <small class="ob-help">看涨=押价格涨；看跌=押价格跌。点选后加到策略，图才会变。</small>
             </div>
             <label class="ob-field">
               <span>行权价</span>
               <select data-ob-strike aria-label="行权价"></select>
+              <small class="ob-help">平值最接近现价；虚值更便宜，但更难达到。</small>
             </label>
             <div class="ob-order">
               <div class="ob-field">
@@ -266,14 +312,22 @@ export default {
                   <button type="button" data-ob-side="long" aria-pressed="true">买入</button>
                   <button type="button" data-ob-side="short" aria-pressed="false">卖出</button>
                 </div>
+                <small class="ob-help">买入先付权利金，风险有限；卖出先收钱，风险更大。</small>
               </div>
-              <label class="ob-field ob-qty-field">
-                <span>数量</span>
+              <div class="ob-field ob-qty-field">
+                <div class="ob-qty-head">
+                  <span>数量</span>
+                  <div class="ob-qty-mode" role="group" aria-label="数量单位">
+                    <button type="button" data-ob-qty-mode="coin" aria-pressed="true" title="按币数量输入">币本位</button>
+                    <button type="button" data-ob-qty-mode="usd" aria-pressed="false" title="按 USDT 名义价值输入，系统按现价折算">USDT</button>
+                  </div>
+                </div>
                 <div class="ob-unit">
                   <input data-ob-qty value="0.1" inputmode="decimal" aria-label="数量">
                   <i data-ob-unit>BTC</i>
                 </div>
-              </label>
+                <small class="ob-help" data-ob-qty-hint>按名义价值输入，系统按现价折算。</small>
+              </div>
             </div>
             <div class="ob-quote" data-ob-quote>
               <div class="ob-quote-empty">正在读取 Deribit 行情…</div>
@@ -286,6 +340,7 @@ export default {
             <div class="ob-presets" data-ob-presets>
               ${PRESETS.map((item) => `<button type="button" data-ob-preset="${item.key}" title="${item.hint}">${item.label}</button>`).join('')}
             </div>
+            <p class="ob-help">点一个组合会替换当前策略；套用后仍可改数量或删除单腿。</p>
           </section>
 
           <section class="ob-panel ob-legs-panel">
@@ -304,6 +359,11 @@ export default {
             <div class="ob-metric"><span>盈亏比</span><b data-ob-metric="rr">—</b><small>最大盈利 ÷ 最大亏损</small></div>
             <div class="ob-metric ob-metric-wide"><span>盈亏平衡</span><b data-ob-metric="be">—</b><small>到期不赚不亏的价格</small></div>
           </div>
+
+          <section class="ob-verdict">
+            <b>一句话看懂</b>
+            <p data-ob-verdict-text>先点上面的新手向导，或自己选一个合约加到策略。</p>
+          </section>
 
           <section class="ob-chart-card">
             <div class="ob-chart-head">
@@ -336,6 +396,7 @@ export default {
 
           <p class="ob-note">
             USD 口径把权利金按开仓时指数价折算成美元，便于看收益比例；币本位口径按 Deribit 的币结算规则计算。
+            USDT 数量只是按指数价折算的名义金额，实际合约仍以 BTC/ETH 结算。
             这里只做策略推演，不连接账户、不下单，也不包含手续费、滑点和保证金模型。
           </p>
         </section>
@@ -353,8 +414,10 @@ export default {
       type: 'call',
       strike: null,
       side: 'long',
+      qtyMode: 'coin',
       basis: 'usd',
       legs: [],
+      coachPreset: null,
       qtyTouched: false,
       loadSeq: 0,
       saveTimer: null,
@@ -394,11 +457,57 @@ export default {
       if (node) node.textContent = value;
     };
     const currentExpiry = () => (state.data?.expiries || []).find((row) => Number(row.timestamp) === Number(state.expiry)) || null;
+    const defaultExpiry = (rows) => (rows.find((row) => Number(row.dte_days) >= 7) || rows[0])?.timestamp;
     const currentInstruments = () => currentExpiry()?.instruments || [];
     const currentInstrument = () => currentInstruments().find((row) => row.type === state.type && Math.abs(Number(row.strike) - Number(state.strike)) < 1e-6) || null;
     const spot = () => Number(state.data?.index_price) || 0;
     const unit = () => meta().unit;
     const minTrade = () => Number(currentInstrument()?.min_trade_amount) || meta().defaultQty;
+    const qtyIsUsd = () => state.qtyMode === 'usd';
+    const inputToCoin = (value) => {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n <= 0) return 0;
+      if (!qtyIsUsd()) return n;
+      return spot() > 0 ? n / spot() : 0;
+    };
+    const coinToInput = (coin) => {
+      const n = Number(coin);
+      if (!Number.isFinite(n) || n <= 0) return 0;
+      return qtyIsUsd() ? n * spot() : n;
+    };
+    const minQtyInput = (row) => {
+      const min = Number(row?.min_trade_amount) || meta().defaultQty;
+      if (!qtyIsUsd()) return min;
+      return spot() > 0 ? Math.max(1, Math.ceil(min * spot())) : min;
+    };
+    const fmtQtyInput = (value) => {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n <= 0) return '';
+      if (qtyIsUsd()) return String(Math.max(1, Math.round(n)));
+      return String(Number(n.toFixed(meta().decimals)));
+    };
+    const updateQtyHint = () => {
+      const hint = get('qty-hint');
+      if (!hint) return;
+      const S = spot();
+      const row = currentInstrument();
+      const min = Number(row?.min_trade_amount) || meta().defaultQty;
+      if (!S) {
+        hint.textContent = '行情加载后自动折算。';
+        return;
+      }
+      const coin = inputToCoin(qtyInput.value);
+      if (qtyIsUsd()) {
+        hint.textContent = `USDT 名义 ≈ ${fmtCoin(coin, unit())} · 最小 ${fmtCoin(min, unit())}（约 ${fmtUsd(min * S)}）`;
+      } else {
+        hint.textContent = `≈ ${fmtUsd(coin * S)} 名义 · 最小 ${fmtCoin(min, unit())}`;
+      }
+    };
+    const syncQtyMode = () => {
+      all('qty-mode').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset.obQtyMode === state.qtyMode));
+      });
+    };
 
     const toast = (message, error = false) => {
       if (typeof ctx.toast === 'function') ctx.toast(message, error);
@@ -413,7 +522,9 @@ export default {
             data: {
               version: 1,
               currency: state.currency,
+              expiry: state.expiry,
               qty: Number(qtyInput.value) || meta().defaultQty,
+              qtyMode: state.qtyMode,
               legs: state.legs.map((leg) => ({
                 id: leg.id,
                 instrument: leg.instrument,
@@ -461,6 +572,8 @@ export default {
         const saved = res?.data;
         if (!saved || typeof saved !== 'object') return;
         if (saved.currency === 'BTC' || saved.currency === 'ETH') state.currency = saved.currency;
+        if (saved.qtyMode === 'usd' || saved.qtyMode === 'coin') state.qtyMode = saved.qtyMode;
+        if (Number(saved.expiry) > 0) state.expiry = Number(saved.expiry);
         if (Number(saved.qty) > 0) {
           qtyInput.value = String(Number(saved.qty));
           state.qtyTouched = true;
@@ -493,11 +606,11 @@ export default {
         expirySelect.appendChild(option);
         return;
       }
-      if (!rows.some((row) => Number(row.timestamp) === Number(state.expiry))) state.expiry = Number(rows[0].timestamp);
+      if (!rows.some((row) => Number(row.timestamp) === Number(state.expiry))) state.expiry = defaultExpiry(rows);
       rows.forEach((row) => {
         const option = document.createElement('option');
         option.value = String(row.timestamp);
-        option.textContent = `${row.label} · ${dayText(row.dte_days)}`;
+        option.textContent = `${row.label} · ${dayText(row.dte_days)}${Number(row.dte_days) >= 7 && row.timestamp === defaultExpiry(rows) ? ' · 新手推荐' : ''}`;
         option.selected = Number(row.timestamp) === Number(state.expiry);
         expirySelect.appendChild(option);
       });
@@ -536,6 +649,9 @@ export default {
 
     const renderQuote = () => {
       const row = currentInstrument();
+      setText('unit', qtyIsUsd() ? 'USDT' : unit());
+      syncQtyMode();
+      updateQtyHint();
       if (!row) {
         quoteBox.innerHTML = '<div class="ob-quote-empty">这个到期日没有可用的该类型合约。</div>';
         addBtn.disabled = true;
@@ -544,21 +660,27 @@ export default {
       addBtn.disabled = false;
       const bid = Number.isFinite(Number(row.bid)) ? fmtCoin(row.bid, unit()) : '—';
       const ask = Number.isFinite(Number(row.ask)) ? fmtCoin(row.ask, unit()) : '—';
+      const minCoin = Number(row.min_trade_amount) || meta().defaultQty;
+      const minInput = minQtyInput(row);
       quoteBox.innerHTML = `
         <div class="ob-quote-main">
-          <span>当前权利金</span>
+          <span>当前权利金（每 1 ${unit()}）</span>
           <b>${fmtCoin(row.mark, unit())}</b>
-          <small>约 ${fmtUsd(row.mark_usd)} · 买价 ${bid} / 卖价 ${ask}</small>
+          <small>约 ${fmtUsd(row.mark_usd)} · 买价 ${bid} / 卖价 ${ask}${qtyIsUsd() ? ` · 按现价 ${fmtPrice(spot())} 折算 USDT` : ''}</small>
         </div>
         <div class="ob-quote-side">
           <div><span>隐含波动率</span><b>${fmtPct(row.iv)}</b></div>
-          <div><span>最小下单</span><b>${Number(row.min_trade_amount) < 1 ? fmtNum(row.min_trade_amount, 2) : fmtNum(row.min_trade_amount, 0)} ${unit()}</b></div>
+          <div><span>最小下单</span><b>${fmtNum(minCoin, minCoin < 1 ? 2 : 0)} ${unit()}</b><small>约 ${fmtUsd(minCoin * spot())}</small></div>
         </div>`;
-      if (!state.qtyTouched || Number(qtyInput.value) < Number(row.min_trade_amount)) {
-        qtyInput.value = String(Number(row.min_trade_amount) || meta().defaultQty);
+      if (!state.qtyTouched || Number(qtyInput.value) < minInput - EPS) {
+        qtyInput.value = fmtQtyInput(minInput);
       }
-      qtyInput.step = String(meta().step);
-      setText('unit', unit());
+      qtyInput.step = qtyIsUsd() ? '1' : String(meta().step);
+      setText('unit', qtyIsUsd() ? 'USDT' : unit());
+      syncQtyMode();
+      updateQtyHint();
+      const coachApply = get('coach-apply');
+      if (coachApply) coachApply.disabled = !state.data;
     };
 
     const legLabel = (leg) => `${leg.type === 'call' ? '看涨' : '看跌'} ${fmtStrike(leg.strike)}`;
@@ -595,7 +717,8 @@ export default {
         const numbers = document.createElement('div');
         numbers.className = 'ob-leg-num';
         const qty = document.createElement('b');
-        qty.textContent = `${fmtNum(Math.abs(leg.qty), Math.abs(leg.qty) < 1 ? 2 : 0)} ${unit()}`;
+        const qtyAbs = Math.abs(leg.qty);
+        qty.textContent = `${qtyAbs.toLocaleString('zh-CN', { maximumFractionDigits: qtyAbs >= 1 ? 4 : 6, minimumFractionDigits: 0 })} ${unit()}`;
         const price = document.createElement('small');
         price.textContent = `${fmtCoin(leg.entry, unit())} · ${fmtUsd(leg.entryUsd)}`;
         numbers.append(qty, price);
@@ -620,6 +743,52 @@ export default {
       renderLegs();
       renderMetrics();
       scheduleChart();
+    };
+
+    const renderVerdict = (analysis) => {
+      const node = get('verdict-text');
+      if (!node) return;
+      if (!state.legs.length) {
+        node.textContent = '先点上面的新手向导，或自己选一个合约加到策略。';
+        return;
+      }
+      const money = (value) => (state.basis === 'coin'
+        ? `${fmtNum(value, Math.abs(value) >= 1 ? 4 : 6)} ${unit()}`
+        : fmtUsd(value));
+      const absMoney = (value) => money(Math.abs(value));
+      const hasCall = state.legs.some((leg) => leg.type === 'call');
+      const hasPut = state.legs.some((leg) => leg.type === 'put');
+      const shortCall = state.legs.some((leg) => leg.type === 'call' && leg.qty < 0);
+      const shortPut = state.legs.some((leg) => leg.type === 'put' && leg.qty < 0);
+      let view = '组合/对冲';
+      if (hasCall && hasPut) {
+        view = shortCall && shortPut ? '区间/卖方组合' : '押大波动';
+      } else if (hasCall) {
+        view = analysis.callQty > EPS ? '押看涨' : analysis.callQty < -EPS ? '卖看涨' : '看涨价差';
+      } else if (hasPut) {
+        view = analysis.putQty > EPS ? '押看跌' : analysis.putQty < -EPS ? '卖看跌' : '看跌价差';
+      }
+      const premium = analysis.netPremium;
+      const premiumText = Math.abs(premium) < EPS
+        ? '权利金接近零。'
+        : `${premium > 0 ? '你先付' : '你先收'}权利金约 ${absMoney(premium)}。`;
+      const profitText = Number.isFinite(analysis.maxProfit)
+        ? `最大盈利 ${money(analysis.maxProfit)}`
+        : '上行盈利不封顶';
+      const lossText = Number.isFinite(analysis.maxLoss)
+        ? `最大亏损 ${absMoney(analysis.maxLoss)}`
+        : '风险无上限';
+      const beText = analysis.breakevens.length
+        ? `盈亏平衡 ${analysis.breakevens.map((price) => fmtPrice(price)).join(' / ')}`
+        : '没有明确的盈亏平衡点';
+      let advice = '';
+      if (!Number.isFinite(analysis.maxLoss)) advice = ' 新手不建议重仓卖出裸期权，先用小仓位。';
+      else if (analysis.callQty > EPS && analysis.putQty > EPS) advice = ' 适合押大波动，但要同时判断方向和波动幅度。';
+      else if (analysis.callQty > EPS || analysis.putQty > EPS) advice = ' 买方风险有限，胜率取决于方向和到期时间。';
+      else if (shortCall && shortPut) advice = ' 区间收租，最大亏损封顶；价格冲出区间就会开始亏。';
+      else if (analysis.callQty < -EPS || analysis.putQty < -EPS) advice = ' 卖方收权利金，别只看收益，要先看最大亏损。';
+      else advice = ' 价差/组合的最大亏损封顶，适合新手先小仓位练习。';
+      node.textContent = `${view}：${premiumText}${profitText}，${lossText}，${beText}。${advice}`;
     };
 
     const renderMetrics = () => {
@@ -674,6 +843,7 @@ export default {
       else if (analysis.callQty < -EPS) risk.textContent = '注意：净卖出看涨，标的大涨时亏损没有上限。';
       else if (analysis.putQty < -EPS) risk.textContent = '注意：净卖出看跌，标的大跌时最大亏损有限但可能很大。';
       else risk.textContent = '盈亏平衡按到期、未计手续费计算。';
+      renderVerdict(analysis);
     };
 
     const chartScale = (value, basis) => (basis === 'coin' ? fmtAxisCoin(value, unit()) : fmtAxisUsd(value));
@@ -932,6 +1102,10 @@ export default {
       all('type').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.obType === state.type)));
       all('side').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.obSide === state.side)));
       all('basis').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.obBasis === state.basis)));
+      syncQtyMode();
+      updateQtyHint();
+      const coachApply = get('coach-apply');
+      if (coachApply) coachApply.disabled = !state.data;
     };
 
     const loadMarket = async () => {
@@ -943,7 +1117,10 @@ export default {
         state.data = data;
         if (!data?.expiries?.length) throw new Error('没有可用的期权到期日');
         if (!data.expiries.some((row) => Number(row.timestamp) === Number(state.expiry))) {
-          state.expiry = Number(data.expiries[0].timestamp);
+          const legExpiry = state.legs.length
+            ? data.expiries.find((exp) => (exp.instruments || []).some((row) => row.name === state.legs[0].instrument))
+            : null;
+          state.expiry = legExpiry ? Number(legExpiry.timestamp) : defaultExpiry(data.expiries);
         }
         if (!state.legs.length) resetStrike();
         renderAll();
@@ -978,10 +1155,14 @@ export default {
     const addLeg = () => {
       const row = currentInstrument();
       if (!row) { toast('先选一个可用的合约。', true); return; }
-      const qty = Number(qtyInput.value);
+      const rawQty = Number(qtyInput.value);
+      const qty = inputToCoin(rawQty);
       const min = Number(row.min_trade_amount) || meta().defaultQty;
-      if (!Number.isFinite(qty) || qty <= 0) { toast('数量要大于 0。', true); return; }
-      if (qty < min - EPS) { toast(`这个合约最小 ${min} ${unit()}。`, true); return; }
+      if (!Number.isFinite(rawQty) || rawQty <= 0 || qty <= 0) { toast('数量要大于 0。', true); return; }
+      if (qty < min - EPS) {
+        toast(`这个合约最小 ${fmtCoin(min, unit())}（约 ${fmtUsd(min * spot())}），先把数量调大。`, true);
+        return;
+      }
       if (qty > 1000) { toast('单条腿先限制在 1000 以内。', true); return; }
       const sign = state.side === 'long' ? 1 : -1;
       const existing = state.legs.find((leg) => leg.instrument === row.name && Math.sign(leg.qty) === sign);
@@ -998,7 +1179,7 @@ export default {
       renderStrategy();
       renderQuote();
       save();
-      toast(`${sign > 0 ? '买入' : '卖出'} ${legLabel({ type: row.type, strike: row.strike })} 已加入。`);
+      toast(`${sign > 0 ? '买入' : '卖出'} ${legLabel({ type: row.type, strike: row.strike })} ${fmtCoin(qty, unit())}${qtyIsUsd() ? `（≈ ${fmtUsd(rawQty)}）` : ''} 已加入。`);
     };
 
     const applyPreset = (key) => {
@@ -1014,8 +1195,9 @@ export default {
       const lowerPut = atmPut ? [...puts].reverse().find((row) => row.strike < atmPut.strike) : null;
       const otmCall = higherCall || calls.find((row) => row.strike > (atmCall?.strike || S));
       const otmPut = lowerPut || [...puts].reverse().find((row) => row.strike < (atmPut?.strike || S));
-      const qty = Number(qtyInput.value) || meta().defaultQty;
-      if (!Number.isFinite(qty) || qty <= 0) { toast('数量要大于 0。', true); return; }
+      const rawQty = Number(qtyInput.value) || 0;
+      const qty = inputToCoin(rawQty);
+      if (!Number.isFinite(rawQty) || rawQty <= 0 || qty <= 0) { toast('数量要大于 0。', true); return; }
       if (qty > 1000) { toast('单条腿先限制在 1000 以内。', true); return; }
       let legs = [];
       if (key === 'long_call' && atmCall) legs = [makeLeg(atmCall, qty)];
@@ -1026,10 +1208,26 @@ export default {
       else if (key === 'bear_put' && atmPut && lowerPut) legs = [makeLeg(atmPut, qty), makeLeg(lowerPut, -qty)];
       else if (key === 'straddle' && atmCall && atmPut) legs = [makeLeg(atmCall, qty), makeLeg(atmPut, qty)];
       else if (key === 'strangle' && otmCall && otmPut) legs = [makeLeg(otmCall, qty), makeLeg(otmPut, qty)];
-      else if (key === 'ratio_call' && atmCall && higherCall) legs = [makeLeg(atmCall, qty), makeLeg(higherCall, -2 * qty)];
+      else if (key === 'iron_condor') {
+        const shortPut = [...puts].reverse().find((row) => row.strike < S);
+        const longPut = shortPut ? [...puts].reverse().find((row) => row.strike < shortPut.strike) : null;
+        const shortCall = calls.find((row) => row.strike > S);
+        const longCall = shortCall ? calls.find((row) => row.strike > shortCall.strike) : null;
+        if (shortPut && longPut && shortCall && longCall) {
+          legs = [
+            makeLeg(longPut, qty),
+            makeLeg(shortPut, -qty),
+            makeLeg(shortCall, -qty),
+            makeLeg(longCall, qty),
+          ];
+        }
+      } else if (key === 'ratio_call' && atmCall && higherCall) legs = [makeLeg(atmCall, qty), makeLeg(higherCall, -2 * qty)];
       if (!legs.length) { toast('这个到期日缺少可用的合约，换一个到期日试试。', true); return; }
       const belowMin = legs.find((leg) => Math.abs(leg.qty) < leg.minTrade - EPS);
-      if (belowMin) { toast(`这个合约最小 ${belowMin.minTrade} ${unit()}，先把数量调大。`, true); return; }
+      if (belowMin) {
+        toast(`这个合约最小 ${fmtCoin(belowMin.minTrade, unit())}（约 ${fmtUsd(belowMin.minTrade * spot())}），先把数量调大。`, true);
+        return;
+      }
       state.legs = legs;
       state.qtyTouched = true;
       renderStrategy();
@@ -1047,7 +1245,7 @@ export default {
       state.strike = null;
       state.legs = [];
       state.qtyTouched = false;
-      qtyInput.value = String(meta().defaultQty);
+      qtyInput.value = '';
       loadMarket();
     };
 
@@ -1058,13 +1256,14 @@ export default {
       renderStrikes();
       renderQuote();
       scheduleChart();
+      save();
     });
     strikeSelect.addEventListener('change', () => {
       state.strike = Number(strikeSelect.value);
       state.qtyTouched = false;
       renderQuote();
     });
-    qtyInput.addEventListener('input', () => { state.qtyTouched = true; });
+    qtyInput.addEventListener('input', () => { state.qtyTouched = true; updateQtyHint(); });
     addBtn.addEventListener('click', addLeg);
     get('refresh').addEventListener('click', () => loadMarket());
     get('clear').addEventListener('click', () => {
@@ -1077,6 +1276,7 @@ export default {
     all('currency').forEach((button) => button.addEventListener('click', () => changeCurrency(button.dataset.obCurrency)));
     all('type').forEach((button) => button.addEventListener('click', () => {
       state.type = button.dataset.obType;
+      all('type').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.obType === state.type)));
       state.strike = null;
       resetStrike();
       renderStrikes();
@@ -1093,6 +1293,39 @@ export default {
       renderMetrics();
       scheduleChart();
     }));
+    all('qty-mode').forEach((button) => button.addEventListener('click', () => {
+      const mode = button.dataset.obQtyMode;
+      if (mode !== 'coin' && mode !== 'usd') return;
+      if (mode === state.qtyMode) return;
+      const coin = inputToCoin(qtyInput.value);
+      state.qtyMode = mode;
+      qtyInput.value = coin > 0 ? fmtQtyInput(coinToInput(coin)) : fmtQtyInput(minQtyInput(currentInstrument()));
+      state.qtyTouched = true;
+      renderQuote();
+      save();
+    }));
+
+    all('view').forEach((button) => button.addEventListener('click', () => {
+      const recommendation = COACH[button.dataset.obView];
+      if (!recommendation) return;
+      state.coachPreset = recommendation.preset;
+      all('view').forEach((item) => item.setAttribute('aria-pressed', String(item.dataset.obView === button.dataset.obView)));
+      get('coach-card').hidden = false;
+      setText('coach-title', recommendation.title);
+      setText('coach-badge', recommendation.badge);
+      setText('coach-text', recommendation.text);
+      get('coach-apply').disabled = !state.data;
+    }));
+    get('coach-dismiss').addEventListener('click', () => {
+      state.coachPreset = null;
+      get('coach-card').hidden = true;
+      all('view').forEach((item) => item.setAttribute('aria-pressed', 'false'));
+    });
+    get('coach-apply').addEventListener('click', () => {
+      if (!state.coachPreset) return;
+      applyPreset(state.coachPreset);
+    });
+
     element.querySelectorAll('[data-ob-preset]').forEach((button) => {
       button.addEventListener('click', () => applyPreset(button.dataset.obPreset));
     });
