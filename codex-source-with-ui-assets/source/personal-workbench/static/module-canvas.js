@@ -795,6 +795,10 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
   media.addEventListener('change', onProfile);
   const onResize = () => syncGridPattern();
   window.addEventListener('resize', onResize);
+  // 模块背景色是按主题写进内联变量的；主题切换后必须重算，
+  // 否则从黑夜切回白天会留下深色卡片和深色文字。
+  const onTheme = () => { if (!disposed) render(); };
+  window.addEventListener('wb-theme-applied', onTheme);
   load();
 
   return () => {
@@ -802,6 +806,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     gestureCancel?.();
     media.removeEventListener('change', onProfile);
     window.removeEventListener('resize', onResize);
+    window.removeEventListener('wb-theme-applied', onTheme);
     toolbar.removeEventListener('click', action);
     grid.removeEventListener('click', action);
     grid.removeEventListener('pointerdown', beginGesture);

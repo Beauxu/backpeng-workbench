@@ -1339,3 +1339,9 @@ textarea.ms-input {
     padding: 14px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* 夜间模式：模块卡跟随骨架的深色表面，避免白底 + 白字。 */
+html[data-wb-theme="night"] .module-tile {
+  --module-bg: var(--wb-surface);
+  border-color: var(--wb-line);
+}

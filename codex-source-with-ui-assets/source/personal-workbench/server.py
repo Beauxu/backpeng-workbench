@@ -39,6 +39,7 @@ from control import events, presence
 from control.gateway import route_control
 from services import settings as settings_service
 from services import calculators as calculators_service
+from services import options as options_service
 from services import trading as trading_service
 from services import tasks as tasks_service
 from services import ekko_chat
@@ -829,6 +830,30 @@ def initialize_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_shift_days ON shift_days(identity_id, day);
             CREATE INDEX IF NOT EXISTS idx_customers_node ON customers(identity_id, node_id);
         """)
+        # 总览模块没有身份，module_data.identity_id 必须允许 NULL。
+        # 老库的该列是 NOT NULL，直接写入会触发 IntegrityError 并断开连接。
+        module_data_columns = conn.execute("PRAGMA table_info(module_data)").fetchall()
+        identity_column = next((row for row in module_data_columns if row[1] == "identity_id"), None)
+        if identity_column and identity_column[3]:
+            conn.execute("ALTER TABLE module_data RENAME TO module_data_old")
+            conn.execute(
+                """
+                CREATE TABLE module_data (
+                    instance_id TEXT PRIMARY KEY,
+                    identity_id INTEGER REFERENCES identities(id) ON DELETE CASCADE,
+                    data TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO module_data(instance_id, identity_id, data, updated_at)
+                SELECT instance_id, identity_id, data, updated_at FROM module_data_old
+                """
+            )
+            conn.execute("DROP TABLE module_data_old")
+            print("[workbench] migrated module_data.identity_id to nullable", flush=True)
         toolbox_columns = {row[1] for row in conn.execute("PRAGMA table_info(toolbox_items)")}
         for column in ("external_url", "external_id", "external_owner"):
             if column not in toolbox_columns:
@@ -2073,6 +2098,17 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             if path == "/api/modules":
                 self.send_json(200, {"api_version": 1, "modules": discover_modules()})
+                return
+            if path == "/api/options/market":
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                currency = (params.get("currency", ["BTC"])[0] or "BTC").strip().upper()
+                if currency not in {"BTC", "ETH"}:
+                    self.send_json(400, {"ok": False, "error": "只支持 BTC 或 ETH 期权"})
+                    return
+                try:
+                    self.send_json(200, options_service.market(currency))
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": f"Deribit 行情暂不可用：{str(exc)[:200]}"})
                 return
             if path == "/api/trading/quotes":
                 params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)

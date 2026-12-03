@@ -1,0 +1,16 @@
+{
+  "id": "options-builder",
+  "name": "期权策略模拟器",
+  "version": "1.2.0",
+  "category": "交易",
+  "description": "Deribit BTC/ETH 期权沙盘：中文界面选择到期日、行权价和买卖方向，实时画出到期盈亏、最大盈亏、盈亏平衡与盈亏比；支持多腿和常用组合，只读公共行情，不下单。",
+  "kind": "card",
+  "api_version": 2,
+  "surface": ["identity", "overview"],
+  "multiple": false,
+  "default_size": { "w": 24, "h": 38 },
+  "min_size": { "w": 12, "h": 24 },
+  "entry": "module.js",
+  "style": "module.css",
+  "icon": "progress"
+}
