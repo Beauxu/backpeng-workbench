@@ -348,6 +348,7 @@ export default {
             <div class="ob-leg-list" data-ob-legs>
               <p class="ob-empty-line">还没有腿。选一个合约，或直接套用上面的组合。</p>
             </div>
+            <p class="ob-leg-tip">每条腿可独立拖滑块或直接填数量，不校验最小下单。</p>
           </section>
         </aside>
 
@@ -462,7 +463,6 @@ export default {
     const currentInstrument = () => currentInstruments().find((row) => row.type === state.type && Math.abs(Number(row.strike) - Number(state.strike)) < 1e-6) || null;
     const spot = () => Number(state.data?.index_price) || 0;
     const unit = () => meta().unit;
-    const minTrade = () => Number(currentInstrument()?.min_trade_amount) || meta().defaultQty;
     const qtyIsUsd = () => state.qtyMode === 'usd';
     const inputToCoin = (value) => {
       const n = Number(value);
@@ -475,11 +475,6 @@ export default {
       if (!Number.isFinite(n) || n <= 0) return 0;
       return qtyIsUsd() ? n * spot() : n;
     };
-    const minQtyInput = (row) => {
-      const min = Number(row?.min_trade_amount) || meta().defaultQty;
-      if (!qtyIsUsd()) return min;
-      return spot() > 0 ? Math.max(1, Math.ceil(min * spot())) : min;
-    };
     const fmtQtyInput = (value) => {
       const n = Number(value);
       if (!Number.isFinite(n) || n <= 0) return '';
@@ -490,17 +485,15 @@ export default {
       const hint = get('qty-hint');
       if (!hint) return;
       const S = spot();
-      const row = currentInstrument();
-      const min = Number(row?.min_trade_amount) || meta().defaultQty;
       if (!S) {
         hint.textContent = '行情加载后自动折算。';
         return;
       }
       const coin = inputToCoin(qtyInput.value);
       if (qtyIsUsd()) {
-        hint.textContent = `USDT 名义 ≈ ${fmtCoin(coin, unit())} · 最小 ${fmtCoin(min, unit())}（约 ${fmtUsd(min * S)}）`;
+        hint.textContent = `USDT 名义 ≈ ${fmtCoin(coin, unit())} · 数量可自由填`;
       } else {
-        hint.textContent = `≈ ${fmtUsd(coin * S)} 名义 · 最小 ${fmtCoin(min, unit())}`;
+        hint.textContent = `≈ ${fmtUsd(coin * S)} 名义 · 数量可自由填`;
       }
     };
     const syncQtyMode = () => {
@@ -660,8 +653,6 @@ export default {
       addBtn.disabled = false;
       const bid = Number.isFinite(Number(row.bid)) ? fmtCoin(row.bid, unit()) : '—';
       const ask = Number.isFinite(Number(row.ask)) ? fmtCoin(row.ask, unit()) : '—';
-      const minCoin = Number(row.min_trade_amount) || meta().defaultQty;
-      const minInput = minQtyInput(row);
       quoteBox.innerHTML = `
         <div class="ob-quote-main">
           <span>当前权利金（每 1 ${unit()}）</span>
@@ -670,12 +661,12 @@ export default {
         </div>
         <div class="ob-quote-side">
           <div><span>隐含波动率</span><b>${fmtPct(row.iv)}</b></div>
-          <div><span>最小下单</span><b>${fmtNum(minCoin, minCoin < 1 ? 2 : 0)} ${unit()}</b><small>约 ${fmtUsd(minCoin * spot())}</small></div>
+          <div><span>数量规则</span><b>自由输入</b><small>不校验最小下单</small></div>
         </div>`;
-      if (!state.qtyTouched || Number(qtyInput.value) < minInput - EPS) {
-        qtyInput.value = fmtQtyInput(minInput);
+      if (!state.qtyTouched || !Number(qtyInput.value)) {
+        qtyInput.value = fmtQtyInput(meta().defaultQty);
       }
-      qtyInput.step = qtyIsUsd() ? '1' : String(meta().step);
+      qtyInput.step = 'any';
       setText('unit', qtyIsUsd() ? 'USDT' : unit());
       syncQtyMode();
       updateQtyHint();
@@ -696,14 +687,26 @@ export default {
         legsBox.appendChild(emptyLine);
         return;
       }
+      const formatLegQty = (value) => {
+        const n = Math.abs(Number(value));
+        return `${n.toLocaleString('zh-CN', { maximumFractionDigits: n >= 1 ? 4 : 6, minimumFractionDigits: 0 })} ${unit()}`;
+      };
+      const inputQty = (value) => {
+        const n = Number(value);
+        return Number.isFinite(n) && n > 0 ? String(Number(n.toFixed(8))) : '';
+      };
+
       state.legs.forEach((leg) => {
         const row = document.createElement('div');
         row.className = `ob-leg ${leg.qty > 0 ? 'is-buy' : 'is-sell'}`;
 
+        const body = document.createElement('div');
+        body.className = 'ob-leg-row';
+
         const side = document.createElement('span');
         side.className = 'ob-leg-side';
         side.textContent = leg.qty > 0 ? '买' : '卖';
-        row.appendChild(side);
+        body.appendChild(side);
 
         const main = document.createElement('div');
         main.className = 'ob-leg-main';
@@ -712,17 +715,16 @@ export default {
         const code = document.createElement('small');
         code.textContent = leg.instrument;
         main.append(title, code);
-        row.appendChild(main);
+        body.appendChild(main);
 
         const numbers = document.createElement('div');
         numbers.className = 'ob-leg-num';
         const qty = document.createElement('b');
-        const qtyAbs = Math.abs(leg.qty);
-        qty.textContent = `${qtyAbs.toLocaleString('zh-CN', { maximumFractionDigits: qtyAbs >= 1 ? 4 : 6, minimumFractionDigits: 0 })} ${unit()}`;
+        qty.textContent = formatLegQty(leg.qty);
         const price = document.createElement('small');
         price.textContent = `${fmtCoin(leg.entry, unit())} · ${fmtUsd(leg.entryUsd)}`;
         numbers.append(qty, price);
-        row.appendChild(numbers);
+        body.appendChild(numbers);
 
         const del = document.createElement('button');
         del.type = 'button';
@@ -734,7 +736,73 @@ export default {
           renderStrategy();
           save();
         });
-        row.appendChild(del);
+        body.appendChild(del);
+        row.appendChild(body);
+
+        const tune = document.createElement('div');
+        tune.className = 'ob-leg-tune';
+        const range = document.createElement('input');
+        range.type = 'range';
+        range.className = 'ob-leg-range';
+        const rangeBounds = (abs) => {
+          const max = Math.max(0.001, abs * 5);
+          return [Math.max(0.000001, max / 1000), max];
+        };
+        const [rangeMin, rangeMax] = rangeBounds(Math.abs(leg.qty));
+        range.min = String(rangeMin);
+        range.max = String(rangeMax);
+        range.step = 'any';
+        range.value = String(Math.abs(leg.qty));
+        range.setAttribute('aria-label', `${legLabel(leg)} 数量`);
+        const editor = document.createElement('input');
+        editor.type = 'number';
+        editor.className = 'ob-leg-qty';
+        editor.min = '0';
+        editor.step = 'any';
+        editor.inputMode = 'decimal';
+        editor.value = inputQty(Math.abs(leg.qty));
+        editor.setAttribute('aria-label', `${legLabel(leg)} 数量，可自由输入`);
+        const sizeUnit = document.createElement('span');
+        sizeUnit.textContent = unit();
+        tune.append(range, editor, sizeUnit);
+        row.appendChild(tune);
+
+        const applyQty = (value, { saveNow = false, syncInput = true, syncRange = true } = {}) => {
+          const abs = Number(value);
+          if (!Number.isFinite(abs) || abs <= 0) return false;
+          leg.qty = (leg.qty < 0 ? -1 : 1) * abs;
+          qty.textContent = formatLegQty(abs);
+          if (syncInput && Number(editor.value) !== abs) editor.value = inputQty(abs);
+          if (syncRange) {
+            const [nextMin, nextMax] = rangeBounds(abs);
+            range.min = String(nextMin);
+            range.max = String(nextMax);
+            range.value = String(abs);
+          }
+          renderMetrics();
+          scheduleChart();
+          if (saveNow) save();
+          return true;
+        };
+
+        range.addEventListener('input', () => {
+          const abs = Number(Number(range.value).toFixed(8));
+          applyQty(abs, { saveNow: true, syncInput: true, syncRange: false });
+        });
+        editor.addEventListener('input', () => {
+          applyQty(editor.value, { saveNow: false, syncInput: false, syncRange: true });
+        });
+        editor.addEventListener('change', () => {
+          const abs = Number(editor.value);
+          if (!(abs > 0)) {
+            state.legs = state.legs.filter((item) => item.id !== leg.id);
+            renderStrategy();
+            save();
+            return;
+          }
+          applyQty(abs, { saveNow: true, syncInput: false, syncRange: true });
+        });
+
         legsBox.appendChild(row);
       });
     };
@@ -1157,13 +1225,7 @@ export default {
       if (!row) { toast('先选一个可用的合约。', true); return; }
       const rawQty = Number(qtyInput.value);
       const qty = inputToCoin(rawQty);
-      const min = Number(row.min_trade_amount) || meta().defaultQty;
       if (!Number.isFinite(rawQty) || rawQty <= 0 || qty <= 0) { toast('数量要大于 0。', true); return; }
-      if (qty < min - EPS) {
-        toast(`这个合约最小 ${fmtCoin(min, unit())}（约 ${fmtUsd(min * spot())}），先把数量调大。`, true);
-        return;
-      }
-      if (qty > 1000) { toast('单条腿先限制在 1000 以内。', true); return; }
       const sign = state.side === 'long' ? 1 : -1;
       const existing = state.legs.find((leg) => leg.instrument === row.name && Math.sign(leg.qty) === sign);
       if (existing) {
@@ -1198,7 +1260,6 @@ export default {
       const rawQty = Number(qtyInput.value) || 0;
       const qty = inputToCoin(rawQty);
       if (!Number.isFinite(rawQty) || rawQty <= 0 || qty <= 0) { toast('数量要大于 0。', true); return; }
-      if (qty > 1000) { toast('单条腿先限制在 1000 以内。', true); return; }
       let legs = [];
       if (key === 'long_call' && atmCall) legs = [makeLeg(atmCall, qty)];
       else if (key === 'long_put' && atmPut) legs = [makeLeg(atmPut, qty)];
@@ -1223,11 +1284,6 @@ export default {
         }
       } else if (key === 'ratio_call' && atmCall && higherCall) legs = [makeLeg(atmCall, qty), makeLeg(higherCall, -2 * qty)];
       if (!legs.length) { toast('这个到期日缺少可用的合约，换一个到期日试试。', true); return; }
-      const belowMin = legs.find((leg) => Math.abs(leg.qty) < leg.minTrade - EPS);
-      if (belowMin) {
-        toast(`这个合约最小 ${fmtCoin(belowMin.minTrade, unit())}（约 ${fmtUsd(belowMin.minTrade * spot())}），先把数量调大。`, true);
-        return;
-      }
       state.legs = legs;
       state.qtyTouched = true;
       renderStrategy();
@@ -1299,7 +1355,7 @@ export default {
       if (mode === state.qtyMode) return;
       const coin = inputToCoin(qtyInput.value);
       state.qtyMode = mode;
-      qtyInput.value = coin > 0 ? fmtQtyInput(coinToInput(coin)) : fmtQtyInput(minQtyInput(currentInstrument()));
+      qtyInput.value = coin > 0 ? fmtQtyInput(coinToInput(coin)) : fmtQtyInput(meta().defaultQty);
       state.qtyTouched = true;
       renderQuote();
       save();

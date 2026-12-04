@@ -582,7 +582,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: 184px;
+  max-height: 280px;
   overflow: auto;
 }
 
@@ -595,12 +595,100 @@
 
 .ob-leg {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 7px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 7px 5px;
   border: 1px solid var(--wb-line-soft);
   border-radius: 9px;
   background: var(--wb-surface);
+}
+
+.ob-leg-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ob-leg-tune {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 29px;
+}
+
+.ob-leg-range {
+  flex: 1;
+  min-width: 36px;
+  height: 14px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ob-leg-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--wb-line);
+}
+
+.ob-leg-range::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: 2px solid var(--wb-accent);
+  border-radius: 50%;
+  background: var(--wb-surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 14%);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ob-leg-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--wb-line);
+}
+
+.ob-leg-range::-moz-range-thumb {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--wb-accent);
+  border-radius: 50%;
+  background: var(--wb-surface);
+}
+
+.ob-leg-qty {
+  flex: none;
+  width: 58px;
+  padding: 2px 4px;
+  border: 1px solid var(--wb-line-soft);
+  border-radius: 5px;
+  background: var(--wb-surface-soft);
+  color: var(--wb-ink-strong);
+  font-family: "SF Mono", "Cascadia Code", Consolas, monospace;
+  font-size: 9px;
+  text-align: right;
+}
+
+.ob-leg-qty:focus {
+  border-color: var(--wb-accent);
+  outline: none;
+}
+
+.ob-leg-tune > span {
+  flex: none;
+  color: var(--wb-muted);
+  font-size: 8px;
+}
+
+.ob-leg-tip {
+  margin: 5px 2px 0;
+  color: var(--wb-muted);
+  font-size: 8px;
+  line-height: 1.45;
 }
 
 .ob-leg-side {
@@ -917,9 +1005,14 @@
 }
 
 @media (max-width: 1050px) {
-  .ob-body { grid-template-columns: 1fr; }
+  .ob-body {
+    grid-template-columns: 1fr;
+    grid-auto-rows: max-content;
+    align-content: start;
+    flex: none;
+  }
   .ob-builder { overflow: visible; }
-  .ob-leg-list { max-height: none; }
+  .ob-leg-list { max-height: 280px; }
   .ob-chart-card { min-height: 320px; }
 }
 
