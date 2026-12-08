@@ -561,6 +561,26 @@ html[data-wb-theme="night-garden"] .mail-card { color-scheme: dark; }
 .mail-test-status { font-size: 11px; color: var(--mail-muted); min-width: 0; }
 .mail-foot-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
+/* 翻译服务设置：key 只进加密表，界面只显示来源与尾号 */
+.mail-translation-settings { border-top: 7px solid var(--mail-line-soft); }
+.mail-translation-settings .mail-panel-head { border-bottom: 0; padding-bottom: 4px; }
+.mail-panel-head small { margin-left: auto; font-size: 10px; color: var(--mail-muted); }
+.mail-translation-note { margin: 0 14px 4px; color: var(--mail-muted); font-size: 11px; line-height: 1.55; }
+.mail-translation-provider { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--mail-line-soft); }
+.mail-translation-provider-head { display: flex; align-items: center; gap: 8px; }
+.mail-translation-provider-head strong { font-size: 12px; color: var(--mail-ink-strong); }
+.mail-translation-badge { margin-left: auto; padding: 2px 7px; border-radius: 999px; background: var(--mail-input); color: var(--mail-muted); font-size: 10px; font-weight: 650; }
+.mail-translation-badge.is-on { background: var(--mail-accent-soft); color: var(--mail-accent-strong); }
+.mail-translation-badge.is-error { background: rgba(190, 62, 62, .1); color: #b43b3b; }
+.mail-card .mail-translation-provider .module-input { border: 1px solid var(--mail-line); border-radius: 9px; background: var(--mail-input); color: var(--mail-ink); }
+.mail-card .mail-translation-provider .module-input::placeholder { color: var(--mail-muted); }
+.mail-translation-region { display: flex; align-items: center; gap: 8px; }
+.mail-translation-region .module-input { flex: 1; min-width: 0; }
+.mail-translation-region span { flex: none; color: var(--mail-muted); font-size: 10px; white-space: nowrap; }
+.mail-translation-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.mail-translation-clear { margin-right: auto; color: #b43b3b; }
+.mail-translation-actions .module-primary-button { min-height: 30px; padding: 0 13px; }
+
 @media (max-width: 760px) {
   .mail-app { grid-template-columns: 1fr; min-height: 500px; }
   .mail-rail {

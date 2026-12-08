@@ -660,6 +660,12 @@ def initialize_db() -> None:
                 last_error TEXT,
                 last_success_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS translation_credentials (
+                provider TEXT PRIMARY KEY,
+                secret_encrypted BLOB NOT NULL,
+                config_json TEXT NOT NULL DEFAULT '{}',
+                updated_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS notifications (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 event_type TEXT NOT NULL,
@@ -2248,6 +2254,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/mail/accounts":
                 self.mail_accounts_list()
                 return
+            if path == "/api/mail/translation-settings":
+                self.mail_translation_settings()
+                return
             if path == "/api/mail/inbox":
                 self.mail_inbox()
                 return
@@ -2655,6 +2664,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.mail_account_add(data)
         elif path == "/api/mail/test":
             self.mail_test(data)
+        elif path == "/api/mail/translation-test":
+            self.mail_translation_test(data)
         elif path == "/api/mail/translate":
             self.mail_translate(data)
         elif path == "/api/mail/send":
@@ -2761,6 +2772,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(400, "Invalid customer id.")
                 return
             self.customer_edit(customer_id, data)
+            return
+        elif path == "/api/mail/translation-settings":
+            self.mail_translation_settings_save(data)
             return
         elif path.startswith("/api/mail/accounts/"):
             try:
@@ -2910,6 +2924,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             with db_connect() as conn:
                 customers_service.delete_customer(conn, customer_id)
             self.send_json(200, {"ok": True})
+            return
+        if path == "/api/mail/translation-settings":
+            self.mail_translation_settings_delete()
             return
         if path.startswith("/api/mail/accounts/"):
             try:
@@ -4317,6 +4334,105 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         except mail_service.MailError as exc:
             self.send_error_json(502, str(exc))
 
+    def _translation_settings_payload(self) -> dict:
+        with db_connect() as conn:
+            translation_service.ensure_schema(conn)
+            return translation_service.public_credentials(conn, fernet=get_fernet())
+
+    def mail_translation_settings(self):
+        try:
+            self.send_json(200, {"ok": True, **self._translation_settings_payload()})
+        except (sqlite3.Error, OSError, ValueError) as exc:
+            self.send_error_json(500, f"读取翻译设置失败：{exc}")
+
+    def mail_translation_settings_save(self, data: dict):
+        provider = str(data.get("provider") or "").strip()
+        if provider not in translation_service.CREDENTIAL_PROVIDERS:
+            self.send_error_json(400, "不支持的翻译服务。")
+            return
+        config = {key: data.get(key) for key in ("region", "endpoint") if key in data}
+        try:
+            fernet = get_fernet()
+            with db_connect() as conn:
+                translation_service.ensure_schema(conn)
+                translation_service.save_credential(
+                    conn,
+                    provider,
+                    str(data.get("api_key") or ""),
+                    fernet=fernet,
+                    config=config,
+                )
+                payload = translation_service.public_credentials(conn, fernet=fernet)
+        except ValueError as exc:
+            self.send_error_json(400, str(exc))
+            return
+        except (sqlite3.Error, OSError) as exc:
+            self.send_error_json(500, f"保存翻译设置失败：{exc}")
+            return
+        self.send_json(200, {"ok": True, **payload})
+
+    def mail_translation_settings_delete(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        provider = str((query.get("provider") or [""])[0]).strip()
+        if provider not in translation_service.CREDENTIAL_PROVIDERS:
+            self.send_error_json(400, "不支持的翻译服务。")
+            return
+        try:
+            fernet = get_fernet()
+            with db_connect() as conn:
+                translation_service.ensure_schema(conn)
+                removed = translation_service.delete_credential(conn, provider)
+                payload = translation_service.public_credentials(conn, fernet=fernet)
+        except ValueError as exc:
+            self.send_error_json(400, str(exc))
+            return
+        except (sqlite3.Error, OSError) as exc:
+            self.send_error_json(500, f"清除翻译设置失败：{exc}")
+            return
+        self.send_json(200, {"ok": True, "removed": removed, **payload})
+
+    def mail_translation_test(self, data: dict):
+        provider = str(data.get("provider") or "").strip()
+        if provider not in translation_service.CREDENTIAL_PROVIDERS:
+            self.send_error_json(400, "不支持的翻译服务。")
+            return
+        try:
+            with db_connect() as conn:
+                translation_service.ensure_schema(conn)
+                env = translation_service.credential_env(conn, fernet=get_fernet())
+            # 允许在保存前测试输入框里的新 key；不落库。
+            test_key = str(data.get("api_key") or "").strip()
+            test_region = str(data.get("region") or "").strip()
+            if provider == "azure":
+                if test_key:
+                    env["AZURE_TRANSLATOR_KEY"] = test_key
+                if test_region:
+                    env["AZURE_TRANSLATOR_REGION"] = test_region
+                elif test_key:
+                    env.pop("AZURE_TRANSLATOR_REGION", None)
+            elif provider == "deepl" and test_key:
+                env["DEEPL_API_KEY"] = test_key
+            providers = [p for p in translation_service.build_providers(env) if p.id == provider]
+            if not providers:
+                self.send_error_json(400, "这个翻译服务还没有配置 key。")
+                return
+            result = translation_service.translate_email(
+                "Hello", "This is a test email.", "zh-CN", providers=providers, env=env
+            )
+        except translation_service.TranslationError as exc:
+            self.send_error_json(502, str(exc))
+            return
+        except (sqlite3.Error, OSError) as exc:
+            self.send_error_json(500, f"测试翻译服务失败：{exc}")
+            return
+        self.send_json(200, {
+            "ok": True,
+            "provider": result.provider,
+            "provider_label": result.provider_label,
+            "subject": result.subject,
+            "body": result.body,
+        })
+
     def mail_translate(self, data: dict):
         """免费翻译优先（Google/Azure/DeepL/MyMemory），最后用 AI 兜底。"""
         subject = str(data.get("subject") or "").strip()[:500]
@@ -4337,8 +4453,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         try:
             with db_connect() as conn:
                 translation_service.ensure_schema(conn)
+                env = translation_service.credential_env(conn, fernet=get_fernet())
                 result = translation_service.translate_email(
-                    subject, text, target, conn=conn
+                    subject, text, target, conn=conn, env=env
                 )
         except translation_service.AllProvidersFailed as exc:
             try:

@@ -9,10 +9,12 @@ The chain is deliberately ordered by cost and availability:
 5. The caller may fall back to its configured AI model after these fail.
 
 No self-hosted translation engine is included: the target machine is too small for
-Argos/LibreTranslate models.  Provider keys are read from the process environment so
-they never live in the SQLite database or the repository.
+Argos/LibreTranslate models.  Provider keys are read from the encrypted
+``translation_credentials`` table, with process environment values kept as a
+fallback for deployments that still use ``AZURE_TRANSLATOR_KEY`` / ``DEEPL_API_KEY``.
 
-The SQLite tables only store counters/cooldowns, never email text or keys.
+The SQLite tables store counters/cooldowns and encrypted credentials, never email
+text or plaintext keys.
 """
 from __future__ import annotations
 
@@ -75,6 +77,11 @@ MYMEMORY_ENDPOINT = "https://api.mymemory.translated.net/get"
 AZURE_DEFAULT_ENDPOINT = "https://api.cognitive.microsofttranslator.com"
 DEEPL_FREE_ENDPOINT = "https://api-free.deepl.com/v2/translate"
 DEEPL_PRO_ENDPOINT = "https://api.deepl.com/v2/translate"
+
+CREDENTIAL_PROVIDERS = {
+    "azure": "Azure Translator",
+    "deepl": "DeepL",
+}
 
 
 class TranslationError(Exception):
@@ -146,9 +153,209 @@ def ensure_schema(conn) -> None:
             last_error TEXT,
             last_success_at TEXT
         );
+        CREATE TABLE IF NOT EXISTS translation_credentials (
+            provider TEXT PRIMARY KEY,
+            secret_encrypted BLOB NOT NULL,
+            config_json TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT NOT NULL
+        );
         """
     )
     conn.commit()
+
+
+def _credential_rows(conn) -> dict:
+    if conn is None:
+        return {}
+    return {
+        row["provider"]: row
+        for row in conn.execute(
+            "SELECT provider,secret_encrypted,config_json,updated_at FROM translation_credentials"
+        ).fetchall()
+    }
+
+
+def _credential_config(row) -> dict:
+    try:
+        value = json.loads(row["config_json"] or "{}")
+        return value if isinstance(value, dict) else {}
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return {}
+
+
+def _decrypt_credential(fernet, row) -> str | None:
+    try:
+        return fernet.decrypt(row["secret_encrypted"]).decode("utf-8")
+    except Exception:
+        return None
+
+
+def public_credentials(conn, *, fernet, base_env: dict | None = None) -> dict:
+    """Return non-secret provider state for the settings UI.
+
+    The API must never receive a full key.  A configured key is represented by
+    ``configured`` plus its last four characters so the user can recognise it.
+    """
+    base_env = dict(os.environ if base_env is None else base_env)
+    rows = _credential_rows(conn)
+    providers: dict[str, dict] = {}
+    for provider, label in CREDENTIAL_PROVIDERS.items():
+        item = {
+            "id": provider,
+            "label": label,
+            "configured": False,
+            "source": None,
+            "hint": "",
+            "region": "",
+            "updated_at": "",
+            "error": "",
+        }
+        row = rows.get(provider)
+        if row is not None:
+            item["source"] = "settings"
+            item["updated_at"] = str(row["updated_at"] or "")
+            config = _credential_config(row)
+            item["region"] = str(config.get("region") or "")
+            secret = _decrypt_credential(fernet, row)
+            if secret is None:
+                item["error"] = "密钥读取失败，请重新保存。"
+            elif not secret:
+                item["error"] = "密钥为空，请重新保存。"
+            else:
+                item["configured"] = True
+                item["hint"] = secret[-4:] if len(secret) >= 4 else "已配置"
+        else:
+            env_key = ""
+            if provider == "azure":
+                env_key = str(base_env.get("AZURE_TRANSLATOR_KEY") or "").strip()
+                item["region"] = str(base_env.get("AZURE_TRANSLATOR_REGION") or "").strip()
+            elif provider == "deepl":
+                env_key = str(base_env.get("DEEPL_API_KEY") or "").strip()
+            if env_key:
+                item["configured"] = True
+                item["source"] = "environment"
+                item["hint"] = "环境变量"
+        providers[provider] = item
+    return {"providers": providers}
+
+
+def credential_env(conn, *, fernet, base_env: dict | None = None) -> dict:
+    """Merge decrypted database credentials over the process environment.
+
+    Database settings always win over environment variables for the same
+    provider.  If a stored key cannot be decrypted, the environment key for that
+    provider is removed rather than silently using a stale credential.
+    """
+    env = dict(os.environ if base_env is None else base_env)
+    for provider, row in _credential_rows(conn).items():
+        if provider not in CREDENTIAL_PROVIDERS:
+            continue
+        secret = _decrypt_credential(fernet, row)
+        config = _credential_config(row)
+        if provider == "azure":
+            if not secret:
+                env.pop("AZURE_TRANSLATOR_KEY", None)
+                env.pop("AZURE_TRANSLATOR_REGION", None)
+                env.pop("AZURE_TRANSLATOR_ENDPOINT", None)
+                continue
+            env["AZURE_TRANSLATOR_KEY"] = secret
+            region = str(config.get("region") or "").strip()
+            if region:
+                env["AZURE_TRANSLATOR_REGION"] = region
+            else:
+                env.pop("AZURE_TRANSLATOR_REGION", None)
+            endpoint = str(config.get("endpoint") or "").strip()
+            if endpoint:
+                env["AZURE_TRANSLATOR_ENDPOINT"] = endpoint
+            else:
+                env.pop("AZURE_TRANSLATOR_ENDPOINT", None)
+        elif provider == "deepl":
+            if not secret:
+                env.pop("DEEPL_API_KEY", None)
+                env.pop("DEEPL_API_URL", None)
+                continue
+            env["DEEPL_API_KEY"] = secret
+            endpoint = str(config.get("endpoint") or "").strip()
+            if endpoint:
+                env["DEEPL_API_URL"] = endpoint
+            else:
+                env.pop("DEEPL_API_URL", None)
+    return env
+
+
+def save_credential(
+    conn,
+    provider: str,
+    secret: str,
+    *,
+    fernet,
+    config: dict | None = None,
+    now: datetime | None = None,
+) -> dict:
+    """Encrypt and upsert one provider credential, or update its config.
+
+    An empty ``secret`` means “keep the existing key” when a row already exists;
+    it is only rejected when there is nothing to keep.
+    """
+    provider = str(provider or "").strip()
+    if provider not in CREDENTIAL_PROVIDERS:
+        raise ValueError("不支持的翻译服务。")
+    secret = str(secret or "").strip()
+    if len(secret) > 1000:
+        raise ValueError("密钥过长。")
+    row = conn.execute(
+        "SELECT provider,config_json FROM translation_credentials WHERE provider=?",
+        (provider,),
+    ).fetchone()
+    if not secret and row is None:
+        raise ValueError("请填写 API key。")
+    merged = _credential_config(row) if row is not None else {}
+    if isinstance(config, dict):
+        for key in ("region", "endpoint"):
+            if key not in config:
+                continue
+            value = str(config.get(key) or "").strip()[:300]
+            if value:
+                merged[key] = value
+            else:
+                merged.pop(key, None)
+    config_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"))
+    stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    if secret:
+        encrypted = fernet.encrypt(secret.encode("utf-8"))
+        conn.execute(
+            """
+            INSERT INTO translation_credentials(provider, secret_encrypted, config_json, updated_at)
+            VALUES(?, ?, ?, ?)
+            ON CONFLICT(provider) DO UPDATE SET
+                secret_encrypted = excluded.secret_encrypted,
+                config_json = excluded.config_json,
+                updated_at = excluded.updated_at
+            """,
+            (provider, encrypted, config_json, stamp),
+        )
+    else:
+        conn.execute(
+            "UPDATE translation_credentials SET config_json=?, updated_at=? WHERE provider=?",
+            (config_json, stamp, provider),
+        )
+    # A new/changed key is a new quota and should be retryable immediately.
+    if secret:
+        conn.execute("DELETE FROM translation_usage WHERE provider=?", (provider,))
+    conn.execute("DELETE FROM translation_provider_state WHERE provider=?", (provider,))
+    conn.commit()
+    return {"provider": provider, "configured": True}
+
+
+def delete_credential(conn, provider: str) -> bool:
+    provider = str(provider or "").strip()
+    if provider not in CREDENTIAL_PROVIDERS:
+        raise ValueError("不支持的翻译服务。")
+    cur = conn.execute("DELETE FROM translation_credentials WHERE provider=?", (provider,))
+    conn.execute("DELETE FROM translation_provider_state WHERE provider=?", (provider,))
+    conn.execute("DELETE FROM translation_usage WHERE provider=?", (provider,))
+    conn.commit()
+    return bool(cur.rowcount)
 
 
 def _local_now(value: datetime | None = None) -> datetime:

@@ -101,6 +101,7 @@ export default {
     let searchQuery = '';
     let composeOpen = false;
     let loadToken = 0;
+    let translationSettings = null;
     const esc = ctx.escape;
 
     const translateTargets = [
@@ -160,6 +161,10 @@ export default {
         renderAccounts();
         if (!accounts.length) {
           sub.textContent = '还没有邮箱';
+          if (view === 'manage') {
+            await renderManage();
+            return;
+          }
           body.innerHTML = '<p class="module-empty">点右上角 ＋ 添加第一个邮箱（用「客户端授权码」，不是登录密码）。</p>';
           return;
         }
@@ -553,7 +558,84 @@ export default {
       }
     }
 
-    function renderManage() {
+    function translationProviderCard(provider, label) {
+      const info = translationSettings?.providers?.[provider] || {};
+      const configured = Boolean(info.configured);
+      const sourceLabel = info.source === 'environment' ? '环境变量' : (info.source === 'settings' ? '已保存' : '未配置');
+      const statusClass = configured ? 'is-on' : (info.error ? 'is-error' : '');
+      const hint = info.error || (configured
+        ? `已配置${info.hint ? ` · 尾号 ${info.hint}` : ''}${info.source === 'environment' ? '（来自环境变量）' : ''}`
+        : '未配置；保存后立即生效。');
+      const placeholder = configured
+        ? `已配置${info.hint ? ` · 尾号 ${info.hint}` : ''}（留空不修改）`
+        : `粘贴 ${label} API key`;
+      const region = provider === 'azure'
+        ? `<div class="mail-translation-region"><input class="module-input" name="region" placeholder="Azure 区域，如 eastasia" value="${esc(info.region || '')}" autocomplete="off"><span>区域要和资源一致</span></div>`
+        : '';
+      const clear = info.source === 'settings'
+        ? `<button class="mail-text-button mail-translation-clear" type="button" data-mail-translation-clear="${provider}">清除</button>`
+        : '';
+      return `
+        <form class="mail-translation-provider" data-mail-translation-form="${provider}">
+          <div class="mail-translation-provider-head">
+            <strong>${label}</strong>
+            <span class="mail-translation-badge ${statusClass}">${sourceLabel}</span>
+          </div>
+          <input class="module-input" name="api_key" type="password" autocomplete="new-password" placeholder="${esc(placeholder)}">
+          ${region}
+          <div class="mail-translation-actions">
+            ${clear}
+            <button class="mail-text-button" type="button" data-mail-translation-test="${provider}">测试</button>
+            <button class="module-primary-button" type="submit">保存</button>
+          </div>
+          <div class="mail-provider-hint" data-mail-translation-status="${provider}">${esc(hint)}</div>
+        </form>`;
+    }
+
+    function translationSettingsHtml() {
+      return `
+        <section class="mail-translation-settings" data-mail-translation-settings>
+          <div class="mail-panel-head"><strong>翻译服务</strong><small>可选 · 保存后立即生效</small></div>
+          <p class="mail-translation-note">Google 和 MyMemory 不需要 key。Azure / DeepL 的 key 会加密保存在本机，页面只显示尾号。</p>
+          ${translationProviderCard('azure', 'Azure Translator')}
+          ${translationProviderCard('deepl', 'DeepL')}
+        </section>`;
+    }
+
+    async function loadTranslationSettings() {
+      const holder = body.querySelector('[data-mail-translation-settings]');
+      try {
+        translationSettings = await ctx.api('/api/mail/translation-settings');
+        if (holder) holder.outerHTML = translationSettingsHtml();
+      } catch (err) {
+        if (holder) holder.innerHTML = `<p class="module-empty">${esc(err.message || '翻译设置读取失败')}</p>`;
+      }
+    }
+
+    async function testTranslation(button) {
+      const form = button.closest('[data-mail-translation-form]');
+      const provider = button.dataset.mailTranslationTest;
+      const status = form?.querySelector(`[data-mail-translation-status="${provider}"]`);
+      if (!form || !status) return;
+      button.disabled = true;
+      status.textContent = '正在测试…';
+      try {
+        const data = await ctx.api('/api/mail/translation-test', 'POST', {
+          provider,
+          api_key: form.elements.api_key?.value || '',
+          region: form.elements.region?.value || '',
+        });
+        status.textContent = `${data.provider_label} 可用：${data.subject}`;
+        ctx.toast(`${data.provider_label} 测试通过。`);
+      } catch (err) {
+        status.textContent = err.message || '测试失败';
+        ctx.toast(err.message || '测试失败', 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function renderManage() {
       closeCompose();
       view = 'manage';
       opened = null;
@@ -566,13 +648,35 @@ export default {
             <div class="mail-manage-copy"><strong>${esc(a.name)}</strong><small>${esc(a.username)}</small></div>
             <button class="module-icon-button" type="button" data-mail-edit="${a.id}" title="修改">✎</button>
             <button class="module-icon-button module-tile-button-danger" type="button" data-mail-del="${a.id}" title="删除">${ctx.icon('trash2')}</button>
-          </div>`).join('')}</div>` : '<p class="module-empty">还没有邮箱。</p>'}`;
+          </div>`).join('')}</div>` : '<p class="module-empty">还没有邮箱。</p>'}
+        <div data-mail-translation-settings><p class="module-empty">翻译服务读取中…</p></div>`;
+      await loadTranslationSettings();
     }
 
     element.addEventListener('click', async (event) => {
       const composeClose = event.target.closest('[data-mail-compose-close]');
       if (composeClose) { closeCompose(); return; }
 
+      const translationTest = event.target.closest('[data-mail-translation-test]');
+      if (translationTest) { await testTranslation(translationTest); return; }
+      const translationClear = event.target.closest('[data-mail-translation-clear]');
+      if (translationClear) {
+        const provider = translationClear.dataset.mailTranslationClear;
+        const label = provider === 'azure' ? 'Azure Translator' : 'DeepL';
+        if (!confirm(`清除 ${label} 的 key？之后会退回环境变量或跳过这个服务。`)) return;
+        translationClear.disabled = true;
+        try {
+          translationSettings = await ctx.api(`/api/mail/translation-settings?provider=${encodeURIComponent(provider)}`, 'DELETE');
+          const section = body.querySelector('[data-mail-translation-settings]');
+          if (section) section.outerHTML = translationSettingsHtml();
+          ctx.toast(`${label} 的 key 已清除。`);
+        } catch (err) {
+          ctx.toast(err.message || '清除失败', 'error');
+        } finally {
+          translationClear.disabled = false;
+        }
+        return;
+      }
       const testBtn = event.target.closest('[data-mail-test]');
       if (testBtn) { await testAccount(testBtn); return; }
       const autofill = event.target.closest('[data-mail-autofill]');
@@ -645,6 +749,29 @@ export default {
     });
 
     element.addEventListener('submit', async (event) => {
+      const translationForm = event.target.closest('[data-mail-translation-form]');
+      if (translationForm) {
+        event.preventDefault();
+        const provider = translationForm.dataset.mailTranslationForm;
+        const button = translationForm.querySelector('button[type="submit"]');
+        const status = translationForm.querySelector(`[data-mail-translation-status="${provider}"]`);
+        if (button) { button.disabled = true; button.textContent = '保存中…'; }
+        try {
+          translationSettings = await ctx.api('/api/mail/translation-settings', 'PUT', {
+            provider,
+            api_key: translationForm.elements.api_key?.value || '',
+            region: translationForm.elements.region?.value || '',
+          });
+          const section = body.querySelector('[data-mail-translation-settings]');
+          if (section) section.outerHTML = translationSettingsHtml();
+          ctx.toast(provider === 'azure' ? 'Azure Translator 已保存。' : 'DeepL 已保存。');
+        } catch (err) {
+          if (status) status.textContent = err.message || '保存失败';
+          if (button) { button.disabled = false; button.textContent = '保存'; }
+          ctx.toast(err.message || '保存失败', 'error');
+        }
+        return;
+      }
       const composeForm = event.target.closest('[data-mail-compose-form]');
       if (composeForm) {
         event.preventDefault();

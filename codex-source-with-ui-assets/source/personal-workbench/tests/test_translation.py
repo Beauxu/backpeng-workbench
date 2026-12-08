@@ -63,6 +63,105 @@ class GoogleAndMyMemoryTests(unittest.TestCase):
         self.assertTrue(ctx.exception.quota)
 
 
+class FakeFernet:
+    """Deterministic stand-in so these tests do not need the cryptography wheel."""
+
+    def encrypt(self, value: bytes) -> bytes:
+        return b"enc:" + value[::-1]
+
+    def decrypt(self, value: bytes) -> bytes:
+        if not value.startswith(b"enc:"):
+            raise ValueError("bad token")
+        return value[4:][::-1]
+
+
+class CredentialSettingsTests(unittest.TestCase):
+    def setUp(self):
+        self.conn = make_conn()
+        self.fernet = FakeFernet()
+
+    def test_save_encrypts_masks_and_feeds_env(self):
+        self.conn.execute(
+            "INSERT INTO translation_usage(provider, period, chars, requests, updated_at) VALUES('azure','month',999,9,'now')"
+        )
+        self.conn.commit()
+        translation.save_credential(
+            self.conn,
+            "azure",
+            "azure-secret-1234",
+            fernet=self.fernet,
+            config={"region": "eastasia"},
+        )
+        row = self.conn.execute("SELECT * FROM translation_credentials WHERE provider='azure'").fetchone()
+        self.assertNotIn(b"azure-secret-1234", bytes(row["secret_encrypted"]))
+
+        public = translation.public_credentials(self.conn, fernet=self.fernet, base_env={})
+        azure = public["providers"]["azure"]
+        self.assertTrue(azure["configured"])
+        self.assertEqual("settings", azure["source"])
+        self.assertEqual("1234", azure["hint"])
+        self.assertEqual("eastasia", azure["region"])
+
+        env = translation.credential_env(
+            self.conn,
+            fernet=self.fernet,
+            base_env={"AZURE_TRANSLATOR_KEY": "old", "AZURE_TRANSLATOR_REGION": "old"},
+        )
+        self.assertEqual("azure-secret-1234", env["AZURE_TRANSLATOR_KEY"])
+        self.assertEqual(0, self.conn.execute(
+            "SELECT COUNT(*) FROM translation_usage WHERE provider='azure'"
+        ).fetchone()[0])
+        self.assertEqual("eastasia", env["AZURE_TRANSLATOR_REGION"])
+
+    def test_blank_key_keeps_existing_and_updates_config(self):
+        translation.save_credential(
+            self.conn, "azure", "azure-secret-1234", fernet=self.fernet,
+            config={"region": "eastasia"},
+        )
+        translation.save_credential(
+            self.conn, "azure", "", fernet=self.fernet, config={"region": "westus"}
+        )
+        public = translation.public_credentials(self.conn, fernet=self.fernet, base_env={})
+        self.assertEqual("1234", public["providers"]["azure"]["hint"])
+        env = translation.credential_env(self.conn, fernet=self.fernet, base_env={})
+        self.assertEqual("azure-secret-1234", env["AZURE_TRANSLATOR_KEY"])
+        self.assertEqual("westus", env["AZURE_TRANSLATOR_REGION"])
+
+    def test_delete_falls_back_to_environment(self):
+        translation.save_credential(
+            self.conn, "deepl", "deepl-secret-5678", fernet=self.fernet
+        )
+        self.assertTrue(translation.delete_credential(self.conn, "deepl"))
+        public = translation.public_credentials(
+            self.conn, fernet=self.fernet, base_env={"DEEPL_API_KEY": "env-key"}
+        )
+        deepl = public["providers"]["deepl"]
+        self.assertTrue(deepl["configured"])
+        self.assertEqual("environment", deepl["source"])
+        self.assertEqual("env-key", translation.credential_env(
+            self.conn, fernet=self.fernet, base_env={"DEEPL_API_KEY": "env-key"}
+        )["DEEPL_API_KEY"])
+
+    def test_corrupt_ciphertext_is_reported_and_not_replaced_by_env(self):
+        translation.save_credential(
+            self.conn, "deepl", "deepl-secret-5678", fernet=self.fernet
+        )
+        self.conn.execute(
+            "UPDATE translation_credentials SET secret_encrypted=? WHERE provider='deepl'",
+            (b"broken",),
+        )
+        self.conn.commit()
+        public = translation.public_credentials(
+            self.conn, fernet=self.fernet, base_env={"DEEPL_API_KEY": "env-key"}
+        )
+        self.assertFalse(public["providers"]["deepl"]["configured"])
+        self.assertIn("密钥读取失败", public["providers"]["deepl"]["error"])
+        env = translation.credential_env(
+            self.conn, fernet=self.fernet, base_env={"DEEPL_API_KEY": "env-key"}
+        )
+        self.assertNotIn("DEEPL_API_KEY", env)
+
+
 class FallbackTests(unittest.TestCase):
     def test_falls_back_and_records_usage(self):
         conn = make_conn()

@@ -278,6 +278,24 @@
       "match": "prefix",
       "path": "/api/toolbox/items/",
       "pending": "toolbox mixin"
+    },
+    {
+      "method": "DELETE",
+      "match": "eq",
+      "path": "/api/mail/translation-settings",
+      "service": "translation.delete_credential"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/mail/translation-test",
+      "exempt": "probes an upstream translation provider; no local write"
+    },
+    {
+      "method": "PUT",
+      "match": "eq",
+      "path": "/api/mail/translation-settings",
+      "service": "translation.save_credential"
     }
   ]
 }

@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,10 @@ class MailTranslateHttpTest(unittest.TestCase):
             "WORKBENCH_COOKIE_SECURE": "0",
             "WORKBENCH_TRUSTED_PROXIES": "",
             "WORKBENCH_REMINDERS": "0",
+            # Keep this test deterministic: force the AI fallback instead of
+            # depending on whether Google/MyMemory are reachable from CI.
+            "TRANSLATION_GOOGLE_ENABLED": "0",
+            "MYMEMORY_DAILY_LIMIT": "0",
         }
         self.log = open(Path(self.tmp.name) / "log", "ab")
         self.proc = subprocess.Popen(
@@ -126,6 +131,41 @@ class MailTranslateHttpTest(unittest.TestCase):
         prompt = json.dumps(MockAIHandler.last_body, ensure_ascii=False)
         self.assertIn("Hello world", prompt)
         self.assertIn("===SUBJECT===", prompt)
+
+    def test_translation_settings_round_trip_masks_and_encrypts(self):
+        status, _, body = self.req("/api/mail/translation-settings", cookie=self.cookie)
+        self.assertEqual(status, 200, body)
+        self.assertFalse(body["providers"]["azure"]["configured"])
+
+        status, _, body = self.req("/api/mail/translation-settings", "PUT", {
+            "provider": "azure",
+            "api_key": "azure-test-key-9876",
+            "region": "eastasia",
+        }, self.cookie)
+        self.assertEqual(status, 200, body)
+        azure = body["providers"]["azure"]
+        self.assertTrue(azure["configured"])
+        self.assertEqual("9876", azure["hint"])
+        self.assertEqual("eastasia", azure["region"])
+        self.assertNotIn("azure-test-key-9876", json.dumps(body))
+
+        db_path = Path(self.tmp.name) / "workbench.db"
+        with sqlite3.connect(db_path) as conn:
+            encrypted = conn.execute(
+                "SELECT secret_encrypted FROM translation_credentials WHERE provider='azure'"
+            ).fetchone()[0]
+        self.assertNotIn(b"azure-test-key-9876", bytes(encrypted))
+
+        status, _, body = self.req("/api/mail/translation-settings", cookie=self.cookie)
+        self.assertEqual(status, 200, body)
+        self.assertEqual("9876", body["providers"]["azure"]["hint"])
+        self.assertNotIn("azure-test-key-9876", json.dumps(body))
+
+        status, _, body = self.req(
+            "/api/mail/translation-settings?provider=azure", "DELETE", cookie=self.cookie
+        )
+        self.assertEqual(status, 200, body)
+        self.assertFalse(body["providers"]["azure"]["configured"])
 
     def test_translate_rejects_empty_content(self):
         status, _, body = self.req("/api/mail/translate", "POST", {
