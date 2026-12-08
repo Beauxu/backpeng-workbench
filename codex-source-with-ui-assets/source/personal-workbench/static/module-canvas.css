@@ -99,7 +99,7 @@
 
 .module-canvas-grid {
   display: grid;
-  grid-template-columns: repeat(24, minmax(0, 1fr));
+  grid-template-columns: repeat(48, minmax(0, 1fr));
   grid-auto-rows: 17px;
   gap: 6px;
   position: relative;
@@ -1133,12 +1133,13 @@ textarea.ms-input {
 }
 
 
-/* --- 第 2 代画布网格：编辑态点阵 + 拖动跟手 -------------------------------
-   网格是 24 列 × 17px 行 / 6px 间距，点阵间距由 module-canvas.js 按实际列宽
-   写进 --mc-dot-x / --mc-dot-y，保证点正好落在每个格子的起点上。 */
+/* --- 画布网格：编辑态点阵 + 拖动跟手 ---------------------------------
+   逻辑上仍是 24 列，但横向渲染成 48 个半列，桌面端列宽约 23px，
+   与 17px 行 + 6px 间距一致，所以点阵是 23×23 的方格；点距由
+   module-canvas.js 按实际列宽写进 --mc-dot-x / --mc-dot-y。 */
 .module-canvas-grid.is-editing {
   background-image: radial-gradient(circle, var(--mc-dot-color, rgba(160, 138, 108, .5)) 1px, transparent 1.6px);
-  background-size: var(--mc-dot-x, 46px) var(--mc-dot-y, 23px);
+  background-size: var(--mc-dot-x, 23px) var(--mc-dot-y, 23px);
   background-position: 0 0;
   border-radius: 14px;
 }

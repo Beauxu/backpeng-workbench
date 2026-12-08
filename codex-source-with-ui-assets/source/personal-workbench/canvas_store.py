@@ -371,6 +371,11 @@ def _migrate_identity_instances(value):
     return value
 
 
+def _half_step(value):
+    """Geometry on module-canvas surfaces may use half-column steps."""
+    return type(value) in (int, float) and abs(value * 2 - round(value * 2)) < 1e-9
+
+
 def validate(value, canvas_id, surface, role, strict=True):
     if not isinstance(value, dict) or value.get('version') != 3 or isinstance(value.get('version'), bool):
         raise ValueError('需要 v3 画布。')
@@ -444,9 +449,20 @@ def validate(value, canvas_id, surface, role, strict=True):
         result = {'instance_id': iid, 'type_id': tid, 'config': normalized_config}
         for profile in ('desktop', 'mobile'):
             geo = item.get(profile)
-            if not isinstance(geo, dict) or set(geo) != {'x', 'y', 'w', 'h', 'z'} or any(type(v) is not int for v in geo.values()):
+            if (not isinstance(geo, dict) or set(geo) != {'x', 'y', 'w', 'h', 'z'}
+                    or any(type(v) not in (int, float) or type(v) is bool for v in geo.values())):
+                raise ValueError('模块位置和尺寸必须是数字。')
+            if type(geo['y']) is not int or type(geo['h']) is not int or type(geo['z']) is not int:
+                raise ValueError('模块行列位置必须是整数。')
+            if surface in ('overview', 'identity'):
+                if not (_half_step(geo['x']) and _half_step(geo['w'])):
+                    raise ValueError('模块横向位置必须按半列对齐。')
+            elif type(geo['x']) is not int or type(geo['w']) is not int:
                 raise ValueError('模块位置和尺寸必须是整数。')
-            if not (1 <= geo['w'] <= columns and 3 <= geo['h'] <= max_height and 1 <= geo['x'] <= columns + 1 - geo['w'] and 1 <= geo['y'] <= max_start_row and geo['y'] + geo['h'] <= max_bottom and 0 <= geo['z'] <= 1000):
+            if not (1 <= geo['w'] <= columns and 3 <= geo['h'] <= max_height
+                    and 1 <= geo['x'] and geo['x'] + geo['w'] <= columns + 1 + 1e-9
+                    and 1 <= geo['y'] <= max_start_row and geo['y'] + geo['h'] <= max_bottom
+                    and 0 <= geo['z'] <= 1000):
                 raise ValueError('模块超出画布边界。')
             if not canvas['allow_overlap'] and any(intersects(geo, other[profile]) for other in normalized):
                 raise ValueError('请先关闭模块重叠，或开启允许重叠。')

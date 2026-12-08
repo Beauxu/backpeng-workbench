@@ -1,4 +1,4 @@
-import {mountCanvas} from '/canvas.js?v=20261208e';
+import {mountCanvas} from '/canvas.js?v=20261208g';
  'use strict';
 
   const DEVICE_KEY = 'personal-workbench-device-id-v1';

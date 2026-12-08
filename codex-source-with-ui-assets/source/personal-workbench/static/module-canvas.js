@@ -4,7 +4,7 @@ import { openModuleSettingsDialog } from '/module-settings.js';
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261118-ui35';
+const ASSET_VERSION = '20261208g';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -19,8 +19,11 @@ function configOf(value) {
   return appearance;
 }
 
-// 画布网格：24 列 × 17px 行 + 6px 间距（第 2 代网格，比原来的 12 列 / 34px 细一倍）
+// 画布逻辑网格：24 列 × 17px 行 + 6px 间距。
+// 渲染时横向再拆成 48 个半列（列宽约 23px），这样编辑态点阵是 23×23 的方格，
+// 拖动也按半列吸附；逻辑坐标仍以 24 列为准，允许 .5 步长，旧布局无需迁移。
 const GRID_COLUMNS = 24;
+const DISPLAY_COLUMNS = 48;
 const GRID_ROWS = 360;
 const GRID_MAX_HEIGHT = 80;
 const GRID_MIN_HEIGHT = 6;
@@ -290,6 +293,16 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     return true;
   }
 
+  function applyGeo(tile, geo, p) {
+    // 24 列逻辑坐标 -> 48 列显示坐标；手机端把半列四舍五入，保持原来的
+    // 14px 点距和整列吸附，桌面端保留半列（23px）精度。
+    const x = p === 'mobile' ? Math.floor(geo.x) : geo.x;
+    let w = p === 'mobile' ? Math.max(1, Math.round(geo.w)) : geo.w;
+    if (p === 'mobile') w = Math.min(w, GRID_COLUMNS + 1 - x);
+    tile.style.gridColumn = `${Math.round((x - 1) * 2 + 1)} / span ${Math.max(1, Math.round(w * 2))}`;
+    tile.style.gridRow = `${geo.y} / span ${geo.h}`;
+  }
+
   function render() {
     if (!layout) return;
     const p = profile();
@@ -303,8 +316,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       node.item = item;
       applyModuleConfigStyles(node.tile, item.config || {});
       const geo = item[p];
-      node.tile.style.gridColumn = `${geo.x} / span ${geo.w}`;
-      node.tile.style.gridRow = `${geo.y} / span ${geo.h}`;
+      applyGeo(node.tile, geo, p);
       node.tile.style.zIndex = String(geo.z || 0);
       node.tile.hidden = !visible(item);
       node.tile.classList.toggle('is-editing', editing);
@@ -351,9 +363,12 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     }
     const css = getComputedStyle(grid);
     const gap = parseFloat(css.columnGap) || 6;
-    const pitch = (grid.clientWidth + gap) / GRID_COLUMNS;
+    const pitch = (grid.clientWidth + gap) / DISPLAY_COLUMNS;
+    // 桌面端每个半列都是吸附点，所以点距就是列宽（约 23px），横竖相同；
+    // 手机端按 2 个半列（约 14px）取点，和原来 24 列的吸附节奏一致。
+    const dotPitch = profile() === 'mobile' ? pitch * 2 : pitch;
     const rowPitch = (parseFloat(css.gridAutoRows) || 17) + (parseFloat(css.rowGap) || 6);
-    grid.style.setProperty('--mc-dot-x', `${pitch.toFixed(2)}px`);
+    grid.style.setProperty('--mc-dot-x', `${dotPitch.toFixed(2)}px`);
     grid.style.setProperty('--mc-dot-y', `${rowPitch.toFixed(2)}px`);
   }
 
@@ -361,15 +376,15 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     // 拖动中只动被拖的那一块，不全量 render() —— 否则每次移动都重排所有模块，越拖越卡
     const node = nodes.get(instanceId);
     if (!node) return;
-    node.tile.style.gridColumn = `${geo.x} / span ${geo.w}`;
-    node.tile.style.gridRow = `${geo.y} / span ${geo.h}`;
+    applyGeo(node.tile, geo, profile());
   }
 
   function nearest(item, candidate, p) {
     let best = null;
     let bestDistance = Infinity;
+    const xStep = p === 'desktop' ? 0.5 : 1;
     for (let y = 1; y <= GRID_ROWS - candidate.h + 1; y += 1) {
-      for (let x = 1; x <= GRID_COLUMNS + 1 - candidate.w; x += 1) {
+      for (let x = 1; x <= GRID_COLUMNS + 1 - candidate.w; x += xStep) {
         const geo = { ...candidate, x, y };
         if (!free(item, geo, p)) continue;
         const distance = Math.abs(x - candidate.x) + Math.abs(y - candidate.y);
@@ -625,8 +640,10 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     const pid = event.pointerId;
     const css = getComputedStyle(grid);
     const gap = parseFloat(css.columnGap) || 6;
-    const pitch = (grid.clientWidth + gap) / GRID_COLUMNS;
+    const pitch = (grid.clientWidth + gap) / DISPLAY_COLUMNS;
     const rowPitch = (parseFloat(css.gridAutoRows) || 17) + (parseFloat(css.rowGap) || 6);
+    // 桌面端 1 个显示列 = 0.5 个逻辑列（约 23px）；手机端 2 个显示列 = 1 个逻辑列（约 14px）。
+    const displayStep = p === 'desktop' ? 1 : 2;
     const clampX = (value, width) => Math.max(1, Math.min(GRID_COLUMNS + 1 - width, value));
     const clampY = (value, height) => Math.max(1, Math.min(GRID_ROWS + 1 - height, value));
     // 拖动（非缩放）：先用 transform 连续跟手，松手才落到最近合法格子。
@@ -636,17 +653,17 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       if (moveEvent.pointerId !== pid) return;
       const rawDx = moveEvent.clientX - x;
       const rawDy = moveEvent.clientY - y;
-      const dx = Math.round(rawDx / pitch);
+      const dx = Math.round(rawDx / pitch / displayStep) * displayStep;
       const dy = Math.round(rawDy / rowPitch);
       if (!resize) {
         tile.style.transform = `translate3d(${rawDx}px, ${rawDy}px, 0)`;
         tile.classList.add('is-dragging');
-        const target = { ...initial, x: clampX(initial.x + dx, initial.w), y: clampY(initial.y + dy, initial.h) };
+        const target = { ...initial, x: clampX(initial.x + dx / 2, initial.w), y: clampY(initial.y + dy, initial.h) };
         pending = layout.canvas?.allow_overlap ? target : nearest(item, target, p);
         tile.classList.toggle('is-blocked', !pending);
         return;
       }
-      const candidate = { ...initial, w: Math.max(2, Math.min(GRID_COLUMNS + 1 - initial.x, initial.w + dx)), h: Math.max(GRID_MIN_HEIGHT, Math.min(GRID_MAX_HEIGHT, GRID_ROWS + 1 - initial.y, initial.h + dy)) };
+      const candidate = { ...initial, w: Math.max(2, Math.min(GRID_COLUMNS + 1 - initial.x, initial.w + dx / 2)), h: Math.max(GRID_MIN_HEIGHT, Math.min(GRID_MAX_HEIGHT, GRID_ROWS + 1 - initial.y, initial.h + dy)) };
       if (!layout.canvas?.allow_overlap && !free(item, candidate, p)) return;
       const current = item[p];
       // 格子没变就不碰 DOM（pointermove 触发频率远高于格子变化）
@@ -756,7 +773,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     if (!item) return;
     const p = profile();
     const old = item[p];
-    const step = event.shiftKey ? 6 : 2;
+    const step = p === 'desktop' ? (event.shiftKey ? 2 : 0.5) : (event.shiftKey ? 4 : 1);
     const dx = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0;
     const dy = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0;
     const candidate = handle.hasAttribute('data-mc-resize')
