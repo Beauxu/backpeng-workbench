@@ -438,7 +438,11 @@ def proxy_http(handler, valid_origin=None) -> bool:
             return True
     conn = None
     try:
-        conn = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=30)
+        # 30 秒太短：一次 chat-run 让模型答一道题常要 15~60 秒，
+        # 超时后这里会吞掉异常、返回 502 "Upstream unavailable"，
+        # 客户端看到的却是"网关坏了"。放到 300 秒，且可用环境变量覆盖。
+        _upstream_timeout = float(os.environ.get("EKKO_PROXY_TIMEOUT", "300"))
+        conn = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=_upstream_timeout)
         conn.request(method, target, body=body or None, headers=headers)
         response = conn.getresponse()
         if os.environ.get("WORKBENCH_DEV_RELOAD") == "1" and method != "GET":
