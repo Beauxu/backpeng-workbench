@@ -20,12 +20,11 @@ class TrustedAuthTests(unittest.TestCase):
         with self.store.connect() as db:
             self.assertEqual(db.execute('SELECT token_hash FROM devices').fetchone()[0],digest(self.session['token']))
 
-    def test_permanent_trust_is_limited_to_ten_devices_and_revoke_releases_slot(self):
+    def test_permanent_trust_has_no_ten_device_cap(self):
         sessions=[self.session]
-        for index in range(9):
+        for index in range(12):
             sessions.append(self.store.issue_session(self.admin['id'],0,f'admin-{index}'))
-        with self.assertRaisesRegex(ValueError,'永久信任设备已达到10台'):
-            self.store.issue_session(self.admin['id'],0,'eleventh')
+        self.assertTrue(all(session['expires_at'] is None for session in sessions))
         self.store.revoke_device(self.actor,sessions[-1]['device_id'])
         replacement=self.store.issue_session(self.admin['id'],0,'replacement')
         self.assertIsNone(replacement['expires_at'])

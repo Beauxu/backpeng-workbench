@@ -10,7 +10,6 @@ from pathlib import Path
 
 PBKDF2_ROUNDS = 310_000
 TRUST_DAYS = {0, 1, 7, 30}
-MAX_PERMANENT_TRUSTED_DEVICES = 10
 MAX_ACTIVE_DEVICES = 100
 
 
@@ -124,10 +123,6 @@ CREATE TABLE IF NOT EXISTS pair_requests (
         token = secrets.token_urlsafe(32)
         device_id = secrets.token_hex(16)
         db.execute('DELETE FROM devices WHERE revoked=1 OR (expires_at IS NOT NULL AND expires_at<?)', (now,))
-        if days == -1 and db.execute(
-            'SELECT COUNT(*) FROM devices WHERE user_id=? AND revoked=0 AND expires_at IS NULL', (uid,)
-        ).fetchone()[0] >= MAX_PERMANENT_TRUSTED_DEVICES:
-            raise ValueError('永久信任设备已达到10台，请先撤销旧设备。')
         if db.execute('SELECT COUNT(*) FROM devices WHERE user_id=?', (uid,)).fetchone()[0] >= MAX_ACTIVE_DEVICES:
             raise ValueError('可信浏览器已达到100个，请先撤销旧设备。')
         db.execute('INSERT INTO devices VALUES(?,?,?,?,?,?,?,?,?,?)',
