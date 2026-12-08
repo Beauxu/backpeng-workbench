@@ -1,8 +1,8 @@
 {
   "id": "mail",
   "name": "邮箱",
-  "version": "1.6.0",
-  "description": "多账号收信、读信、写信/回复/转发，支持 Gmail 等常见邮箱与 AI 邮件翻译；授权码加密存储。",
+  "version": "1.7.1",
+  "description": "Gmail 式多账号邮箱：左侧账号导航、聚合收件箱、读信页与右下角写信浮层；外观跟随工作台浅色/黑夜主题，支持回复/转发、AI 翻译和授权码加密存储。",
   "category": "工具",
   "kind": "card",
   "api_version": 2,

@@ -1,6 +1,7 @@
 /* 邮箱模块：多账号收信 / 读信 / 写信 / 回复 / 转发 / AI 翻译 / 账号管理。
  * 后端走 /api/mail/*（IMAP 收 + SMTP 发，授权码加密存储）。
  * 「全部邮箱」= 聚合收件箱：所有账号并发拉取合并，按日期倒序。
+ * 界面参考 Gmail：左侧邮箱导航 + 列表 + 阅读页，写信用右下角浮层。
  */
 
 const MAIL_PRESETS = [
@@ -55,30 +56,37 @@ export default {
     const root = document.createElement('article');
     root.className = 'module-card mail-card';
     root.innerHTML = `
-      <div class="module-card-head">
-        <div>
+      <div class="module-card-head mail-head">
+        <div class="mail-heading">
           <h3 class="module-card-title">${ctx.escape(ctx.config?.label || settings.title || '邮箱')}</h3>
           <p class="module-card-sub" data-mail-sub>读取中…</p>
         </div>
         <div class="mail-actions">
-          <button class="module-icon-button" type="button" data-mail-refresh title="刷新">${ctx.icon('refreshCw')}</button>
-          <button class="module-icon-button" type="button" data-mail-compose title="写信">${ctx.icon('penLine')}</button>
           <button class="module-icon-button" type="button" data-mail-manage title="管理邮箱">${ctx.icon('settings')}</button>
           <button class="module-icon-button" type="button" data-mail-add title="添加邮箱">${ctx.icon('plus')}</button>
         </div>
       </div>
-      <div class="mail-account-row" data-mail-account-row hidden>
-        <select class="module-input" data-mail-accounts aria-label="选择邮箱"></select>
-      </div>
-      <div class="mail-body" data-mail-body><p class="module-empty">读取中…</p></div>`;
+      <div class="mail-app">
+        <aside class="mail-rail" data-mail-rail aria-label="邮箱账号"></aside>
+        <section class="mail-main">
+          <div class="mail-toolbar">
+            <label class="mail-search">
+              <span class="mail-search-icon" aria-hidden="true">${ctx.icon('search')}</span>
+              <input type="search" data-mail-search placeholder="搜索当前收件箱" aria-label="搜索当前收件箱" autocomplete="off">
+            </label>
+            <button class="mail-toolbar-button" type="button" data-mail-refresh title="刷新收件箱">${ctx.icon('refreshCw')}<span>刷新</span></button>
+          </div>
+          <div class="mail-body" data-mail-body><p class="module-empty">读取中…</p></div>
+        </section>
+      </div>`;
     return root;
   },
 
   mount(element, ctx) {
     const sub = element.querySelector('[data-mail-sub]');
     const body = element.querySelector('[data-mail-body]');
-    const accountRow = element.querySelector('[data-mail-account-row]');
-    const accountSelect = element.querySelector('[data-mail-accounts]');
+    const rail = element.querySelector('[data-mail-rail]');
+    const searchInput = element.querySelector('[data-mail-search]');
     const settings = ctx.settings || {};
     const limit = Math.max(1, Math.min(50, Number(settings.limit) || 15));
 
@@ -87,6 +95,12 @@ export default {
     let view = 'inbox';
     let disposed = false;
     let opened = null; // { uid, accountId, accountName, message, translations }
+    let currentItems = [];
+    let failedAccounts = [];
+    let unreadCounts = {};
+    let searchQuery = '';
+    let composeOpen = false;
+    let loadToken = 0;
     const esc = ctx.escape;
 
     const translateTargets = [
@@ -97,12 +111,44 @@ export default {
 
     function current() { return accounts.find((a) => a.id === currentId) || null; }
     function isAll() { return currentId === 'all'; }
+    function shortFrom(from) { const m = String(from || '').match(/^([^<]+)</); return (m ? m[1].trim() : String(from || '')) || '未知发件人'; }
+    function shortDate(d) {
+      const t = new Date(d);
+      if (isNaN(t)) return String(d || '').slice(0, 16);
+      const now = new Date();
+      if (t.toDateString() === now.toDateString()) return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+      if (t.getFullYear() === now.getFullYear()) return `${t.getMonth() + 1}/${t.getDate()}`;
+      return `${t.getFullYear()}/${t.getMonth() + 1}/${t.getDate()}`;
+    }
+    function longDate(d) { const t = new Date(d); if (isNaN(t)) return String(d || ''); return `${t.getMonth() + 1}月${t.getDate()}日 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; }
+    function addressOf(from) { const m = String(from || '').match(/<([^>]+)>/); return (m ? m[1] : String(from || '')).trim(); }
+    function initialOf(value) { return (String(value || '?').trim().slice(0, 1) || '?').toUpperCase(); }
+    function avatarColor(seed) {
+      let h = 0;
+      for (const ch of String(seed || '?')) h = (h * 31 + ch.charCodeAt(0)) % 360;
+      return `hsl(${h} 42% 48%)`;
+    }
 
     function renderAccounts() {
-      accountRow.hidden = accounts.length <= 1;
-      const options = [`<option value="all" ${isAll() ? 'selected' : ''}>全部邮箱（聚合）</option>`]
-        .concat(accounts.map((a) => `<option value="${a.id}" ${currentId === a.id ? 'selected' : ''}>${esc(a.name)}（${esc(a.username)}）</option>`));
-      accountSelect.innerHTML = options.join('');
+      if (!rail) return;
+      const totalUnread = accounts.reduce((sum, a) => sum + (unreadCounts[a.id] || 0), 0);
+      rail.innerHTML = `
+        <button class="mail-rail-compose" type="button" data-mail-compose>${ctx.icon('penLine')}<span>写信</span></button>
+        <button class="mail-rail-item ${isAll() ? 'active' : ''}" type="button" data-mail-account-pick="all" title="所有邮箱合在一起" aria-label="全部邮箱${totalUnread ? `，${totalUnread} 封未读` : ''}">
+          <span class="mail-rail-all" aria-hidden="true">${ctx.icon('mail')}</span>
+          <span class="mail-rail-name">全部邮箱</span>
+          ${totalUnread ? `<span class="mail-badge">${totalUnread > 99 ? '99+' : totalUnread}</span>` : ''}
+        </button>
+        <div class="mail-rail-label">邮箱</div>
+        ${accounts.length ? accounts.map((a) => {
+          const count = unreadCounts[a.id] || 0;
+          return `<button class="mail-rail-item mail-rail-account ${currentId === a.id ? 'active' : ''}" type="button" data-mail-account-pick="${a.id}" title="${esc(a.username)}" aria-label="${esc(a.name)}${count ? `，${count} 封未读` : ''}">
+            <span class="mail-avatar mail-avatar-sm" style="--avatar-bg:${avatarColor(a.name || a.username)}">${esc(initialOf(a.name || a.username))}</span>
+            <span class="mail-rail-name">${esc(a.name)}</span>
+            ${count ? `<span class="mail-badge">${count > 99 ? '99+' : count}</span>` : ''}
+          </button>`;
+        }).join('') : '<p class="mail-rail-empty">还没有邮箱</p>'}
+        <button class="mail-rail-manage" type="button" data-mail-manage>管理邮箱</button>`;
     }
 
     async function loadAccounts(goInbox = true) {
@@ -110,12 +156,13 @@ export default {
         const data = await ctx.api('/api/mail/accounts');
         if (disposed) return;
         accounts = data.accounts || [];
+        if (currentId !== 'all' && !accounts.some((a) => a.id === currentId)) currentId = 'all';
+        renderAccounts();
         if (!accounts.length) {
           sub.textContent = '还没有邮箱';
           body.innerHTML = '<p class="module-empty">点右上角 ＋ 添加第一个邮箱（用「客户端授权码」，不是登录密码）。</p>';
           return;
         }
-        renderAccounts();
         if (goInbox) await loadInbox();
       } catch (err) {
         sub.textContent = '读取失败';
@@ -127,32 +174,85 @@ export default {
       return `<div class="mail-list">${Array.from({ length: 6 }, () => '<div class="mail-skel"><i></i><i></i></div>').join('')}</div>`;
     }
 
+    function updateUnreadCounts(items) {
+      if (isAll()) {
+        const counts = {};
+        for (const m of items) if (!m.seen) counts[m.account_id] = (counts[m.account_id] || 0) + 1;
+        unreadCounts = counts;
+      } else {
+        // 切到单账号时只更新这个账号的角标，保留其他账号上次的未读数；
+        // 否则「全部邮箱」的总数会被当前页错误地缩小。
+        unreadCounts[currentId] = items.filter((m) => !m.seen).length;
+      }
+      renderAccounts();
+    }
+
+    function noResultsMarkup() {
+      return `<div class="mail-empty-state">
+        <strong>没有匹配「${esc(searchQuery)}」的邮件</strong>
+        <span>只搜索当前已加载的这一页收件箱。</span>
+        <button class="mail-text-button" type="button" data-mail-clear-search>清除搜索</button>
+      </div>`;
+    }
+
+    function renderList(items) {
+      if (view !== 'inbox') return;
+      const q = searchQuery.trim().toLowerCase();
+      const shown = q
+        ? items.filter((m) => `${m.from || ''} ${m.subject || ''} ${m.account_name || ''}`.toLowerCase().includes(q))
+        : items;
+      const failNote = failedAccounts.length
+        ? `<p class="mail-failnote">「${esc(failedAccounts.join('、'))}」这次没连上，其他邮箱不受影响。</p>`
+        : '';
+
+      if (!items.length) {
+        body.innerHTML = `<div class="mail-empty-state"><strong>收件箱是空的</strong><span>新邮件进来后会出现在这里。</span></div>${failNote}`;
+        return;
+      }
+      if (!shown.length) {
+        body.innerHTML = noResultsMarkup() + failNote;
+        return;
+      }
+
+      body.innerHTML = `<div class="mail-list">${shown.map((m) => {
+        const accountId = m.account_id || (isAll() ? '' : currentId);
+        const accountName = m.account_name || '';
+        const fromLabel = shortFrom(m.from);
+        const subject = m.subject || '(无主题)';
+        return `<button class="mail-item ${m.seen ? '' : 'unread'}" type="button" data-mail-open="${esc(m.uid)}" data-mail-account="${esc(accountId)}" data-mail-account-name="${esc(accountName)}">
+          <span class="mail-avatar" style="--avatar-bg:${avatarColor(fromLabel)}">${esc(initialOf(fromLabel))}</span>
+          <span class="mail-item-copy">
+            <span class="mail-item-line">
+              <span class="mail-from">${m.seen ? '' : '<i class="mail-unread-dot" aria-label="未读"></i>'}${esc(fromLabel)}</span>
+              <span class="mail-item-meta">${isAll() && accountName ? `<span class="mail-account-chip">${esc(accountName)}</span>` : ''}<span class="mail-date">${esc(shortDate(m.date))}</span></span>
+            </span>
+            <span class="mail-subject">${esc(subject)}</span>
+          </span>
+        </button>`;
+      }).join('')}</div>${failNote}`;
+    }
+
     async function loadInbox(silent = false, force = false) {
       view = 'inbox';
       opened = null;
+      const token = ++loadToken;
       if (!silent) sub.textContent = force ? '正在刷新…' : '正在收信…';
-      // 首次加载给骨架屏；静默刷新（自动轮询/手动刷新）不清空旧内容，避免闪
-      const hadContent = body.querySelector('.mail-list');
+      const hadContent = body.querySelector('.mail-list, .mail-empty-state');
       if (!hadContent) body.innerHTML = skeletonRows();
       try {
         const accountParam = isAll() ? 'all' : String(currentId);
         const data = await ctx.api(`/api/mail/inbox?account=${accountParam}&limit=${limit}${force ? '&refresh=1' : ''}`);
-        if (disposed) return;
+        if (disposed || token !== loadToken || view !== 'inbox') return;
         const items = data.items || [];
-        const failed = data.failed || [];
+        failedAccounts = data.failed || [];
+        currentItems = items;
+        updateUnreadCounts(items);
         const unread = items.filter((m) => !m.seen).length;
         const scope = isAll() ? '全部邮箱' : (current()?.name || '');
         sub.textContent = `${scope} · ${items.length} 封${unread ? ` · 本页 ${unread} 未读` : ''}`;
-        const failNote = failed.length ? `<p class="mail-failnote">「${esc(failed.join('、'))}」这次没连上，其他邮箱不受影响。</p>` : '';
-        body.innerHTML = (items.length
-          ? `<div class="mail-list">${items.map((m) => `
-              <button class="mail-item ${m.seen ? '' : 'unread'}" type="button" data-mail-open="${esc(m.uid)}" data-mail-account="${m.account_id || (isAll() ? '' : currentId)}" data-mail-account-name="${esc(m.account_name || '')}">
-                <span class="mail-from">${m.seen ? '' : '<i class="mail-dot"></i>'}${esc(shortFrom(m.from))}</span>
-                <span class="mail-subject">${esc(m.subject)}</span>
-                <span class="mail-date">${esc(shortDate(m.date))}${isAll() && m.account_name ? ` · ${esc(m.account_name)}` : ''}</span>
-              </button>`).join('')}</div>`
-          : '<p class="module-empty">收件箱是空的。</p>') + failNote;
+        renderList(items);
       } catch (err) {
+        if (disposed || token !== loadToken) return;
         sub.textContent = '收信失败';
         if (!hadContent) body.innerHTML = `<p class="module-empty">${esc(err.message || '收信失败')}</p>`;
       }
@@ -165,14 +265,11 @@ export default {
       return btoa(binary);
     }
 
-    function shortFrom(from) { const m = from.match(/^([^<]+)</); return (m ? m[1].trim() : from) || from; }
-    function shortDate(d) { const t = new Date(d); return isNaN(t) ? d.slice(0, 16) : `${t.getMonth() + 1}/${t.getDate()}`; }
-    function addressOf(from) { const m = String(from || '').match(/<([^>]+)>/); return (m ? m[1] : String(from || '')).trim(); }
-
     async function openMessage(uid, accountId, accountName) {
       const accId = accountId || currentId;
       if (!accId || accId === 'all') { ctx.toast('这封来自聚合收件箱，请切到对应邮箱再看正文。'); return; }
       view = 'message';
+      const token = ++loadToken;
       opened = null;
       body.innerHTML = '<p class="module-empty">正在打开…</p>';
       // 总览上没有身份上下文，读信时提前把身份列表拿来给「＋待办」用
@@ -182,9 +279,10 @@ export default {
       }
       try {
         const m = await ctx.api(`/api/mail/message?account=${accId}&uid=${encodeURIComponent(uid)}`);
-        if (disposed) return;
-        sub.textContent = isAll() ? (accountName || '邮件') : (current()?.name || '');
-        opened = { uid, accountId: accId, accountName: accountName || '', message: m, translations: {} };
+        if (disposed || token !== loadToken || view !== 'message') return;
+        const label = accountName || (isAll() ? '邮件' : (current()?.name || '邮箱'));
+        sub.textContent = label;
+        opened = { uid, accountId: accId, accountName: label, message: m, translations: {} };
         const htmlPart = m.html
           ? `<iframe class="mail-html-frame" sandbox="allow-popups" title="邮件正文" src="/api/mail/message-html?account=${accId}&uid=${encodeURIComponent(uid)}"></iframe>`
           : `<pre class="mail-message-body">${esc(m.body || '(无正文)')}</pre>`;
@@ -203,26 +301,37 @@ export default {
             </div>
             <div class="mail-translation" data-mail-translation hidden></div>`
           : `<p class="mail-translate-note">这封邮件没有可提取的文本正文，暂时无法翻译。</p>`;
+        const fromLabel = shortFrom(m.from);
         body.innerHTML = `
-          <div class="mail-message">
-            <div class="mail-message-head">
-              <button class="module-icon-button" type="button" data-mail-back title="返回">${ctx.icon('arrowLeft')}</button>
-              <div class="mail-message-meta">
-                <strong>${esc(m.subject)}</strong>
-                <small>${esc(m.from)} · ${esc(m.date)}</small>
-                <div class="mail-message-actions">
-                  <button class="mail-text-button" type="button" data-mail-reply>回复</button>
-                  <button class="mail-text-button" type="button" data-mail-forward>转发</button>
-                  <button class="sp-add-btn mail-add-task" type="button" data-mail-add-task="${esc(m.subject)}">＋待办</button>
+          <div class="mail-read">
+            <div class="mail-read-toolbar">
+              <button class="mail-back-button" type="button" data-mail-back title="返回收件箱">${ctx.icon('arrowLeft')}<span>收件箱</span></button>
+              <div class="mail-read-actions">
+                <button class="mail-action-button" type="button" data-mail-reply>回复</button>
+                <button class="mail-action-button" type="button" data-mail-forward>转发</button>
+                <button class="mail-action-button" type="button" data-mail-add-task="${esc(m.subject)}">＋待办</button>
+              </div>
+            </div>
+            <div class="mail-read-header">
+              <div class="mail-read-subject-row">
+                <h2>${esc(m.subject || '(无主题)')}</h2>
+                ${label && isAll() ? `<span class="mail-account-chip">${esc(label)}</span>` : ''}
+              </div>
+              <div class="mail-read-sender">
+                <span class="mail-avatar mail-avatar-lg" style="--avatar-bg:${avatarColor(fromLabel)}">${esc(initialOf(fromLabel))}</span>
+                <div class="mail-read-from">
+                  <strong>${esc(m.from)}</strong>
+                  <small>收件人：${esc(m.to || '我')}</small>
                 </div>
+                <time title="${esc(m.date)}">${esc(longDate(m.date))}</time>
               </div>
             </div>
             ${(!ctx.identity) ? `<div class="mail-task-target">加到身份：<select class="module-input" data-mail-task-identity>${identities.map((i) => `<option value="${Number(i.id)}">${esc(i.name)}</option>`).join('')}</select></div>` : ''}
             ${translateBar}
-            ${htmlPart}
-            ${attachments}
+            <div class="mail-read-body">${htmlPart}${attachments}</div>
           </div>`;
       } catch (err) {
+        if (disposed || token !== loadToken) return;
         body.innerHTML = `<p class="module-empty">${esc(err.message || '读取失败')}</p>`;
       }
     }
@@ -278,39 +387,67 @@ export default {
       }
     }
 
-    function composeBodyFor(message, mode) {
+    function composeBodyFor(message) {
       const header = `\n\n--- 原邮件 ---\n发件人：${message.from || ''}\n时间：${message.date || ''}\n\n`;
       return header + (message.body || '');
     }
 
+    function closeCompose() {
+      const overlay = element.querySelector('[data-mail-compose-overlay]');
+      if (overlay) overlay.remove();
+      composeOpen = false;
+    }
+
     function renderCompose(prefill = {}) {
-      view = 'compose';
-      opened = null;
+      if (!accounts.length) { ctx.toast('先添加一个邮箱。', 'error'); return; }
+      closeCompose();
       const acc = accounts.find((a) => a.id === Number(prefill.accountId)) || current() || accounts[0];
       const isReply = prefill.mode === 'reply';
       const isForward = prefill.mode === 'forward';
-      sub.textContent = isReply ? '回复邮件' : isForward ? '转发邮件' : '写信';
-      body.innerHTML = `
-        <form class="mail-compose" data-mail-compose-form>
-          <div class="mail-two mail-send-row"><select class="module-input" name="fromAccount" aria-label="用哪个邮箱发">${accounts.map((a) => `<option value="${a.id}" ${acc && acc.id === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
-          <input class="module-input" name="to" type="email" multiple placeholder="收件人（多个逗号隔开）" value="${esc(prefill.to || '')}" required></div>
-          <div class="mail-two mail-address-row"><input class="module-input" name="cc" type="email" multiple placeholder="抄送（可选，多个逗号隔开）" value="${esc(prefill.cc || '')}"><input class="module-input" name="bcc" type="email" multiple placeholder="密送（可选）" value="${esc(prefill.bcc || '')}"></div>
-          <input class="module-input" name="subject" placeholder="主题" value="${esc(prefill.subject || '')}" required>
-          <textarea class="module-input" name="body" rows="8" placeholder="正文…">${esc(prefill.body || '')}</textarea>
-          <input type="hidden" name="in_reply_to" value="${esc(prefill.inReplyTo || '')}">
-          <input type="hidden" name="references" value="${esc(prefill.references || '')}">
-          <label class="mail-attach-pick"><input type="file" name="files" multiple hidden><span>📎 添加附件（单个 ≤10MB）</span><span data-mail-files class="mail-files"></span></label>
+      const title = isReply ? '回复邮件' : isForward ? '转发邮件' : '新邮件';
+      const overlay = document.createElement('div');
+      overlay.className = 'mail-compose-overlay';
+      overlay.setAttribute('data-mail-compose-overlay', '');
+      overlay.innerHTML = `
+        <form class="mail-compose-window" data-mail-compose-form>
+          <div class="mail-compose-head">
+            <strong>${title}</strong>
+            <button class="mail-compose-close" type="button" data-mail-compose-close aria-label="关闭">×</button>
+          </div>
+          <div class="mail-compose-fields">
+            <div class="mail-compose-field mail-compose-from">
+              <label>发件人</label>
+              <select class="module-input" name="fromAccount" aria-label="用哪个邮箱发">${accounts.map((a) => `<option value="${a.id}" ${acc && acc.id === a.id ? 'selected' : ''}>${esc(a.name)} · ${esc(a.username)}</option>`).join('')}</select>
+            </div>
+            <div class="mail-compose-field">
+              <label>收件人</label>
+              <input class="module-input" name="to" type="email" multiple placeholder="多个地址用逗号隔开" value="${esc(prefill.to || '')}" required>
+            </div>
+            <div class="mail-compose-cc">
+              <input class="module-input" name="cc" type="email" multiple placeholder="抄送（可选）" value="${esc(prefill.cc || '')}">
+              <input class="module-input" name="bcc" type="email" multiple placeholder="密送（可选）" value="${esc(prefill.bcc || '')}">
+            </div>
+            <input class="module-input mail-compose-subject" name="subject" placeholder="主题" value="${esc(prefill.subject || '')}" required>
+            <textarea class="mail-compose-text" name="body" rows="10" placeholder="写点什么…">${esc(prefill.body || '')}</textarea>
+            <input type="hidden" name="in_reply_to" value="${esc(prefill.inReplyTo || '')}">
+            <input type="hidden" name="references" value="${esc(prefill.references || '')}">
+            <label class="mail-attach-pick"><input type="file" name="files" multiple hidden><span>📎 添加附件（单个 ≤10MB）</span><span data-mail-files class="mail-files"></span></label>
+          </div>
           <div class="mail-compose-foot">
-            <button class="module-icon-button" type="button" data-mail-back title="返回">${ctx.icon('arrowLeft')}</button>
             <button class="module-primary-button" type="submit">发送</button>
+            <button class="mail-text-button" type="button" data-mail-compose-close>取消</button>
           </div>
         </form>`;
+      element.appendChild(overlay);
+      composeOpen = true;
+      const focusTarget = overlay.querySelector(isReply || isForward ? 'textarea[name="body"]' : 'input[name="to"]');
+      if (focusTarget) requestAnimationFrame(() => focusTarget.focus());
     }
 
     function replyOrForward(mode) {
       if (!opened) return;
       const m = opened.message;
-      const quote = composeBodyFor(m, mode);
+      const quote = composeBodyFor(m);
       if (mode === 'reply') {
         const subject = /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`;
         renderCompose({
@@ -417,20 +554,25 @@ export default {
     }
 
     function renderManage() {
+      closeCompose();
       view = 'manage';
       opened = null;
       sub.textContent = '管理邮箱';
-      body.innerHTML = accounts.length
-        ? `<div class="mail-manage-list">${accounts.map((a) => `
-            <div class="mail-manage-row">
-              <div class="mail-manage-copy"><strong>${esc(a.name)}</strong><small>${esc(a.username)}</small></div>
-              <button class="module-icon-button" type="button" data-mail-edit="${a.id}" title="修改">✎</button>
-              <button class="module-icon-button module-tile-button-danger" type="button" data-mail-del="${a.id}" title="删除">${ctx.icon('trash2')}</button>
-            </div>`).join('')}</div>`
-        : '<p class="module-empty">还没有邮箱。</p>';
+      body.innerHTML = `
+        <div class="mail-panel-head"><button class="mail-text-button" type="button" data-mail-back>← 收件箱</button><strong>账号</strong></div>
+        ${accounts.length ? `<div class="mail-manage-list">${accounts.map((a) => `
+          <div class="mail-manage-row">
+            <span class="mail-avatar" style="--avatar-bg:${avatarColor(a.name || a.username)}">${esc(initialOf(a.name || a.username))}</span>
+            <div class="mail-manage-copy"><strong>${esc(a.name)}</strong><small>${esc(a.username)}</small></div>
+            <button class="module-icon-button" type="button" data-mail-edit="${a.id}" title="修改">✎</button>
+            <button class="module-icon-button module-tile-button-danger" type="button" data-mail-del="${a.id}" title="删除">${ctx.icon('trash2')}</button>
+          </div>`).join('')}</div>` : '<p class="module-empty">还没有邮箱。</p>'}`;
     }
 
     element.addEventListener('click', async (event) => {
+      const composeClose = event.target.closest('[data-mail-compose-close]');
+      if (composeClose) { closeCompose(); return; }
+
       const testBtn = event.target.closest('[data-mail-test]');
       if (testBtn) { await testAccount(testBtn); return; }
       const autofill = event.target.closest('[data-mail-autofill]');
@@ -459,18 +601,35 @@ export default {
       }
       const open = event.target.closest('[data-mail-open]');
       if (open) { openMessage(open.dataset.mailOpen, open.dataset.mailAccount, open.dataset.mailAccountName); return; }
-      if (event.target.closest('[data-mail-back]')) { loadInbox(); return; }
+      const pick = event.target.closest('[data-mail-account-pick]');
+      if (pick) {
+        closeCompose();
+        currentId = pick.dataset.mailAccountPick === 'all' ? 'all' : Number(pick.dataset.mailAccountPick);
+        await loadInbox();
+        return;
+      }
+      if (event.target.closest('[data-mail-clear-search]')) {
+        searchQuery = '';
+        if (searchInput) searchInput.value = '';
+        renderList(currentItems);
+        if (searchInput) searchInput.focus();
+        return;
+      }
+      if (event.target.closest('[data-mail-back]')) { closeCompose(); loadInbox(); return; }
       if (event.target.closest('[data-mail-refresh]')) { loadInbox(false, true); return; }
       if (event.target.closest('[data-mail-compose]')) { renderCompose(); return; }
       if (event.target.closest('[data-mail-reply]')) { replyOrForward('reply'); return; }
       if (event.target.closest('[data-mail-forward]')) { replyOrForward('forward'); return; }
       if (event.target.closest('[data-mail-translate]')) { translateMessage(); return; }
-      if (event.target.closest('[data-mail-add]')) { view = 'addAccount'; opened = null; body.innerHTML = accountForm(null); sub.textContent = '添加邮箱'; return; }
+      if (event.target.closest('[data-mail-add]')) {
+        closeCompose();
+        view = 'addAccount'; opened = null; body.innerHTML = accountForm(null); sub.textContent = '添加邮箱'; return;
+      }
       if (event.target.closest('[data-mail-manage]')) { renderManage(); return; }
       const editBtn = event.target.closest('[data-mail-edit]');
       if (editBtn) {
         const acc = accounts.find((a) => a.id === Number(editBtn.dataset.mailEdit));
-        if (acc) { view = 'addAccount'; opened = null; body.innerHTML = accountForm(acc); sub.textContent = '修改邮箱'; }
+        if (acc) { closeCompose(); view = 'addAccount'; opened = null; body.innerHTML = accountForm(acc); sub.textContent = '修改邮箱'; }
         return;
       }
       const delBtn = event.target.closest('[data-mail-del]');
@@ -485,16 +644,12 @@ export default {
       }
     });
 
-    accountSelect.addEventListener('change', () => {
-      currentId = accountSelect.value === 'all' ? 'all' : Number(accountSelect.value);
-      loadInbox();
-    });
-
-    body.addEventListener('submit', async (event) => {
+    element.addEventListener('submit', async (event) => {
       const composeForm = event.target.closest('[data-mail-compose-form]');
       if (composeForm) {
         event.preventDefault();
         const f = composeForm.elements;
+        const sendButton = composeForm.querySelector('button[type="submit"]');
         // 附件转 base64（单个 ≤10MB）
         const files = [...(f.files?.files || [])];
         const attachments = [];
@@ -503,6 +658,7 @@ export default {
           const buf = await file.arrayBuffer();
           attachments.push({ name: file.name, type: file.type || 'application/octet-stream', content_base64: arrayBufferToBase64(buf) });
         }
+        if (sendButton) { sendButton.disabled = true; sendButton.textContent = '发送中…'; }
         try {
           const result = await ctx.api('/api/mail/send', 'POST', {
             account: Number(f.fromAccount.value),
@@ -515,13 +671,17 @@ export default {
             references: f.references.value,
             attachments,
           });
+          closeCompose();
           if (result.sent_copy === false) {
             ctx.toast('已发送；但没找到「已发送」文件夹，未保存副本。', 'error');
           } else {
             ctx.toast('已发送，并存入已发送。');
           }
-          loadInbox(false, true);
-        } catch (err) { ctx.toast(err.message || '发送失败', 'error'); }
+          await loadInbox(false, true);
+        } catch (err) {
+          if (sendButton) { sendButton.disabled = false; sendButton.textContent = '发送'; }
+          ctx.toast(err.message || '发送失败', 'error');
+        }
         return;
       }
       const addForm = event.target.closest('[data-mail-add-form]');
@@ -542,8 +702,13 @@ export default {
       }
     });
 
-    // 输入邮箱地址时自动带出常见服务商；不覆盖已经手填的服务器。
-    body.addEventListener('input', (event) => {
+    // 搜索只过滤当前已加载页；输入邮箱地址时自动带出常见服务商。
+    element.addEventListener('input', (event) => {
+      if (event.target.matches('[data-mail-search]')) {
+        searchQuery = event.target.value || '';
+        if (view === 'inbox') renderList(currentItems);
+        return;
+      }
       if (event.target.matches('input[name="username"]')) {
         const form = event.target.closest('[data-mail-add-form]');
         if (form) applyPreset(form, false);
@@ -551,20 +716,33 @@ export default {
     });
 
     // 附件选择后显示文件名
-    body.addEventListener('change', (event) => {
+    element.addEventListener('change', (event) => {
       if (event.target.matches('input[type="file"][name="files"]')) {
-        const label = body.querySelector('[data-mail-files]');
+        const form = event.target.closest('[data-mail-compose-form]');
+        const label = form?.querySelector('[data-mail-files]');
         const files = [...(event.target.files || [])];
         if (label) label.textContent = files.length ? ' · ' + files.map((f) => f.name).join('、') : '';
       }
     });
 
+    element.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (composeOpen) { closeCompose(); return; }
+      if (searchInput && searchInput.value) {
+        searchQuery = '';
+        searchInput.value = '';
+        if (view === 'inbox') renderList(currentItems);
+        return;
+      }
+      if (view !== 'inbox') loadInbox();
+    });
+
     // 近实时收件：停在收件箱视图时每 30 秒自动拉一次（真正的推送要用 IMAP IDLE，后面有需要再说）
     const refreshTimer = setInterval(() => {
-      if (!disposed && view === 'inbox') loadInbox(true);
+      if (!disposed && view === 'inbox' && !composeOpen) loadInbox(true);
     }, 30000);
 
     loadAccounts();
-    return () => { disposed = true; opened = null; clearInterval(refreshTimer); };
+    return () => { disposed = true; closeCompose(); opened = null; clearInterval(refreshTimer); };
   },
 };
