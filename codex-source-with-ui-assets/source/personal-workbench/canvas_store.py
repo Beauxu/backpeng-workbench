@@ -217,6 +217,7 @@ def registered_cards(surface, role):
                 'width': w,
                 'height': h,
                 'multiple': bool(spec.get('multiple')),
+                'launcher': bool(spec.get('launcher')),
                 # 带上 manifest 版本：模块内容变了 URL 就变，浏览器缓存可靠失效
                 'entry': f'/modules/{module_id}/{entry}?v={urllib.parse.quote(str(spec.get("version", "0.0.0"))[:40], safe="")}',
                 'style': f'/modules/{module_id}/{spec["style"]}?v={urllib.parse.quote(str(spec.get("version", "0.0.0"))[:40], safe="")}' if spec.get('style') else '',
@@ -239,7 +240,7 @@ DEFINITIONS = {
     'identity': [('summary', '身份概况', 24, 10), ('plan', '身份计划', 8, 24)],
     'worker': [('summary', '身份概况', 24, 10), ('tasks', '待办事项', 16, 28), ('plan', '身份计划', 8, 24)],
     'learner': [('progress', '学习进度', 12, 10), ('arrangements', '学习安排', 12, 16), ('shortcuts', '快捷访问', 12, 14), ('materials', '课程资料', 12, 20)],
-    'toolbox': [('collaboration', '设备协作', 24, 14)],
+    'toolbox': [('collaboration', '设备协作', 24, 7)],
     'tool-device': [('devices', '设备与接收者', 12, 24), ('send', '发送内容', 12, 24), ('history', '收件箱与发送记录', 24, 24)],
 }
 
@@ -269,7 +270,8 @@ def surface_for(db, canvas_id):
 
 def catalog(surface, role):
     builtins = [dict(type_id=f'{surface}.{key}', key=key, name=name, width=w, height=h,
-                     multiple=False, settings=[], legacy=True)
+                     multiple=False, settings=[], legacy=True,
+                     launcher=(surface == 'toolbox' and key == 'collaboration'))
                 for key, name, w, h in DEFINITIONS.get(surface, []) if not (key == 'openlist' and role != 'admin')]
     keys = {item['key'] for item in builtins}
     cards = [item for item in registered_cards(surface, role) if item['key'] not in keys]

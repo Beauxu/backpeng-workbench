@@ -1,4 +1,4 @@
-import {mountCanvas} from '/canvas.js';
+import {mountCanvas} from '/canvas.js?v=20261208e';
  'use strict';
 
   const DEVICE_KEY = 'personal-workbench-device-id-v1';
@@ -114,6 +114,7 @@ import {mountCanvas} from '/canvas.js';
     let activeMode = 'text';
     let disposed = false;
     let canvasCleanup=null;
+    let detailCleanup=null;
     let heartbeat = null;
     const t = (key, vars={}) => String(c[key] || key).replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? ''));
     const ask = (message) => context.confirm
@@ -127,10 +128,9 @@ import {mountCanvas} from '/canvas.js';
     function landing() {
       shell(`<div class="toolbox-page">
         <header class="toolbox-detail-head toolbox-page-head"><div class="toolbox-detail-emblem">${toolIcon('devices')}</div><div><h1 class="page-title">${esc(t('tools'))}</h1><p class="page-subtitle">${esc(t('toolsSub'))}</p></div><div class="toolbox-detail-slot" data-canvas-slot></div></header>
-        <section class="toolbox-category-card card">
-          <div class="toolbox-category-head"><span class="toolbox-symbol">${toolIcon('devices')}</span><div><span class="toolbox-category-kicker">${esc(t('category'))}</span><h2>${esc(t('category'))}</h2><p>${esc(t('categorySub'))}</p></div></div>
+        <article class="toolbox-tool-launcher">
           <button type="button" class="toolbox-tool-card" data-action="open-device"><span class="toolbox-tool-icon">${toolIcon('transfer')}</span><span class="toolbox-tool-copy"><strong>${esc(t('title'))}</strong><small>${esc(t('subtitle'))}</small></span><span class="toolbox-open-link">${esc(t('open'))} ${toolIcon('arrow')}</span></button>
-        </section>
+        </article>
       </div>`);
     }
 
@@ -138,14 +138,44 @@ import {mountCanvas} from '/canvas.js';
       const page=root.querySelector('.toolbox-page');
       const heading=page?.querySelector(detail?'.toolbox-detail-head':'.toolbox-page-head');
       if(!heading)return;
-      const specs=detail?[['devices','.toolbox-device-panel'],['send','.toolbox-send-panel'],['history','.toolbox-history']]:[['collaboration','.toolbox-category-card']];
-      canvasCleanup=mountCanvas({moduleRoot:page,heading,cards:specs.map(([key,selector])=>({key,element:page.querySelector(selector)})),context:{api:context.api},canvasId:detail?'tool-device':'toolbox'});
+      const specs=detail?[['devices','.toolbox-device-panel'],['send','.toolbox-send-panel'],['history','.toolbox-history']]:[['collaboration','.toolbox-tool-launcher']];
+      canvasCleanup=mountCanvas({moduleRoot:page,heading,cards:specs.map(([key,selector])=>({key,element:page.querySelector(selector)})),context:{api:context.api,locale:language,escape:esc,notify:context.notify,openTool:openToolModule},canvasId:detail?'tool-device':'toolbox'});
+    }
+
+    // Card modules surface as launchers; the full tool lives on its own page,
+    // the same route shape device collaboration uses.
+    async function openToolModule(meta){
+      if(disposed||!meta?.entry)return;
+      detailCleanup?.();detailCleanup=null;
+      shell(`<div class="toolbox-page">
+        <div class="toolbox-breadcrumb"><button type="button" class="toolbox-back" data-action="module-back">${toolIcon('arrow')} ${esc(t('back'))}</button><span>/</span><span>${esc(meta.name||'')}</span></div>
+        <header class="toolbox-detail-head"><div class="toolbox-detail-emblem">${toolIcon('document')}</div><div><h1 class="page-title">${esc(meta.name||'')}</h1><p class="page-subtitle">${esc(meta.description||'')}</p></div></header>
+        <section class="toolbox-module-detail card" data-module-detail></section>
+      </div>`);
+      root.querySelector('[data-action="module-back"]')?.addEventListener('click',()=>{detailCleanup?.();detailCleanup=null;context.navigate('');});
+      const mount=root.querySelector('[data-module-detail]');
+      if(!mount)return;
+      try{
+        const module=await import(meta.entry);
+        if(disposed)return;
+        const plugin=module.default||module;
+        const config=meta.config||{};
+        const ctx={api:context.api,identity:null,instance:{instance_id:meta.instance_id,type_id:meta.type_id,config},config,settings:config.settings||{},locale:language,escape:esc,mode:'detail',
+          dataUrl:`/api/overview/module-data/${encodeURIComponent(meta.instance_id)}`,toast:context.notify,icon:()=>'',
+          updateSettings:patch=>{config.settings={...(config.settings||{}),...patch};}};
+        const element=(plugin.renderDetail||plugin.render)(ctx);
+        if(!(element instanceof Element))throw new Error('模块渲染入口无效');
+        mount.append(element);
+        const mounted=plugin.mount?.(element,ctx);
+        detailCleanup=typeof mounted==='function'?mounted:(typeof mounted?.destroy==='function'?()=>mounted.destroy():null);
+      }catch(error){mount.innerHTML=`<p class="toolbox-empty">${esc(t('loadError'))} ${esc(error.message)}</p>`;}
     }
 
     function toolIcon(name) {
       const paths = {
         devices:'<rect x="3" y="4" width="12" height="15" rx="2"/><path d="M7 8h4M8 16h2M17 8h4v12h-4zM18.5 17h1"/>',
         transfer:'<path d="M4 7h13M13 3l4 4-4 4M20 17H7M11 13l-4 4 4 4"/>',
+        document:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
         arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>'
       };
       return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.transfer}</svg>`;
@@ -543,8 +573,10 @@ import {mountCanvas} from '/canvas.js';
 
     root.addEventListener('click', event => {
       const open = event.target.closest('[data-action="open-device"]');
-      if (open) context.navigate('device-collaboration');
+      if (open) { context.navigate('device-collaboration'); return; }
+      // The whole launcher strip is clickable, but canvas controls sit inside it.
+      if (event.target.closest('.toolbox-tool-launcher') && !event.target.closest('.canvas-controls')) context.navigate('device-collaboration');
     });
     initialize();
-    return () => { disposed=true; canvasCleanup?.(); if (heartbeat) clearInterval(heartbeat); root.replaceChildren(); };
+    return () => { disposed=true; canvasCleanup?.(); detailCleanup?.(); if (heartbeat) clearInterval(heartbeat); root.replaceChildren(); };
   }

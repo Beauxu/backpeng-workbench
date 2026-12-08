@@ -3626,12 +3626,17 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         return {"logs": logs, "stats": habit_stats(logs, schedule, date.today()), "today": date.today().isoformat()}
 
     def _module_data_instance(self, conn, identity_id, instance_id: str) -> None:
-        """Validate that the module instance exists. identity_id=None means the overview canvas."""
+        """Validate that the module instance exists.
+
+        identity_id=None covers every non-identity canvas: the frontend routes
+        all of them through /api/overview/module-data/, so check them all.
+        """
         if identity_id is None:
-            layout, _ = canvas_store.load(conn, 'overview', self._auth_user['role'])
-            if not any(item.get('instance_id') == instance_id for item in layout.get('instances', [])):
-                raise LookupError("Module instance not found.")
-            return
+            for canvas_id in ('overview', 'toolbox', 'tool-device'):
+                layout, _ = canvas_store.load(conn, canvas_id, self._auth_user['role'])
+                if any(item.get('instance_id') == instance_id for item in layout.get('instances', [])):
+                    return
+            raise LookupError("Module instance not found.")
         if not conn.execute("SELECT 1 FROM identities WHERE id=?", (identity_id,)).fetchone():
             raise LookupError("Identity not found.")
         if not canvas_store.find_instance(conn, identity_id, instance_id):

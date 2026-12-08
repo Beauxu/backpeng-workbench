@@ -93,3 +93,5 @@
 .toolbox-detail-slot .canvas-toolbar::-webkit-scrollbar{display:none}
 .toolbox-detail-slot .canvas-toolbar>*{flex:0 0 auto;white-space:nowrap}
 @media(max-width:760px){.toolbox-detail-slot{width:100%;margin-left:0;justify-content:flex-start}.toolbox-detail-slot .canvas-toolbar{flex-wrap:wrap;overflow-x:visible}}
+
+.toolbox-tool-launcher{padding:18px;cursor:pointer}

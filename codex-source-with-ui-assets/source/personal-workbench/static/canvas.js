@@ -1,6 +1,14 @@
 // Shared module canvas. State belongs to this mount, never to another account.
 import {normalizeModuleConfig, applyModuleConfigStyles} from '/layout.js';
 import {openModuleSettingsDialog} from '/module-settings.js';
+const ASSET_VERSION='20261208e';
+const withVersion=url=>url.includes('?v=')?url:`${url}${url.includes('?')?'&':'?'}v=${ASSET_VERSION}`;
+const MODULE_STYLE_CACHE=new Set();
+async function ensureModuleStyle(definition){
+  if(!definition?.style||MODULE_STYLE_CACHE.has(definition.style))return;
+  MODULE_STYLE_CACHE.add(definition.style);
+  const link=document.createElement('link');link.rel='stylesheet';link.href=withVersion(definition.style);document.head.append(link);
+}
 const CANVAS_CONFIG_COPY={cfgTitle:'模块设置',cfgName:'名称',cfgAppearance:'外观',cfgShell:'外壳',cfgAccent:'强调色',cfgBackground:'背景色',cfgRadius:'圆角',cfgOpacity:'透明度',cfgBehavior:'行为',cfgLocked:'锁定位置',cfgLockedSize:'锁定尺寸',cfgNote:'只影响当前页面模块的显示与排布，不会修改业务数据。',cfgSave:'保存',cfgCancel:'取消',cfgReset:'重置此项',shellSolid:'实心',shellSoft:'柔和',shellGlass:'玻璃',shellOutline:'描边',cfgDay:'白天',cfgNight:'黑夜',cfgBackgroundNight:'黑夜背景色'};
 const CANVAS_ICONS={plus:'<path d="M12 5v14M5 12h14"/>',block:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8"/>',close:'<path d="M6 6l12 12M18 6L6 18"/>',grip:'<circle cx="9" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',settings:'<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',close:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'};
 const escHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -23,6 +31,7 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   heading.after(grid);
   const originalParents=new Set(cards.map(c=>c.element?.parentElement).filter(Boolean));
   const nodes=new Map();
+  const dynamic=new Map();
   const configs=new Map();
   for(const card of cards){if(!card.element)continue;const tile=document.createElement('section');tile.className='canvas-tile module-tile';tile.hidden=true;tile.dataset.canvasKey=card.key;
     const controls=document.createElement('div');controls.className='canvas-controls module-tile-controls';
@@ -37,8 +46,11 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   function snapshot(){return clone(layout);}
   function remember(){if(!layout)return;history=history.slice(0,historyIndex+1);history.push(snapshot());if(history.length>30)history.shift();historyIndex=history.length-1;updateHistoryButtons();}
   function updateHistoryButtons(){toolbar.querySelector('[data-canvas-action="undo"]').disabled=historyIndex<=0||busy;toolbar.querySelector('[data-canvas-action="redo"]').disabled=historyIndex<0||historyIndex>=history.length-1||busy;}
-  function restoreHistory(index){if(index<0||index>=history.length)return;layout=clone(history[index]);historyIndex=index;render();persist();}
+  async function restoreHistory(index){if(index<0||index>=history.length)return;layout=clone(history[index]);historyIndex=index;await ensureNodes();if(disposed)return;render();persist();}
   const keyOf=item=>item.type_id.split('.').slice(1).join('.');
+  const defOf=item=>widgets.find(w=>w.type_id===item.type_id);
+  const tileOf=item=>dynamic.get(item.instance_id)?.tile||nodes.get(keyOf(item));
+  function updateInstance(item){const rec=dynamic.get(item.instance_id);if(!rec?.plugin?.update)return;try{rec.plugin.update(rec.element,item);}catch{}}
   const collide=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
   function free(item,g,p=profile()){return layout.canvas.allow_overlap||layout.instances.every(other=>other===item||!collide(other[p],g));}
   function nearest(item,g,p=profile()){
@@ -60,10 +72,9 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     toolbar.querySelector('[data-canvas-action="retry"]').hidden=true;
     overlap.parentElement.hidden=!editing;overlap.checked=layout.canvas.allow_overlap;
     grid.classList.toggle('canvas-editing',editing);
-    for(const node of nodes.values())node.classList.toggle('is-editing',editing);
-    for(const node of nodes.values())node.hidden=true;
-    for(const item of layout.instances){const node=nodes.get(keyOf(item));if(!node)continue;const g=item[profile()];node.hidden=false;node.dataset.instanceId=item.instance_id;const cfg=item.config||{};applyModuleConfigStyles(node,cfg);node.dataset.hiddenDesktop=String(Boolean(cfg.hiddenDesktop));node.dataset.hiddenMobile=String(Boolean(cfg.hiddenMobile));node.style.gridColumn=`${g.x} / span ${g.w}`;node.style.gridRow=`${g.y} / span ${g.h}`;node.style.height=(mobile&&editing)?`${g.h*32+(g.h-1)*8}px`:'';node.style.zIndex=g.z;
-      node.querySelector('[data-canvas-name]').textContent=item.config?.label||widgets.find(w=>w.type_id===item.type_id)?.name||keyOf(item);
+    for(const node of [...nodes.values(),...[...dynamic.values()].map(rec=>rec.tile)]){node.classList.toggle('is-editing',editing);node.hidden=true;}
+    for(const item of layout.instances){const node=tileOf(item);if(!node)continue;const rec=dynamic.get(item.instance_id);if(rec&&rec.ctx.instance!==item){rec.ctx.instance=item;rec.ctx.config=item.config||{};rec.ctx.settings=item.config?.settings||{};}const g=item[profile()];node.hidden=false;node.dataset.instanceId=item.instance_id;const cfg=item.config||{};applyModuleConfigStyles(node,cfg);node.dataset.hiddenDesktop=String(Boolean(cfg.hiddenDesktop));node.dataset.hiddenMobile=String(Boolean(cfg.hiddenMobile));node.style.gridColumn=`${g.x} / span ${g.w}`;node.style.gridRow=`${g.y} / span ${g.h}`;node.style.height=(mobile&&editing)?`${g.h*32+(g.h-1)*8}px`:'';node.style.zIndex=g.z;
+      node.querySelector('[data-canvas-name]').textContent=item.config?.label||defOf(item)?.name||keyOf(item);
       for(const selector of ['[data-canvas-up]','[data-canvas-down]','[data-canvas-forward]','[data-canvas-backward]']){const button=node.querySelector(selector);if(button)button.hidden=!layout.canvas.allow_overlap;}
     }
     grid.dataset.empty=String(!layout.instances.length);
@@ -87,26 +98,73 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     catch(error){if(disposed)return;layout=clone(confirmed);status.textContent='保存失败，已恢复上次布局：'+error.message;}
     finally{busy=false;render();}
   }
+  async function createDynamicNode(item){
+    const def=defOf(item);
+    if(!def?.entry)throw new Error('该模块没有渲染入口');
+    await ensureModuleStyle(def);
+    const loaded=await import(withVersion(def.entry));
+    const plugin=loaded.default||loaded;
+    if(!plugin?.render)throw new Error('模块入口无效');
+    const tile=document.createElement('section');tile.className='canvas-tile module-tile';tile.hidden=true;tile.dataset.canvasKey=def.key;tile.dataset.instanceId=item.instance_id;
+    const controls=document.createElement('div');controls.className='canvas-controls module-tile-controls';controls.innerHTML=CANVAS_CONTROLS_HTML;
+    const body=document.createElement('div');body.className='canvas-body module-tile-content';
+    const resize=document.createElement('button');resize.type='button';resize.className='canvas-resize module-resize-handle';resize.dataset.canvasResize='';resize.setAttribute('aria-label','调整模块宽度和高度');resize.textContent='';
+    tile.append(controls,body,resize);
+    const ctx={
+      api,
+      identity:null,
+      locale:context.locale||'zh-CN',
+      escape:escHtml,
+      instance:item,
+      config:item.config||{},
+      settings:item.config?.settings||{},
+      dataUrl:`/api/overview/module-data/${encodeURIComponent(item.instance_id)}`,
+      toast:context.notify,
+      icon:name=>canvasIcon(name),
+      updateSettings:patch=>{item.config={...item.config,settings:{...(item.config?.settings||{}),...patch}};render();},
+      openDetail:()=>context.openTool?.({type_id:item.type_id,instance_id:item.instance_id,name:def.name,description:def.description,entry:def.entry,config:item.config||{}}),
+    };
+    const element=await plugin.render(ctx);
+    if(!(element instanceof Element))throw new Error('模块渲染入口无效');
+    body.append(element);
+    let cleanup=null;
+    if(plugin.mount){const mounted=await plugin.mount(element,ctx);cleanup=typeof mounted==='function'?mounted:(typeof mounted?.destroy==='function'?()=>mounted.destroy():null);}
+    grid.append(tile);
+    dynamic.set(item.instance_id,{tile,cleanup,plugin,element,def,ctx});
+    return tile;
+  }
+  function disposeDynamic(item){
+    const rec=dynamic.get(item.instance_id);if(!rec)return;
+    try{rec.cleanup?.();}catch{}
+    rec.tile.remove();dynamic.delete(item.instance_id);
+  }
+  function pruneDynamic(){
+    for(const instanceId of [...dynamic.keys()]){
+      if(layout.instances.some(item=>item.instance_id===instanceId))continue;
+      const rec=dynamic.get(instanceId);try{rec.cleanup?.();}catch{}rec.tile.remove();dynamic.delete(instanceId);
+    }
+  }
+  async function ensureNodes(){
+    for(const item of layout.instances){
+      if(tileOf(item))continue;
+      if(!defOf(item)?.entry)continue;
+      try{await createDynamicNode(item);}catch(error){status.textContent='模块加载失败：'+error.message;}
+    }
+  }
   async function addDefinition(def){
     if(!def.multiple&&layout.instances.some(i=>i.type_id===def.type_id)){status.textContent='该模块已添加';return;}
-    if(!nodes.has(def.key)){
-      if(!def.entry){status.textContent='该模块没有渲染入口';return;}
-      try{
-        const loaded=await import(def.entry);const plugin=loaded.default;
-        const element=plugin?.render?.({locale:context.locale,escape:context.escape,api:context.api,canvasId});
-        if(!(element instanceof Element)){status.textContent='模块渲染入口无效';return;}
-        const tile=document.createElement('section');tile.className='canvas-tile';tile.hidden=true;tile.dataset.canvasKey=def.key;
-        const controls=document.createElement('div');controls.className='canvas-controls';controls.innerHTML=CANVAS_CONTROLS_HTML;
-        const body=document.createElement('div');body.className='canvas-body';body.append(element);tile.append(controls,body);const resize=document.createElement('button');resize.type='button';resize.className='canvas-resize';resize.dataset.canvasResize='';resize.textContent='◢';tile.append(resize);nodes.set(def.key,tile);grid.append(tile);
-      }catch(error){status.textContent='模块加载失败：'+error.message;return;}
-    }
     const item={instance_id:'w_'+crypto.randomUUID().replaceAll('-',''),type_id:def.type_id,config:{}};
     for(const p of ['desktop','mobile']){const candidate=nearest(item,{x:1,y:1,w:p==='mobile'?24:(def.width||12),h:def.height||20,z:Math.min(1000,layout.instances.length)},p);if(!candidate){status.textContent='画布空间不足，请先整理模块。';return;}item[p]=candidate;}
-    layout.instances.push(item);render();persist();
+    layout.instances.push(item);
+    if(def.entry){
+      try{await createDynamicNode(item);}
+      catch(error){layout.instances=layout.instances.filter(i=>i!==item);status.textContent='模块加载失败：'+error.message;render();return;}
+    }
+    render();persist();
   }
   function picker(){
     const overlay=document.createElement('div');overlay.className='mcp-overlay';
-    const cards=widgets.filter(def=>nodes.has(def.key));
+    const cards=widgets.filter(def=>def.entry||nodes.has(def.key));
     overlay.innerHTML=`<div class="mcp-card">
       <header class="mcp-head">
         <span class="mcp-head-icon">${canvasIcon('plus')}</span>
@@ -134,12 +192,12 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     const button=event.target.closest('[data-canvas-action]');if(!button||busy)return;
     const name=button.dataset.canvasAction;
     if(name==='retry'){load();return;}
-    if(name==='undo'){if(historyIndex>0){historyIndex--;layout=clone(history[historyIndex]);persist(false);}return;}
-    if(name==='redo'){if(historyIndex<history.length-1){historyIndex++;layout=clone(history[historyIndex]);persist(false);}return;}
+    if(name==='undo'){await restoreHistory(historyIndex-1);return;}
+    if(name==='redo'){await restoreHistory(historyIndex+1);return;}
     if(!layout)return;
     if(name==='reset'){
       if(!confirm('恢复当前页面的默认模块和布局？业务数据不会删除。'))return;
-      busy=true;render();try{const result=await api(endpoint,'PUT',{reset:true});if(disposed)return;layout=result.layout;confirmed=clone(layout);following=false;status.textContent='已恢复默认';}catch(e){if(!disposed)status.textContent='恢复失败：'+e.message;}finally{busy=false;render();}return;
+      busy=true;render();try{const result=await api(endpoint,'PUT',{reset:true});if(disposed)return;layout=result.layout;for(const instance of layout.instances||[])instance.config=normalizeModuleConfig(instance.config);confirmed=clone(layout);following=false;status.textContent='已恢复默认';await ensureNodes();pruneDynamic();}catch(e){if(!disposed)status.textContent='恢复失败：'+e.message;}finally{busy=false;render();}return;
     }
     if(name==='edit'){editing=!editing;render();}
     if(name==='add'){editing=true;render();picker();}
@@ -163,14 +221,14 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     if(!overlap.checked)for(const p of ['desktop','mobile'])for(const item of layout.instances){const g=nearest(item,item[p],p);if(!g){layout=before;render();status.textContent='无法消除重叠，请先移动模块。';return;}item[p]=g;}
     render();persist();};
   grid.onclick=event=>{if(!editing||busy||!layout)return;const tile=event.target.closest('[data-instance-id]');const item=layout.instances.find(i=>i.instance_id===tile?.dataset.instanceId);if(!item)return;
-    if(event.target.closest('[data-canvas-remove]'))layout.instances=layout.instances.filter(i=>i!==item);
+    if(event.target.closest('[data-canvas-remove]')){layout.instances=layout.instances.filter(i=>i!==item);disposeDynamic(item);}
     else if(event.target.closest('[data-canvas-up]')){const sorted=layout.instances.filter(i=>i!==item).sort((a,b)=>a[profile()].z-b[profile()].z);sorted.push(item);sorted.forEach((i,n)=>i[profile()].z=n);}
     else if(event.target.closest('[data-canvas-down]')){const sorted=layout.instances.filter(i=>i!==item).sort((a,b)=>a[profile()].z-b[profile()].z);sorted.unshift(item);sorted.forEach((i,n)=>i[profile()].z=n);}
     else if(event.target.closest('[data-canvas-config]')){{const def=widgets.find(w=>w.type_id===item.type_id)||{};
       openModuleSettingsDialog({config:item.config,definition:{name:item.config?.label||def.name||keyOf(item),description:def.description||'',settings:def.settings||[],settings_defaults:def.settings_defaults},
         escape:context?.escape,
-        onApply:preview=>{item.config={...item.config,...preview};render();},
-        onSave:saved=>{item.config={...saved};render();persist('设置已保存');}});}}
+        onApply:preview=>{item.config={...item.config,...preview};updateInstance(item);render();},
+        onSave:saved=>{item.config={...saved};updateInstance(item);render();persist('设置已保存');}});}}
     else if(event.target.closest('[data-canvas-forward],[data-canvas-backward]')){const sorted=[...layout.instances].sort((a,b)=>a[profile()].z-b[profile()].z);const from=sorted.indexOf(item),to=Math.max(0,Math.min(sorted.length-1,from+(event.target.closest('[data-canvas-forward]')?1:-1)));sorted.splice(from,1);sorted.splice(to,0,item);sorted.forEach((i,n)=>i[profile()].z=n);}
     else return;render();persist();};
   grid.onpointerdown=event=>{
@@ -201,7 +259,12 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   };
   const media=matchMedia('(max-width:760px)');const change=()=>{gesture?.();mobile=media.matches;render();};media.addEventListener('change',change);
   const onTheme=()=>{if(!disposed&&!busy)render();};window.addEventListener('wb-theme-applied',onTheme);
-  async function load(){status.textContent='正在读取布局…';try{const result=await api(endpoint);if(disposed)return;layout=result.layout;for(const instance of layout.instances||[])instance.config=normalizeModuleConfig(instance.config);widgets=result.widgets;following=result.following_template;confirmed=clone(layout);history=[clone(layout)];historyIndex=0;status.textContent='';render();}catch(e){if(!disposed){status.textContent='布局读取失败：'+e.message;toolbar.querySelector('[data-canvas-action="retry"]').hidden=false;}}}
+  async function load(){status.textContent='正在读取布局…';try{const result=await api(endpoint);if(disposed)return;layout=result.layout;widgets=result.widgets;for(const instance of layout.instances||[])instance.config=normalizeModuleConfig(instance.config);
+    // Launcher cards are entry points, not content panels. Clamp a stale tall
+    // geometry left over from an earlier inline build back to the card height.
+    let normalized=false;
+    for(const item of layout.instances){const def=widgets.find(w=>w.type_id===item.type_id);if(!def?.launcher||!def.height)continue;for(const p of ['desktop','mobile']){const g=item[p];if(g&&g.h>=def.height*2){g.h=def.height;normalized=true;}}}
+    following=result.following_template;confirmed=clone(layout);history=[clone(layout)];historyIndex=0;status.textContent='';await ensureNodes();if(disposed)return;render();if(normalized)persist(false);}catch(e){if(!disposed){status.textContent='布局读取失败：'+e.message;toolbar.querySelector('[data-canvas-action="retry"]').hidden=false;}}}
   load();
-  return ()=>{disposed=true;gesture?.();window.removeEventListener('wb-theme-applied',onTheme);media.removeEventListener('change',change);toolbar.removeEventListener('click',action);grid.onpointerdown=null;grid.onclick=null;grid.onkeydown=null;moduleRoot.querySelectorAll('.canvas-picker,.canvas-template-dialog,.mcp-overlay').forEach(d=>d.remove());};
+  return ()=>{disposed=true;gesture?.();for(const rec of dynamic.values()){try{rec.cleanup?.();}catch{}rec.tile.remove();}dynamic.clear();window.removeEventListener('wb-theme-applied',onTheme);media.removeEventListener('change',change);toolbar.removeEventListener('click',action);grid.onpointerdown=null;grid.onclick=null;grid.onkeydown=null;moduleRoot.querySelectorAll('.canvas-picker,.canvas-template-dialog,.mcp-overlay').forEach(d=>d.remove());};
 }
