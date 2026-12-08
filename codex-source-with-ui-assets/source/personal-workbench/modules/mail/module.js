@@ -297,7 +297,7 @@ export default {
               <span class="mail-translate-label">翻译</span>
               <select class="module-input mail-translate-select" data-mail-translate-target aria-label="翻译成">${translateTargets.map(([id, label]) => `<option value="${id}" ${id === 'zh-CN' ? 'selected' : ''}>${label}</option>`).join('')}</select>
               <button class="mail-text-button" type="button" data-mail-translate>翻译正文</button>
-              <span class="mail-translate-status" data-mail-translate-status>正文会发送给已配置的 AI 服务</span>
+              <span class="mail-translate-status" data-mail-translate-status>Google 优先，额度用完自动切换备用服务</span>
             </div>
             <div class="mail-translation" data-mail-translation hidden></div>`
           : `<p class="mail-translate-note">这封邮件没有可提取的文本正文，暂时无法翻译。</p>`;
@@ -351,7 +351,7 @@ export default {
       panel.innerHTML = `
         <div class="mail-translation-head">
           <strong>译文 · ${esc(data.target_label || data.target || '')}</strong>
-          <small>${esc(data.model || 'AI')} · 原文未改动</small>
+          <small>${esc(data.provider_label || data.model || '翻译服务')} · 原文未改动</small>
         </div>
         ${data.subject ? `<div class="mail-translation-subject">${esc(data.subject)}</div>` : ''}
         <div class="mail-translation-body">${esc(data.body || '(无正文)')}</div>
@@ -371,7 +371,7 @@ export default {
       }
       if (!String(m.body || '').trim()) { ctx.toast('这封邮件没有可翻译的文本正文。', 'error'); return; }
       if (button) { button.disabled = true; button.textContent = '翻译中…'; }
-      if (status) status.textContent = '正在调用已配置的 AI 服务…';
+      if (status) status.textContent = '正在调用免费翻译服务…';
       try {
         const data = await ctx.api('/api/mail/translate', 'POST', {
           subject: m.subject || '', text: m.body || '', target,
