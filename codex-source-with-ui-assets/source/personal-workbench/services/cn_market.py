@@ -17,6 +17,8 @@ import time
 import urllib.parse
 import urllib.request
 
+from services import quote_health
+
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -47,11 +49,11 @@ def _get_text(url: str, *, encoding: str = "gbk", referer: str = "https://gu.qq.
         return response.read().decode(encoding, "replace")
 
 
-def _cached(key: str, ttl: int, fetch):
+def _cached(key: str, ttl: int, fetch, *, force: bool = False):
     now = time.time()
     with _cache_lock:
         item = _cache.get(key)
-        if item and now - item[0] < ttl:
+        if not force and item and now - item[0] < ttl:
             return item[1]
     value = fetch()
     with _cache_lock:
@@ -154,7 +156,7 @@ def parse_quotes(raw: str) -> list[dict]:
     return items
 
 
-def quotes(symbols) -> list[dict]:
+def quotes(symbols, *, force: bool = False) -> list[dict]:
     normalized = []
     for raw in symbols or []:
         symbol = normalize_symbol(raw)
@@ -164,7 +166,12 @@ def quotes(symbols) -> list[dict]:
         return []
     normalized = normalized[:40]
     key = "quotes:" + ",".join(normalized)
-    raw = _cached(key, QUOTE_TTL, lambda: _get_text(QUOTE_URL + ",".join(normalized)))
+    try:
+        raw = _cached(key, QUOTE_TTL, lambda: _get_text(QUOTE_URL + ",".join(normalized)), force=force)
+    except Exception as exc:
+        quote_health.record("tencent", False, str(exc))
+        raise
+    quote_health.record("tencent", True)
     return parse_quotes(raw)
 
 
@@ -224,7 +231,7 @@ def _eastmoney_latest(code: str) -> dict | None:
     }
 
 
-def funds(codes) -> list[dict]:
+def funds(codes, *, force: bool = False) -> list[dict]:
     normalized = []
     for raw in codes or []:
         code = normalize_fund_code(raw)
@@ -234,7 +241,12 @@ def funds(codes) -> list[dict]:
         return []
     normalized = normalized[:40]
     key = "funds:" + ",".join(normalized)
-    raw = _cached(key, FUND_TTL, lambda: _get_text(QUOTE_URL + ",".join("jj" + code for code in normalized)))
+    try:
+        raw = _cached(key, FUND_TTL, lambda: _get_text(QUOTE_URL + ",".join("jj" + code for code in normalized)), force=force)
+    except Exception as exc:
+        quote_health.record("tencent", False, str(exc))
+        raise
+    quote_health.record("tencent", True)
     items = parse_funds(raw)
     seen = {item["code"] for item in items}
     for code in normalized:

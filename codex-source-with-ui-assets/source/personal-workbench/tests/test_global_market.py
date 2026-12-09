@@ -61,6 +61,20 @@ class GlobalMarketTests(unittest.TestCase):
         self.assertAlmostEqual(quote["price"], 1.234, places=6)
         self.assertEqual(quote["currency"], "GBP")
 
+    def test_force_refresh_bypasses_cache(self):
+        calls = []
+
+        def fake_fetch(symbol):
+            calls.append(symbol)
+            return {"symbol": symbol, "price": 1, "currency": "USD"}
+
+        with mock.patch.object(global_market, "_fetch", side_effect=fake_fetch):
+            global_market._cache.clear()
+            global_market.quotes(["AAPL"])
+            global_market.quotes(["AAPL"])
+            global_market.quotes(["AAPL"], force=True)
+        self.assertEqual(calls, ["AAPL", "AAPL"])
+
     def test_quotes_deduplicates_and_reports_errors(self):
         def fake_fetch(symbol):
             if symbol == "BAD":

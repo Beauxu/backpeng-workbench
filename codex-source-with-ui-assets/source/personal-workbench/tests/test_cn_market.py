@@ -41,6 +41,23 @@ class CnMarketParseTest(unittest.TestCase):
         self.assertEqual(cn_market.normalize_fund_code("sz161725"), "161725")
         self.assertEqual(cn_market.normalize_fund_code("abc"), "")
 
+    def test_force_refresh_bypasses_quote_cache(self):
+        cn_market.reset_cache()
+        calls = []
+
+        def fake_get(url, **kwargs):
+            calls.append(url)
+            return stock_line()
+
+        with mock.patch.object(cn_market, "_get_text", side_effect=fake_get):
+            first = cn_market.quotes(["600519"])
+            second = cn_market.quotes(["600519"])
+            third = cn_market.quotes(["600519"], force=True)
+        self.assertEqual(first[0]["price"], 1523.0)
+        self.assertEqual(second[0]["price"], 1523.0)
+        self.assertEqual(third[0]["price"], 1523.0)
+        self.assertEqual(len(calls), 2)
+
     def test_parse_stock_quote(self):
         items = cn_market.parse_quotes(stock_line())
         self.assertEqual(len(items), 1)

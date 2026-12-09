@@ -924,6 +924,57 @@
 }
 .fa-toast.is-error { background: var(--danger, #c65a45); border-color: transparent; }
 
+/* ---------- 资产走势 ---------- */
+.fa-panel-history { grid-column: 1 / -1; }
+.fa-range { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--fa-line); border-radius: 7px; background: var(--fa-line-soft); }
+.fa-range button { border: 0; border-radius: 5px; padding: 3px 7px; min-height: 28px; background: transparent; color: var(--fa-muted); font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
+.fa-range button.is-active { background: var(--fa-surface, #fff); color: var(--fa-ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.fa-history-summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 2px 0 2px; }
+.fa-history-summary > strong { font-size: 22px; letter-spacing: -.03em; }
+.fa-history-summary > span { font-size: 11px; font-weight: 700; }
+.fa-history-summary > span.is-up { color: #c94f3d; }
+.fa-history-summary > span.is-down { color: #2f8b6b; }
+.fa-history-summary > small { color: var(--fa-muted); font-size: 9px; }
+.fa-history-chart svg { display: block; width: 100%; height: 150px; overflow: visible; }
+.fa-history-axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 2px; color: var(--fa-muted); font-size: 8.5px; }
+.fa-history-empty { display: grid; gap: 4px; padding: 14px 0 6px; color: var(--fa-muted); }
+.fa-history-empty strong { color: var(--fa-ink); font-size: 12px; }
+.fa-history-empty p { margin: 0; font-size: 10px; line-height: 1.55; }
+
+/* ---------- 今日涨跌、存款利息 ---------- */
+.fa-hero-stats { display: flex; align-items: stretch; gap: 18px; flex-wrap: wrap; margin-top: 7px; }
+.fa-hero-stats .fa-hero-pnl { margin-top: 0; }
+.fa-hero-daily { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; color: var(--fa-muted); font-size: 10px; }
+.fa-hero-daily > span { font-weight: 650; }
+.fa-hero-daily > strong { font-size: 14px; font-weight: 800; letter-spacing: -.02em; }
+.fa-hero-daily > em { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: 9.5px; font-style: normal; font-weight: 700; }
+.fa-hero-daily > small { color: var(--fa-muted); font-size: 9px; }
+.fa-hero-daily.is-up > strong, .fa-hero-daily.is-up > em { color: #c94f3d; }
+.fa-hero-daily.is-down > strong, .fa-hero-daily.is-down > em { color: #2f8b6b; }
+.fa-hero-daily.is-muted > strong { color: var(--fa-muted); }
+.fa-hero-interest { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; margin-top: 5px; color: var(--fa-muted); font-size: 10px; }
+.fa-hero-interest > strong { color: #2f8b6b; font-size: 13px; font-weight: 800; }
+.fa-hero-interest > small { font-size: 9px; }
+.fa-cash-interest { display: block; margin-top: 2px; color: var(--fa-muted); font-size: 8px; font-weight: 500; }
+.fa-account-daily { color: var(--fa-muted); font-size: 8.5px; font-style: normal; }
+.fa-account-daily.is-up { color: #c94f3d; }
+.fa-account-daily.is-down { color: #2f8b6b; }
+.fa-account-native .fa-market-dot.is-stale { color: #b87812; }
+.fa-account-native .fa-market-dot.is-stale::before { background: #b87812; }
+
+/* ---------- 存款计息编辑 ---------- */
+.fa-interest-box { display: grid; gap: 8px; padding: 9px 10px; border: 1px dashed var(--fa-line); border-radius: 9px; background: color-mix(in srgb, var(--fa-line-soft) 42%, transparent); }
+.fa-interest-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.fa-interest-head > span { color: var(--fa-muted); font-size: 9px; }
+.fa-check { display: inline-flex; align-items: center; gap: 6px; color: var(--fa-ink); font-size: 10px; font-weight: 650; cursor: pointer; }
+.fa-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent, #f99732); }
+.fa-interest-fields { display: grid; grid-template-columns: 1fr .8fr .9fr 1fr auto; gap: 8px; align-items: end; }
+.fa-interest-fields > label { display: grid; gap: 4px; min-width: 0; }
+.fa-interest-fields > label > span { color: var(--fa-muted); font-size: 9px; font-weight: 650; }
+.fa-interest-compound { align-self: center; padding-bottom: 7px; white-space: nowrap; }
+.fa-interest-preview { margin: 0; color: var(--fa-muted); font-size: 9px; line-height: 1.55; }
+.fa-interest-preview b { color: var(--fa-ink); font-weight: 700; }
+
 /* ---------- 响应式 ---------- */
 @media (max-width: 860px) {
   .fa-grid { grid-template-columns: 1fr; }
@@ -959,17 +1010,24 @@
   .fa-nav-hint { display: none; }
   .fa-nav .fa-primary { margin-left: auto; }
   .fa-hero { align-items: start; flex-direction: column; gap: 12px; }
+  .fa-hero-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; width: 100%; }
+  .fa-history-chart svg { height: 120px; }
+  .fa-history-axis span:nth-child(2), .fa-history-axis span:nth-child(3) { display: none; }
+  .fa-hero-interest { width: 100%; }
   .fa-total { font-size: 34px; white-space: normal; }
   .fa-hero-side { width: 100%; justify-content: space-between; }
   .fa-base-picker .fa-input { width: 92px; }
   .fa-panel { padding: 12px; }
   .fa-panel-donut, .fa-panel-plan { min-height: 0; }
   .fa-legend-row { grid-template-columns: 7px minmax(0, 1fr) 42px 72px; }
-  .fa-account-row { grid-template-columns: 62px minmax(0, 1fr) 78px; gap: 7px; }
+  .fa-account-row { grid-template-columns: 62px minmax(0, 1fr) 88px; gap: 7px; }
   .fa-account-native { font-size: 9.5px; }
   .fa-account-base { display: flex; grid-column: 2 / 3; grid-row: 2; justify-content: flex-start; gap: 5px; align-items: center; white-space: nowrap; }
   .fa-account-base-value, .fa-account-weight { display: none; }
-  .fa-account-pnl { font-size: 8.5px; }
+  .fa-account-pnl, .fa-account-daily { font-size: 10px; line-height: 1.45; }
+  .fa-account-base { flex-wrap: wrap; }
+  .fa-account-base .fa-account-daily { flex-basis: 100%; }
+  .fa-icon-btn { min-width: 40px; min-height: 40px; }
   .fa-account-actions { grid-column: 3; grid-row: 2; justify-content: flex-end; margin-top: -4px; }
   .fa-account-row.is-confirming { grid-template-columns: 62px minmax(0, 1fr) auto; }
   .fa-account-row.is-confirming .fa-account-actions { grid-column: 2 / 4; grid-row: 2; }
@@ -983,6 +1041,8 @@
   .fa-drift-now, .fa-drift-target { font-size: 9px; }
   .fa-drift-delta { padding: 3px 5px; font-size: 8.5px; }
   .fa-editor-grid { grid-template-columns: 1fr; }
+  .fa-interest-fields { grid-template-columns: 1fr 1fr; }
+  .fa-interest-compound { grid-column: 1 / -1; padding-bottom: 0; }
   .fa-foot { align-items: flex-start; }
 }
 

@@ -189,6 +189,7 @@ function emptyData() {
     base: 'CNY',
     categories: [],
     accounts: [],
+    history: [],
     plan: {
       monthly: 0,
       target: 0,
@@ -264,6 +265,71 @@ function defaultAccountType(categories = state.data?.categories || []) {
   return categories[0]?.id || '';
 }
 
+function todayISO() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function dateTimestamp(value) {
+  const text = String(value || '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return null;
+  const stamp = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isFinite(stamp) ? stamp : null;
+}
+
+function normalizeInterest(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: source.enabled === true,
+    type: source.type === 'fixed' ? 'fixed' : 'demand',
+    rate: clamp(number(source.rate, 0), 0, 100),
+    start: String(source.start || '').slice(0, 10) || todayISO(),
+    maturity: String(source.maturity || '').slice(0, 10),
+    compound: source.compound === true,
+  };
+}
+
+function interestData(account) {
+  if (!account || account.mode === 'market') return null;
+  return normalizeInterest(account.interest);
+}
+
+function interestDays(account, asOf = todayISO()) {
+  const info = interestData(account);
+  if (!info?.enabled || !(info.rate > 0) || !(number(account?.amount) > 0)) return 0;
+  const start = dateTimestamp(info.start);
+  if (start === null) return 0;
+  const today = dateTimestamp(asOf);
+  let end = today;
+  if (info.type === 'fixed' && info.maturity) {
+    const maturity = dateTimestamp(info.maturity);
+    if (maturity !== null) end = Math.min(today, maturity);
+  }
+  if (end === null || end <= start) return 0;
+  return Math.floor((end - start) / 86400000);
+}
+
+function accruedInterest(account, asOf = todayISO()) {
+  const info = interestData(account);
+  const days = interestDays(account, asOf);
+  if (!info?.enabled || days <= 0) return 0;
+  const principal = Math.max(0, number(account?.amount));
+  const dailyRate = info.rate / 100 / 365;
+  if (info.compound) return principal * (Math.pow(1 + dailyRate, days) - 1);
+  return principal * dailyRate * days;
+}
+
+function interestSummary(account) {
+  const info = interestData(account);
+  if (!info?.enabled || !(info.rate > 0)) return '';
+  const type = info.type === 'fixed' ? '定期' : '活期';
+  const maturity = info.type === 'fixed' && info.maturity ? ` · 到期 ${info.maturity}` : '';
+  return `${type} ${fmtNumber(info.rate, 2)}%${maturity}`;
+}
+
 function normalizeAccount(raw, categories = state.data?.categories || []) {
   let type = String(raw?.type || '');
   if (!categories.some((category) => category.id === type)) {
@@ -291,6 +357,7 @@ function normalizeAccount(raw, categories = state.data?.categories || []) {
     quantity: Math.max(0, number(raw?.quantity, 0)),
     cost_price: Math.max(0, number(raw?.cost_price, 0)),
     cost_amount: Math.max(0, number(raw?.cost_amount, 0)),
+    interest: mode === 'cash' ? normalizeInterest(raw?.interest) : null,
   };
 }
 
@@ -307,6 +374,16 @@ function normalizeData(raw) {
     base: normalizeCode(raw.base) || 'CNY',
     categories,
     accounts: rawAccounts.map((account) => normalizeAccount(account, categories)).filter(Boolean).slice(0, 120),
+    history: Array.isArray(raw.history)
+      ? raw.history
+          .map((point) => ({
+            date: String(point?.date || '').slice(0, 10),
+            total: Math.max(0, number(point?.total, 0)),
+            base: normalizeCode(point?.base) || normalizeCode(raw.base) || 'CNY',
+          }))
+          .filter((point) => dateTimestamp(point.date) !== null && point.total > 0)
+          .slice(-180)
+      : [],
     plan: {
       monthly: Math.max(0, number(plan.monthly, 0)),
       target: Math.max(0, number(plan.target, 0)),
@@ -418,7 +495,17 @@ function liveQuoteFor(account) {
 
 function accountNative(account) {
   if (account?.mode !== 'market') {
-    return { value: Math.max(0, number(account?.amount)), currency: account?.currency || 'CNY', live: false, quote: null };
+    const principal = Math.max(0, number(account?.amount));
+    const interest = accruedInterest(account);
+    return {
+      value: principal + interest,
+      principal,
+      interest,
+      currency: account?.currency || 'CNY',
+      live: false,
+      stale: false,
+      quote: null,
+    };
   }
   const quote = liveQuoteFor(account);
   const currency = quote?.currency || (account.market === 'global_stock'
@@ -426,10 +513,34 @@ function accountNative(account) {
     : MARKET_CURRENCY[account.market] || 'CNY');
   const quantity = Math.max(0, number(account.quantity));
   if (quote && number(quote.price) > 0) {
-    return { value: quantity * number(quote.price), currency, live: true, quote };
+    const stale = quote._fetched_at ? Date.now() - quote._fetched_at > 5 * 60 * 1000 : false;
+    return { value: quantity * number(quote.price), currency, live: true, stale, quote };
   }
   const fallback = Math.max(0, number(account.amount)) || quantity * Math.max(0, number(account.cost_price));
-  return { value: fallback, currency, live: false, quote: null };
+  return { value: fallback, currency, live: false, stale: false, quote: null };
+}
+
+function dailyChangeFor(account) {
+  if (account?.mode !== 'market') return null;
+  const quote = liveQuoteFor(account);
+  if (!quote) return null;
+  const quantity = Math.max(0, number(account.quantity));
+  const price = number(quote.price);
+  if (!(price > 0) || !(quantity > 0)) return null;
+  const rawChange = quote.change === null || quote.change === undefined ? NaN : Number(quote.change);
+  const pct = quote.change_pct === null || quote.change_pct === undefined ? null : Number(quote.change_pct);
+  let native = Number.isFinite(rawChange) ? rawChange : null;
+  if (native === null) {
+    if (!Number.isFinite(pct)) return null;
+    const previous = price / (1 + pct / 100);
+    native = (price - previous) * quantity;
+  } else {
+    native *= quantity;
+  }
+  if (!Number.isFinite(native)) return null;
+  const base = toBase(native, quote.currency || account.currency);
+  if (base === null) return null;
+  return { native, base, pct: Number.isFinite(pct) ? pct : null };
 }
 
 function accountBaseValue(account) {
@@ -491,6 +602,9 @@ function totals() {
   let pnl = 0;
   let marketCount = 0;
   let liveCount = 0;
+  let daily = 0;
+  let dailyCount = 0;
+  let interest = 0;
   for (const account of state.data.accounts) {
     const converted = accountBaseValue(account);
     if (converted === null) {
@@ -501,15 +615,29 @@ function totals() {
     total += converted;
     if (account.mode === 'market') {
       marketCount += 1;
-      if (accountNative(account).live) liveCount += 1;
+      const native = accountNative(account);
+      if (native.live) liveCount += 1;
       const accountCost = accountCostBase(account);
       if (accountCost && accountCost > 0) {
         cost += accountCost;
         pnl += converted - accountCost;
       }
+      const change = dailyChangeFor(account);
+      if (change) {
+        daily += change.base;
+        dailyCount += 1;
+      }
+    } else {
+      const cashInterest = accruedInterest(account);
+      if (cashInterest > 0) {
+        const baseInterest = toBase(cashInterest, account.currency);
+        if (baseInterest !== null) interest += baseInterest;
+      }
     }
   }
-  return { total, missing, cost, pnl, marketCount, liveCount };
+  const previousTotal = total - daily;
+  const dailyPct = dailyCount && previousTotal > 0 ? (daily / previousTotal) * 100 : null;
+  return { total, missing, cost, pnl, marketCount, liveCount, daily, dailyCount, dailyPct, interest };
 }
 
 function categoryTotals() {
@@ -963,8 +1091,57 @@ function onboardingBody() {
  * 总览页
  * ----------------------------------------------------------------------- */
 
+function recordSnapshot() {
+  if (!state.data?.onboarded) return false;
+  const total = totals().total;
+  if (!(total > 0)) return false;
+  const today = todayISO();
+  const history = Array.isArray(state.data.history) ? state.data.history : [];
+  const last = history[history.length - 1];
+  if (last?.date === today) return false;
+  history.push({ date: today, total: Math.round(total * 100) / 100, base: state.data.base });
+  state.data.history = history.slice(-180);
+  return true;
+}
+
+function historyChart() {
+  const days = state.historyDays || 30;
+  const series = (state.data.history || []).filter((point) => point.base === state.data.base).slice(-days);
+  const header = `<header class="fa-panel-head"><div><span class="fa-panel-label">资产走势</span><small>${days} 天 · ${state.data.base}</small></div><div class="fa-range">${[30, 90].map((value) => `<button type="button" class="${value === days ? 'is-active' : ''}" data-action="history-range" data-days="${value}">${value} 天</button>`).join('')}</div></header>`;
+  if (series.length < 2) {
+    return `<section class="fa-panel fa-panel-history">${header}<div class="fa-history-empty"><strong>还差一点数据</strong><p>每天打开一次，这里会画出总资产曲线。今天已经记下第一笔。</p></div></section>`;
+  }
+  const width = 720;
+  const height = 150;
+  const padX = 8;
+  const padY = 16;
+  const values = series.map((point) => point.total);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const points = series.map((point, index) => {
+    const x = padX + (index / (series.length - 1)) * (width - padX * 2);
+    const y = padY + (1 - (point.total - min) / span) * (height - padY * 2);
+    return { x, y, point };
+  });
+  const line = points.map((item) => `${item.x.toFixed(1)},${item.y.toFixed(1)}`).join(' ');
+  const area = `${padX},${height - padY} ${line} ${width - padX},${height - padY}`;
+  const first = series[0];
+  const last = series[series.length - 1];
+  const change = last.total - first.total;
+  return `<section class="fa-panel fa-panel-history">${header}
+    <div class="fa-history-summary"><strong>${fmtMoney(last.total, state.data.base)}</strong><span class="${change >= 0 ? 'is-up' : 'is-down'}">${change >= 0 ? '+' : ''}${fmtMoney(change, state.data.base)} · ${change >= 0 ? '+' : ''}${fmtPct(first.total > 0 ? (change / first.total) * 100 : 0, 2)}</span><small>${esc(first.date)} → ${esc(last.date)}</small></div>
+    <div class="fa-history-chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="总资产 ${days} 天走势"><defs><linearGradient id="fa-history-fill-${listId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent, #f99732)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent, #f99732)" stop-opacity="0"/></linearGradient></defs><polygon points="${area}" fill="url(#fa-history-fill-${listId})"/><polyline points="${line}" fill="none" stroke="var(--accent, #f99732)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${points[points.length - 1].x.toFixed(1)}" cy="${points[points.length - 1].y.toFixed(1)}" r="3.5" fill="var(--accent, #f99732)"/></svg><div class="fa-history-axis"><span>${esc(first.date)}</span><span>高 ${fmtMoney(max, state.data.base)}</span><span>低 ${fmtMoney(min, state.data.base)}</span><span>${esc(last.date)}</span></div></div>
+  </section>`;
+}
+
+function footerSummary() {
+  const { marketCount } = totals();
+  return `${state.ratesError ? '汇率暂不可用' : state.rates ? `汇率 · ${fmtTime(state.rates.fetched_at) || '已更新'}` : '汇率加载中'}${marketCount ? (state.market.error ? ` · ${state.market.error}${state.market.at ? '，显示上次价格' : ''}` : state.market.at ? ` · 行情 ${fmtTime(new Date(state.market.at).toISOString()) || '已更新'}` : ' · 行情加载中') : ''} · 数据只在本工作台`;
+}
+
 function dashboardBody() {
-  const { total, missing, cost, pnl, marketCount, liveCount } = totals();
+  const { total, missing, cost, pnl, marketCount, liveCount, daily, dailyCount, dailyPct, interest } = totals();
   const cat = categoryTotals();
   const cats = state.data.categories
     .map((category) => ({
@@ -989,9 +1166,13 @@ function dashboardBody() {
     <section class="fa-hero">
       <div class="fa-hero-main">
         <span class="fa-eyebrow">总资产 · ${escapeAttr(state.data.base)}</span>
-        <strong class="fa-total" data-fa-total data-fa-count data-target="${total}" data-value="${state.lastTotal}">${fmtMoney(state.lastTotal, state.data.base)}</strong>
-        ${marketCount ? (cost > 0 ? `<div class="fa-hero-pnl ${pnl >= 0 ? 'is-up' : 'is-down'}"><span>投资盈亏</span><strong>${pnl >= 0 ? '+' : ''}${fmtMoney(pnl, state.data.base)}</strong><em>${cost > 0 ? `${pnl >= 0 ? '+' : ''}${fmtPct((pnl / cost) * 100, 1)}` : ''}</em><small>成本 ${fmtMoney(cost, state.data.base)}</small></div>` : '<div class="fa-hero-pnl is-muted"><span>投资持仓</span><strong>待填成本</strong><small>填了成本才能算盈亏</small></div>') : ''}
-        <div class="fa-hero-meta">${accounts.length} 项资产 · ${escapeAttr(state.data.base)} 计价${marketCount ? ` · 行情 ${liveCount}/${marketCount} 实时` : ''} ${missingNote}</div>
+        <strong class="fa-total" data-fa-total data-fa-live-total data-fa-count data-target="${total}" data-value="${state.lastTotal}">${fmtMoney(state.lastTotal, state.data.base)}</strong>
+        ${marketCount ? `<div class="fa-hero-stats">
+          ${cost > 0 ? `<div class="fa-hero-pnl ${pnl >= 0 ? 'is-up' : 'is-down'}" data-fa-live-pnl><span>投资盈亏</span><strong data-fa-live-pnl-value>${pnl >= 0 ? '+' : ''}${fmtMoney(pnl, state.data.base)}</strong><em data-fa-live-pnl-pct>${`${pnl >= 0 ? '+' : ''}${fmtPct((pnl / cost) * 100, 1)}`}</em><small>成本 ${fmtMoney(cost, state.data.base)}</small></div>` : '<div class="fa-hero-pnl is-muted"><span>投资持仓</span><strong>待填成本</strong><small>填了成本才能算盈亏</small></div>'}
+          ${dailyCount ? `<div class="fa-hero-daily ${daily >= 0 ? 'is-up' : 'is-down'}" data-fa-live-daily><span>今日变动</span><strong data-fa-live-daily-value>${daily >= 0 ? '+' : ''}${fmtMoney(daily, state.data.base)}</strong>${dailyPct === null ? '' : `<em data-fa-live-daily-pct>${dailyPct >= 0 ? '+' : ''}${fmtPct(dailyPct, 2)}</em>`}<small data-fa-live-daily-count>${dailyCount}/${marketCount} 项有今日数据</small></div>` : '<div class="fa-hero-daily is-muted" data-fa-live-daily><span>今日变动</span><strong data-fa-live-daily-value>待行情</strong><small data-fa-live-daily-count>行情接口返回涨跌后显示</small></div>'}
+        </div>` : ''}
+        ${interest > 0 ? `<div class="fa-hero-interest" data-fa-live-interest><span>存款应计利息</span><strong data-fa-live-interest-value>+${fmtMoney(interest, state.data.base)}</strong><small>按年化利率和实际天数估算</small></div>` : ''}
+        <div class="fa-hero-meta" data-fa-live-meta>${accounts.length} 项资产 · ${escapeAttr(state.data.base)} 计价${marketCount ? ` · 行情 ${liveCount}/${marketCount} 实时` : ''} ${missingNote}</div>
       </div>
       <div class="fa-hero-side">
         <label class="fa-base-picker"><span>报告货币</span>${currencyInput('dash-base', state.data.base)}</label>
@@ -1033,6 +1214,8 @@ function dashboardBody() {
       </section>
     </div>
 
+    ${historyChart()}
+
     <section class="fa-panel fa-panel-accounts">
       <header class="fa-panel-head"><div><span class="fa-panel-label">资产明细</span><small>${accounts.length} 项</small></div><button class="fa-ghost fa-compact" type="button" data-action="add-account">${icon('plus', 14)} 添加资产</button></header>
       ${state.editing ? accountEditor() : ''}
@@ -1041,7 +1224,7 @@ function dashboardBody() {
     </section>
 
     <footer class="fa-foot">
-      <span>${state.ratesError ? '汇率暂不可用' : state.rates ? `汇率 · ${fmtTime(state.rates.fetched_at) || '已更新'}` : '汇率加载中'}${marketCount ? (state.market.error ? ' · 行情暂不可用' : state.market.at ? ` · 行情 ${fmtTime(new Date(state.market.at).toISOString()) || '已更新'}` : ' · 行情加载中') : ''} · 数据只在本工作台</span>
+      <span data-fa-live-footer>${footerSummary()}</span>
       <button class="fa-link" type="button" data-action="restart">重新走一遍引导</button>
     </footer>
   </div>`;
@@ -1055,15 +1238,22 @@ function accountRowDashboard(account) {
   const category = categoryOf(account);
   const deleting = state.pendingDelete === account.id;
   const pnl = accountPnl(account);
+  const daily = dailyChangeFor(account);
   const market = account.mode === 'market';
+  const interestLine = !market ? interestSummary(account) : '';
   const sub = market
     ? `${MARKET_LABELS[account.market] || '投资'} · ${esc(account.symbol || '未填代码')} · ${fmtNumber(account.quantity, 4)} ${account.market === 'crypto' ? esc(account.symbol || '') : account.market === 'cn_stock' || account.market === 'global_stock' ? '股' : '份'}`
-    : currencyLabel(native.currency);
+    : `${currencyLabel(native.currency)}${interestLine ? ` · ${esc(interestLine)}` : ''}`;
+  const cashInterest = !market && native.interest > 0
+    ? `<small class="fa-cash-interest">本金 ${fmtMoney(native.principal, native.currency)} · 应计 ${fmtMoney(native.interest, native.currency)}</small>`
+    : '';
+  const quoteState = native.live ? (native.stale ? '旧价' : (account.market === 'cn_fund' ? '净值' : '行情')) : '待行情';
+  const quoteTitle = native.quote?.source ? `${native.quote.source}${native.quote.as_of ? ` · ${native.quote.as_of}` : ''}${native.stale ? ' · 已超过 5 分钟' : ''}` : quoteState;
   return `<div class="fa-account-row${deleting ? ' is-confirming' : ''}" data-account-id="${escapeAttr(account.id)}">
     <span class="fa-account-type ${categoryToneClass(category)}">${esc(category.label)}</span>
     <div class="fa-account-name"><strong>${esc(account.name || '未命名资产')}</strong><span>${sub}</span></div>
-    <div class="fa-account-native">${fmtMoney(native.value, native.currency)}${market ? `<small class="fa-market-dot ${native.live ? 'is-live' : ''}">${native.live ? '行情' : '待行情'}</small>` : ''}</div>
-    <div class="fa-account-base">${converted === null ? '<span class="fa-warn-text">汇率待补</span>' : `<span class="fa-account-base-value">≈ ${fmtMoney(converted, state.data.base)}</span>`}<small class="fa-account-weight">${pct === null ? '' : fmtPct(pct, 1)}</small>${pnl ? `<em class="fa-account-pnl ${pnl.value >= 0 ? 'is-up' : 'is-down'}">${pnl.value >= 0 ? '+' : ''}${fmtMoney(pnl.value, state.data.base)} · ${pnl.pct >= 0 ? '+' : ''}${fmtPct(pnl.pct, 1)}</em>` : ''}</div>
+    <div class="fa-account-native"><span data-fa-row-value>${fmtMoney(native.value, native.currency)}</span>${cashInterest}${market ? `<small class="fa-market-dot ${native.live ? 'is-live' : ''} ${native.stale ? 'is-stale' : ''}" data-fa-row-dot title="${escapeAttr(quoteTitle)}">${quoteState}</small>` : ''}</div>
+    <div class="fa-account-base">${converted === null ? '<span class="fa-warn-text" data-fa-row-base>汇率待补</span>' : `<span class="fa-account-base-value" data-fa-row-base>≈ ${fmtMoney(converted, state.data.base)}</span>`}<small class="fa-account-weight" data-fa-row-weight>${pct === null ? '' : fmtPct(pct, 1)}</small>${pnl ? `<em class="fa-account-pnl ${pnl.value >= 0 ? 'is-up' : 'is-down'}" data-fa-row-pnl>${pnl.value >= 0 ? '+' : ''}${fmtMoney(pnl.value, state.data.base)} · ${pnl.pct >= 0 ? '+' : ''}${fmtPct(pnl.pct, 1)}</em>` : ''}${daily ? `<em class="fa-account-daily ${daily.base >= 0 ? 'is-up' : 'is-down'}" data-fa-row-daily>今日 ${daily.base >= 0 ? '+' : ''}${fmtMoney(daily.base, state.data.base)}${daily.pct === null ? '' : ` · ${daily.pct >= 0 ? '+' : ''}${fmtPct(daily.pct, 2)}`}</em>` : ''}</div>
     <div class="fa-account-actions">${deleting
       ? `<button class="fa-confirm-danger" type="button" data-action="confirm-delete" data-id="${escapeAttr(account.id)}">确认删除</button><button class="fa-cancel-delete" type="button" data-action="cancel-delete">取消</button>`
       : `<button class="fa-icon-btn" type="button" data-action="edit-account" data-id="${escapeAttr(account.id)}" title="编辑" aria-label="编辑">${icon('edit', 14)}</button><button class="fa-icon-btn fa-danger" type="button" data-action="delete-account" data-id="${escapeAttr(account.id)}" title="删除" aria-label="删除">${icon('trash', 14)}</button>`}</div>
@@ -1080,9 +1270,46 @@ function marketPreviewHtml(draft) {
     return `<span class="fa-market-empty">行情未加载${cost > 0 ? ` · 成本 ${fmtMoney(cost, native.currency)}` : ''}；保存后自动刷新。</span>`;
   }
   const quoteTime = draft.market === 'cn_fund' ? quote.as_of : (fmtTime(quote.as_of) || quote.as_of || '');
-  return `<span class="fa-market-live">现价 <b>${fmtMoney(quote.price, native.currency)}</b>${quoteTime ? ` · ${esc(quoteTime)}` : ''}</span>
+  const priceLabel = draft.market === 'cn_fund' ? '净值' : '现价';
+  const changePct = quote.change_pct === null || quote.change_pct === undefined ? null : Number(quote.change_pct);
+  return `<span class="fa-market-live">${priceLabel} <b>${fmtMoney(quote.price, native.currency)}</b>${quoteTime ? ` · ${esc(quoteTime)}` : ''}</span>
+    ${Number.isFinite(changePct) ? `<span class="fa-pnl ${changePct >= 0 ? 'is-up' : 'is-down'}">今日 ${changePct >= 0 ? '+' : ''}${fmtPct(changePct, 2)}</span>` : ''}
     <span>市值 <b>${fmtMoney(native.value, native.currency)}</b></span>
     ${cost > 0 ? `<span>成本 <b>${fmtMoney(cost, native.currency)}</b></span><span class="fa-pnl ${pnl && pnl.value >= 0 ? 'is-up' : 'is-down'}">${pnl ? `${pnl.value >= 0 ? '+' : ''}${fmtMoney(pnl.value, native.currency)} · ${pnl.pct >= 0 ? '+' : ''}${fmtPct(pnl.pct, 1)}` : ''}</span>` : ''}`;
+}
+
+function interestPreviewHtml(draft) {
+  const info = interestData(draft);
+  if (!info?.enabled) return '不计息，只按本金计入总资产。';
+  const days = interestDays(draft);
+  const value = accruedInterest(draft);
+  const total = Math.max(0, number(draft.amount)) + value;
+  const mode = info.compound ? '按日复利' : '单利';
+  const expiry = info.type === 'fixed' && info.maturity && dateTimestamp(info.maturity) !== null && dateTimestamp(info.maturity) < dateTimestamp(todayISO())
+    ? ' · 已到期，利息截至到期日'
+    : '';
+  return `按实际天数 / 365，${mode}估算${expiry}。当前应计 <b>${fmtMoney(value, draft.currency || 'CNY')}</b>，本息合计 <b>${fmtMoney(total, draft.currency || 'CNY')}</b>${days ? ` · 已计 ${days} 天` : ' · 今天起息'}。`;
+}
+
+function interestEditor(draft) {
+  const info = interestData(draft) || normalizeInterest(null);
+  return `<div class="fa-interest-box">
+    <div class="fa-interest-head">
+      <label class="fa-check"><input type="checkbox" data-field="edit-interest-enabled"${info.enabled ? ' checked' : ''}> 这笔存款计息</label>
+      <span>活期、定期都按年化利率估算</span>
+    </div>
+    ${info.enabled ? `<div class="fa-interest-fields">
+      <label><span>存款方式</span><select class="fa-input" data-field="edit-interest-type">
+        <option value="demand"${info.type === 'demand' ? ' selected' : ''}>活期</option>
+        <option value="fixed"${info.type === 'fixed' ? ' selected' : ''}>定期</option>
+      </select></label>
+      <label><span>年化利率 · %</span><input class="fa-input" type="number" inputmode="decimal" min="0" max="100" step="0.01" data-field="edit-interest-rate" value="${info.rate ? String(info.rate) : ''}" placeholder="例如 2.15"></label>
+      <label><span>起息日</span><input class="fa-input" type="date" data-field="edit-interest-start" value="${escapeAttr(info.start)}"></label>
+      ${info.type === 'fixed' ? `<label><span>到期日 · 可选</span><input class="fa-input" type="date" data-field="edit-interest-maturity" value="${escapeAttr(info.maturity)}"></label>` : ''}
+      <label class="fa-check fa-interest-compound"><input type="checkbox" data-field="edit-interest-compound"${info.compound ? ' checked' : ''}> 按日复利</label>
+    </div>
+    <p class="fa-interest-preview" data-fa-interest-preview>${interestPreviewHtml(draft)}</p>` : '<p class="fa-interest-preview">不计息就只按本金计入总资产；以后想加利息，勾上即可。</p>'}
+  </div>`;
 }
 
 function accountEditor() {
@@ -1113,6 +1340,7 @@ function accountEditor() {
         <label><span>币种</span>${currencyInput('edit-currency', draft.currency)}</label>
       `}
     </div>
+    ${!market ? interestEditor(draft) : ''}
     ${market ? `<div class="fa-market-preview" data-fa-market-preview>${marketPreviewHtml(draft)}</div>` : ''}
     ${!state.data.categories.length && !state.typesOpen ? '<div class="fa-editor-type-empty"><span>还没有资产类型，先建一个再保存。</span><button class="fa-link" type="button" data-action="manage-types">新建类型</button></div>' : ''}
     ${state.typesOpen ? typeManager() : ''}
@@ -1143,6 +1371,7 @@ function render() {
     return;
   }
   state.body.innerHTML = state.view === 'onboarding' ? onboardingBody() : dashboardBody();
+  state.liveReady = state.view === 'dashboard';
   updateHeader();
   requestAnimationFrame(() => {
     animateCharts();
@@ -1171,6 +1400,108 @@ function updateHeader() {
   }
   const add = state.root.querySelector('[data-fa-add]');
   if (add) add.hidden = state.view === 'loading' || state.view === 'error';
+}
+
+function updateDashboardLive() {
+  if (!state.body || state.disposed || state.view !== 'dashboard' || !state.liveReady) return;
+  const t = totals();
+  const totalNode = state.body.querySelector('[data-fa-live-total]');
+  if (totalNode) {
+    totalNode.textContent = fmtMoney(t.total, state.data.base);
+    totalNode.dataset.target = String(t.total);
+    totalNode.dataset.value = String(t.total);
+  }
+  const pnlNode = state.body.querySelector('[data-fa-live-pnl]');
+  if (pnlNode && t.cost > 0) {
+    pnlNode.classList.toggle('is-up', t.pnl >= 0);
+    pnlNode.classList.toggle('is-down', t.pnl < 0);
+    const value = pnlNode.querySelector('[data-fa-live-pnl-value]');
+    if (value) value.textContent = `${t.pnl >= 0 ? '+' : ''}${fmtMoney(t.pnl, state.data.base)}`;
+    const pct = pnlNode.querySelector('[data-fa-live-pnl-pct]');
+    if (pct) pct.textContent = `${t.pnl >= 0 ? '+' : ''}${fmtPct((t.pnl / t.cost) * 100, 1)}`;
+  }
+  const dailyNode = state.body.querySelector('[data-fa-live-daily]');
+  if (dailyNode) {
+    dailyNode.classList.remove('is-muted', 'is-up', 'is-down');
+    if (t.dailyCount) dailyNode.classList.add(t.daily >= 0 ? 'is-up' : 'is-down');
+    else dailyNode.classList.add('is-muted');
+    const value = dailyNode.querySelector('[data-fa-live-daily-value]');
+    if (value) value.textContent = t.dailyCount ? `${t.daily >= 0 ? '+' : ''}${fmtMoney(t.daily, state.data.base)}` : '待行情';
+    let pct = dailyNode.querySelector('[data-fa-live-daily-pct]');
+    if (t.dailyCount && t.dailyPct !== null) {
+      if (!pct) {
+        pct = document.createElement('em');
+        pct.dataset.faLiveDailyPct = '';
+        dailyNode.querySelector('[data-fa-live-daily-value]')?.after(pct);
+      }
+      pct.textContent = `${t.dailyPct >= 0 ? '+' : ''}${fmtPct(t.dailyPct, 2)}`;
+    } else if (pct) {
+      pct.remove();
+    }
+    const count = dailyNode.querySelector('[data-fa-live-daily-count]');
+    if (count) count.textContent = t.dailyCount ? `${t.dailyCount}/${t.marketCount} 项有今日数据` : '行情接口返回涨跌后显示';
+  }
+  const interestNode = state.body.querySelector('[data-fa-live-interest-value]');
+  if (interestNode) interestNode.textContent = `+${fmtMoney(t.interest, state.data.base)}`;
+  const meta = state.body.querySelector('[data-fa-live-meta]');
+  if (meta) {
+    const missingNote = t.missing ? ` · ${t.missing} 笔缺少汇率，暂未计入` : '';
+    meta.innerHTML = `${activeAccounts().length} 项资产 · ${escapeAttr(state.data.base)} 计价${t.marketCount ? ` · 行情 ${t.liveCount}/${t.marketCount} 实时` : ''}${missingNote}`;
+  }
+  const accountTotal = t.total;
+  state.body.querySelectorAll('.fa-account-row[data-account-id]').forEach((row) => {
+    const account = findAccount(row.dataset.accountId);
+    if (!account) return;
+    const native = accountNative(account);
+    const converted = accountBaseValue(account);
+    const value = row.querySelector('[data-fa-row-value]');
+    if (value) value.textContent = fmtMoney(native.value, native.currency);
+    const base = row.querySelector('[data-fa-row-base]');
+    if (base) {
+      base.classList.toggle('fa-warn-text', converted === null);
+      base.classList.toggle('fa-account-base-value', converted !== null);
+      base.textContent = converted === null ? '汇率待补' : `≈ ${fmtMoney(converted, state.data.base)}`;
+    }
+    const weight = row.querySelector('[data-fa-row-weight]');
+    if (weight) weight.textContent = converted !== null && accountTotal > 0 ? fmtPct((converted / accountTotal) * 100, 1) : '';
+    const pnl = accountPnl(account);
+    const pnlNode = row.querySelector('[data-fa-row-pnl]');
+    if (pnlNode) {
+      if (pnl) {
+        pnlNode.classList.toggle('is-up', pnl.value >= 0);
+        pnlNode.classList.toggle('is-down', pnl.value < 0);
+        pnlNode.textContent = `${pnl.value >= 0 ? '+' : ''}${fmtMoney(pnl.value, state.data.base)} · ${pnl.pct >= 0 ? '+' : ''}${fmtPct(pnl.pct, 1)}`;
+      } else {
+        pnlNode.remove();
+      }
+    }
+    const daily = dailyChangeFor(account);
+    let dailyNode = row.querySelector('[data-fa-row-daily]');
+    if (daily) {
+      if (!dailyNode) {
+        dailyNode = document.createElement('em');
+        dailyNode.className = 'fa-account-daily';
+        dailyNode.dataset.faRowDaily = '';
+        row.querySelector('.fa-account-base')?.appendChild(dailyNode);
+      }
+      dailyNode.classList.toggle('is-up', daily.base >= 0);
+      dailyNode.classList.toggle('is-down', daily.base < 0);
+      dailyNode.textContent = `今日 ${daily.base >= 0 ? '+' : ''}${fmtMoney(daily.base, state.data.base)}${daily.pct === null ? '' : ` · ${daily.pct >= 0 ? '+' : ''}${fmtPct(daily.pct, 2)}`}`;
+    } else if (dailyNode) {
+      dailyNode.remove();
+    }
+    const dot = row.querySelector('[data-fa-row-dot]');
+    if (dot) {
+      dot.classList.toggle('is-live', native.live);
+      dot.classList.toggle('is-stale', native.stale);
+      dot.textContent = native.live ? (native.stale ? '旧价' : (account.market === 'cn_fund' ? '净值' : '行情')) : '待行情';
+      dot.title = native.quote?.source ? `${native.quote.source}${native.quote.as_of ? ` · ${native.quote.as_of}` : ''}${native.stale ? ' · 已超过 5 分钟' : ''}` : dot.textContent;
+    }
+  });
+  const footer = state.body.querySelector('[data-fa-live-footer]');
+  if (footer) footer.textContent = footerSummary();
+  state.lastTotal = t.total;
+  updateHeader();
 }
 
 function animateCharts() {
@@ -1280,6 +1611,11 @@ function updateEditorConversion() {
   node.textContent = number(draft.amount) > 0 ? (converted === null ? '汇率待补' : `≈ ${fmtMoney(converted, state.data.base)}`) : '';
 }
 
+function updateInterestPreview() {
+  const node = state.body?.querySelector('[data-fa-interest-preview]');
+  if (node && state.editorDraft) node.innerHTML = interestPreviewHtml(state.editorDraft);
+}
+
 function openEditor(id) {
   const account = id ? findAccount(id) : null;
   state.typesOpen = false;
@@ -1304,6 +1640,7 @@ function closeEditor() {
 
 async function saveNow() {
   if (!state.endpoint || state.disposed) return true;
+  recordSnapshot();
   state.saveState = 'saving';
   updateHeader();
   try {
@@ -1330,9 +1667,11 @@ async function saveNow() {
           quantity: Math.max(0, number(account.quantity)),
           cost_price: Math.max(0, number(account.cost_price)),
           cost_amount: Math.max(0, number(account.cost_amount)),
+          interest: account.mode === 'market' ? null : normalizeInterest(account.interest),
         }))
         .filter((account) => account.mode === 'market' ? account.quantity > 0 : account.amount > 0 || account.name)
         .slice(0, 120),
+      history: (state.data.history || []).slice(-180),
       plan: {
         monthly: Math.max(0, number(state.data.plan.monthly)),
         target: Math.max(0, number(state.data.plan.target)),
@@ -1492,11 +1831,31 @@ function saveAccount() {
       toast('金额要大于 0', true);
       return;
     }
+    const interest = interestData(draft);
+    if (interest?.enabled) {
+      if (!(interest.rate > 0)) {
+        toast('填一个大于 0 的年化利率', true);
+        return;
+      }
+      const start = dateTimestamp(interest.start);
+      if (start === null) {
+        toast('起息日格式不对', true);
+        return;
+      }
+      if (interest.type === 'fixed' && interest.maturity) {
+        const maturity = dateTimestamp(interest.maturity);
+        if (maturity === null || maturity <= start) {
+          toast('到期日要晚于起息日', true);
+          return;
+        }
+      }
+    }
   }
   const account = normalizeAccount({
     ...draft,
     name: String(draft.name || '').trim() || categoryMeta(draft.type).label,
     amount: Math.max(0, number(draft.amount)),
+    interest: draft.mode === 'market' ? null : interestData(draft),
   });
   if (state.editing === 'new') {
     state.data.accounts.push(account);
@@ -1697,6 +2056,7 @@ function handleClickInner(event) {
     return;
   }
   if (action === 'query-draft') { queryDraftQuote(); return; }
+  if (action === 'history-range') { state.historyDays = Number(button.dataset.days) === 90 ? 90 : 30; render(); return; }
   if (action === 'toggle-accounts') { state.showAll = !state.showAll; render(); return; }
   if (action === 'edit-plan') {
     state.editingPlan = true;
@@ -1815,6 +2175,15 @@ function handleInput(event) {
       if (priceInput && document.activeElement !== priceInput) priceInput.value = draft.cost_price > 0 ? String(round(draft.cost_price, 6)) : '';
     }
     if (field === 'edit-currency') draft.currency = normalizeCode(input.value) || draft.currency;
+    if (field.startsWith('edit-interest-')) {
+      const interest = normalizeInterest(draft.interest);
+      if (field === 'edit-interest-rate') interest.rate = clamp(number(input.value), 0, 100);
+      if (field === 'edit-interest-start') interest.start = String(input.value || '').slice(0, 10) || interest.start;
+      if (field === 'edit-interest-maturity') interest.maturity = String(input.value || '').slice(0, 10);
+      draft.interest = interest;
+      updateInterestPreview();
+      return;
+    }
     updateEditorConversion();
     return;
   }
@@ -1865,6 +2234,26 @@ function handleChange(event) {
     handleInput(event);
     const draft = state.editorDraft;
     if (draft?.symbol) queryDraftQuote();
+    return;
+  }
+  if (field === 'edit-interest-enabled' || field === 'edit-interest-compound') {
+    const draft = state.editorDraft;
+    if (!draft) return;
+    const interest = normalizeInterest(draft.interest);
+    if (field === 'edit-interest-enabled') interest.enabled = input.checked;
+    if (field === 'edit-interest-compound') interest.compound = input.checked;
+    draft.interest = interest;
+    if (field === 'edit-interest-enabled') render();
+    else updateInterestPreview();
+    return;
+  }
+  if (field === 'edit-interest-type') {
+    const draft = state.editorDraft;
+    if (!draft) return;
+    const interest = normalizeInterest(draft.interest);
+    interest.type = input.value === 'fixed' ? 'fixed' : 'demand';
+    draft.interest = interest;
+    render();
     return;
   }
   if (field === 'cat-label') {
@@ -1932,34 +2321,52 @@ function marketRequestSymbols() {
   };
 }
 
+function apiShared(url, force = false) {
+  const key = String(url);
+  if (!force && window.__faSharedApi?.has(key)) {
+    const hit = window.__faSharedApi.get(key);
+    if (hit && Date.now() - hit.at < 6000) return hit.promise;
+  }
+  if (!window.__faSharedApi) window.__faSharedApi = new Map();
+  const promise = state.ctx.api(url).catch((error) => {
+    if (window.__faSharedApi?.get(key)?.promise === promise) window.__faSharedApi.delete(key);
+    throw error;
+  });
+  window.__faSharedApi.set(key, { at: Date.now(), promise });
+  return promise;
+}
+
 async function loadMarketData(force = false) {
   if (state.market.loading || state.disposed) return;
   const { stocks, funds, globals } = marketRequestSymbols();
   if (!stocks.length && !funds.length && !globals.length) {
     state.market.at = Date.now();
     state.market.error = '';
-    if (!state.editing && state.view === 'dashboard') render();
+    if (state.view === 'dashboard' && !state.editing && state.typesOpen !== true) updateDashboardLive();
     else updateEditorConversion();
     return;
   }
   state.market.loading = true;
   state.market.error = '';
   const jobs = [];
-  if (stocks.length) jobs.push({ kind: 'stocks', request: state.ctx.api(`/api/cn-market/quotes?symbols=${encodeURIComponent(stocks.join(','))}`) });
-  if (funds.length) jobs.push({ kind: 'funds', request: state.ctx.api(`/api/cn-market/funds?codes=${encodeURIComponent(funds.join(','))}`) });
-  if (globals.length) jobs.push({ kind: 'globals', request: state.ctx.api(`/api/global-market/quotes?symbols=${encodeURIComponent(globals.join(','))}`) });
+  const refresh = force ? '&refresh=1' : '';
+  if (stocks.length) jobs.push({ kind: 'stocks', request: apiShared(`/api/cn-market/quotes?symbols=${encodeURIComponent(stocks.join(','))}${refresh}`, force) });
+  if (funds.length) jobs.push({ kind: 'funds', request: apiShared(`/api/cn-market/funds?codes=${encodeURIComponent(funds.join(','))}${refresh}`, force) });
+  if (globals.length) jobs.push({ kind: 'globals', request: apiShared(`/api/global-market/quotes?symbols=${encodeURIComponent(globals.join(','))}${refresh}`, force) });
   const results = await Promise.all(jobs.map((job) => job.request.then((value) => ({ ...job, value })).catch((error) => ({ ...job, error }))));
   let failed = 0;
+  let success = 0;
   for (const result of results) {
     if (result.error || !result.value?.ok || !Array.isArray(result.value.items)) {
       failed += 1;
       continue;
     }
+    success += 1;
     if (result.kind === 'stocks') {
       const quotes = { ...state.market.quotes };
       for (const item of result.value.items) {
         const symbol = normalizeCnSymbol(item.symbol || item.code);
-        if (symbol) quotes[symbol] = item;
+        if (symbol) quotes[symbol] = { ...item, _fetched_at: Date.now() };
       }
       state.market.quotes = quotes;
     }
@@ -1967,7 +2374,7 @@ async function loadMarketData(force = false) {
       const fundMap = { ...state.market.funds };
       for (const item of result.value.items) {
         const code = normalizeFundCode(item.code || item.symbol);
-        if (code) fundMap[code] = { ...item, price: number(item.nav), as_of: item.date || '' };
+        if (code) fundMap[code] = { ...item, price: number(item.nav), as_of: item.date || '', _fetched_at: Date.now() };
       }
       state.market.funds = fundMap;
     }
@@ -1975,20 +2382,20 @@ async function loadMarketData(force = false) {
       const globalMap = { ...state.market.globals };
       for (const item of result.value.items) {
         const symbol = normalizeGlobalSymbol(item.symbol);
-        if (symbol && number(item.price) > 0) globalMap[symbol] = item;
+        if (symbol && number(item.price) > 0) globalMap[symbol] = { ...item, _fetched_at: Date.now() };
       }
       state.market.globals = globalMap;
     }
   }
-  if (failed) state.market.error = '部分行情暂不可用';
+  if (failed) state.market.error = success ? '部分行情暂不可用' : '行情刷新失败';
   state.market.loading = false;
-  state.market.at = Date.now();
+  if (success || !state.market.at) state.market.at = Date.now();
   const draftQuote = state.editorDraft?.market === 'global_stock' ? liveQuoteFor(state.editorDraft) : null;
   if (draftQuote?.currency && state.editorDraft.currency !== draftQuote.currency) {
     state.editorDraft.currency = draftQuote.currency;
     setEditorCurrency(state.editorDraft.currency);
   }
-  if (!state.editing && state.view === 'dashboard') render();
+  if (state.view === 'dashboard' && !state.editing && state.typesOpen !== true) updateDashboardLive();
   else updateEditorConversion();
 }
 
@@ -2042,6 +2449,14 @@ async function loadData() {
  * 模块入口
  * ----------------------------------------------------------------------- */
 
+export {
+  dateTimestamp,
+  normalizeInterest,
+  normalizeData,
+  interestDays,
+  accruedInterest,
+};
+
 export default {
   id: 'finance-assets',
   apiVersion: 2,
@@ -2082,6 +2497,7 @@ export default {
     state.editorDraft = null;
     state.editingPlan = false;
     state.showAll = false;
+    state.historyDays = 30;
     state.saveState = 'idle';
     state.lastTotal = 0;
     esc = typeof ctx.escape === 'function' ? ctx.escape : esc;
@@ -2109,6 +2525,10 @@ export default {
     loadData().then(async () => {
       await loadRates(false);
       await loadMarketData();
+      if (recordSnapshot()) {
+        render();
+        scheduleSave();
+      }
       startMarketPolling();
     });
 

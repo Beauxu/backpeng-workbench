@@ -44,6 +44,7 @@ from services import trading as trading_service
 from services import finance as finance_service
 from services import cn_market as cn_market_service
 from services import global_market as global_market_service
+from services import quote_health
 from services import tasks as tasks_service
 from services import ekko_chat
 from services import mail as mail_service
@@ -2214,9 +2215,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/cn-market/quotes":
                 params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 raw = params.get("symbols", [""])[0]
+                force = params.get("refresh", ["0"])[0] == "1"
                 symbols = [part.strip() for part in raw.split(",") if part.strip()][:40]
                 try:
-                    items = cn_market_service.quotes(symbols)
+                    items = cn_market_service.quotes(symbols, force=force)
                 except Exception as exc:
                     self.send_json(502, {"ok": False, "error": f"国内行情暂不可用：{str(exc)[:160]}"})
                     return
@@ -2225,20 +2227,25 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/global-market/quotes":
                 params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 raw = params.get("symbols", [""])[0]
+                force = params.get("refresh", ["0"])[0] == "1"
                 symbols = [part.strip() for part in raw.split(",") if part.strip()][:40]
                 try:
-                    items = global_market_service.quotes(symbols)
+                    items = global_market_service.quotes(symbols, force=force)
                 except Exception as exc:
                     self.send_json(502, {"ok": False, "error": f"海外行情暂不可用：{str(exc)[:160]}"})
                     return
                 self.send_json(200, {"ok": True, "items": items, "source": "yahoo"})
                 return
+            if path == "/api/market/health":
+                self.send_json(200, quote_health.snapshot())
+                return
             if path == "/api/cn-market/funds":
                 params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 raw = params.get("codes", [""])[0]
+                force = params.get("refresh", ["0"])[0] == "1"
                 codes = [part.strip() for part in raw.split(",") if part.strip()][:40]
                 try:
-                    items = cn_market_service.funds(codes)
+                    items = cn_market_service.funds(codes, force=force)
                 except Exception as exc:
                     self.send_json(502, {"ok": False, "error": f"基金净值暂不可用：{str(exc)[:160]}"})
                     return

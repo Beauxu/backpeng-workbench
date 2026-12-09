@@ -16,6 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from services import quote_health
+
 CACHE_TTL_SECONDS = 20
 MAX_SYMBOLS = 40
 USER_AGENT = (
@@ -112,13 +114,16 @@ def _fetch(symbol: str) -> dict:
     last_error = None
     for base_url in _BASE_URLS:
         try:
-            return _fetch_once(symbol, base_url)
+            item = _fetch_once(symbol, base_url)
+            quote_health.record("yahoo", True)
+            return item
         except Exception as exc:  # noqa: BLE001 - 每个源都可能限流/超时
             last_error = exc
+    quote_health.record("yahoo", False, str(last_error or "行情暂不可用"))
     raise RuntimeError(str(last_error or "行情暂不可用")[:240])
 
 
-def quotes(symbols: list[str]) -> list[dict]:
+def quotes(symbols: list[str], *, force: bool = False) -> list[dict]:
     wanted: list[str] = []
     seen = set()
     for raw in symbols[:MAX_SYMBOLS]:
@@ -134,7 +139,7 @@ def quotes(symbols: list[str]) -> list[dict]:
     with _cache_lock:
         for symbol in wanted:
             cached = _cache.get(symbol)
-            if cached and now - cached.get("_cached_at", 0) < CACHE_TTL_SECONDS:
+            if not force and cached and now - cached.get("_cached_at", 0) < CACHE_TTL_SECONDS:
                 output[symbol] = {key: value for key, value in cached.items() if key != "_cached_at"}
             else:
                 missing.append(symbol)
