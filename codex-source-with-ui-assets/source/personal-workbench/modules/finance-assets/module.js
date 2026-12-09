@@ -356,7 +356,7 @@ const MARKET_HINTS = {
 function suggestedMarket(label) {
   const text = String(label || '');
   if (/基金|ETF|理财|资管|债券/i.test(text)) return 'cn_fund';
-  if (/美股|海外|港股|日股|欧股|全球/i.test(text)) return 'global_stock';
+  if (/美股|海外|国外|境外|港股|日股|欧股|全球/i.test(text)) return 'global_stock';
   if (/股票|证券|A股/i.test(text)) return 'cn_stock';
   if (/加密|数字货币|币/i.test(text)) return 'crypto';
   return '';
