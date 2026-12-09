@@ -43,6 +43,7 @@ from services import options as options_service
 from services import trading as trading_service
 from services import finance as finance_service
 from services import cn_market as cn_market_service
+from services import global_market as global_market_service
 from services import tasks as tasks_service
 from services import ekko_chat
 from services import mail as mail_service
@@ -2220,6 +2221,17 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     self.send_json(502, {"ok": False, "error": f"国内行情暂不可用：{str(exc)[:160]}"})
                     return
                 self.send_json(200, {"ok": True, "items": items, "source": "tencent"})
+                return
+            if path == "/api/global-market/quotes":
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                raw = params.get("symbols", [""])[0]
+                symbols = [part.strip() for part in raw.split(",") if part.strip()][:40]
+                try:
+                    items = global_market_service.quotes(symbols)
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": f"海外行情暂不可用：{str(exc)[:160]}"})
+                    return
+                self.send_json(200, {"ok": True, "items": items, "source": "yahoo"})
                 return
             if path == "/api/cn-market/funds":
                 params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
