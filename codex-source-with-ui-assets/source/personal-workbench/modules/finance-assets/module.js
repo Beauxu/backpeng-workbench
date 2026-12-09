@@ -7,25 +7,19 @@
  * - 所有金额先折算成报告货币，再做饼图、币种敞口和目标对比。
  */
 
-const CATEGORIES = [
-  { id: 'cash', label: '现金 & 存款', short: '现金', color: '#d99a3d', types: ['cash', 'bank'] },
-  { id: 'crypto', label: '加密资产', short: '加密', color: '#8b7cf6', types: ['crypto'] },
-  { id: 'equity', label: '股票 & 基金', short: '股票', color: '#4a9d7f', types: ['broker'] },
-  { id: 'property', label: '房产', short: '房产', color: '#d97b5f', types: ['property'] },
-  { id: 'other', label: '其他', short: '其他', color: '#5b8def', types: ['other'] },
+/* 旧版内置分类只用于迁移旧数据；新数据从空白开始，类型由用户自己建。 */
+const LEGACY_CATEGORIES = [
+  { id: 'cash', label: '现金 & 存款', tone: 0 },
+  { id: 'crypto', label: '加密资产', tone: 1 },
+  { id: 'equity', label: '股票 & 基金', tone: 2 },
+  { id: 'property', label: '房产', tone: 3 },
+  { id: 'other', label: '其他', tone: 4 },
 ];
-
-const TYPES = [
-  { id: 'cash', label: '现金', category: 'cash' },
-  { id: 'bank', label: '银行存款', category: 'cash' },
-  { id: 'crypto', label: '加密资产', category: 'crypto' },
-  { id: 'broker', label: '股票 / 基金', category: 'equity' },
-  { id: 'property', label: '房产', category: 'property' },
-  { id: 'other', label: '其他', category: 'other' },
-];
-
-const TYPE_BY_ID = Object.fromEntries(TYPES.map((item) => [item.id, item]));
-const CATEGORY_BY_ID = Object.fromEntries(CATEGORIES.map((item) => [item.id, item]));
+const LEGACY_CATEGORY_BY_ID = Object.fromEntries(LEGACY_CATEGORIES.map((item) => [item.id, item]));
+const LEGACY_TYPE_CATEGORY = {
+  cash: 'cash', bank: 'cash', crypto: 'crypto', broker: 'equity', property: 'property', other: 'other',
+};
+const MAX_CATEGORIES = 20;
 
 const FIAT_COMMON = [
   ['CNY', '人民币'], ['USD', '美元'], ['EUR', '欧元'], ['GBP', '英镑'], ['JPY', '日元'],
@@ -93,8 +87,8 @@ const CHART_COLORS = [
 ];
 
 const STABLES = new Set(['USDT', 'USDC', 'DAI', 'TUSD', 'FDUSD', 'BUSD', 'USDP', 'PYUSD']);
-const DEFAULT_ALLOCATION = { cash: 30, crypto: 20, equity: 30, property: 10, other: 10 };
-const STORE_VERSION = 1;
+const STORE_VERSION = 2;
+const toneColor = (tone) => CHART_COLORS[Math.abs(Number(tone) || 0) % CHART_COLORS.length];
 
 let esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 let listId = 'fa-currencies';
@@ -166,6 +160,8 @@ const state = {
   editingPlan: false,
   returnToDash: false,
   showAll: false,
+  typesOpen: false,
+  focusCategory: '',
   saveState: 'idle',
   saveTimer: null,
   disposed: false,
@@ -187,21 +183,67 @@ function emptyData() {
     onboarded: false,
     draftStep: 0,
     base: 'CNY',
+    categories: [],
     accounts: [],
     plan: {
       monthly: 0,
       target: 0,
       targetDate: '',
-      allocation: { ...DEFAULT_ALLOCATION },
+      allocation: {},
     },
     updatedAt: null,
   };
 }
 
-function normalizeAllocation(raw) {
-  const values = CATEGORIES.map((category) => clamp(round(number(raw?.[category.id]), 0), 0, 100));
+function normalizeCategory(raw, index = 0) {
+  if (!raw || typeof raw !== 'object') return null;
+  const label = String(raw.label || '').trim().slice(0, 24);
+  if (!label) return null;
+  const rawId = String(raw.id || '');
+  const id = /^[a-zA-Z0-9_-]{1,40}$/.test(rawId) ? rawId : uid();
+  const tone = Number.isFinite(Number(raw.tone)) ? Math.abs(round(number(raw.tone), 0)) % CHART_COLORS.length : index % CHART_COLORS.length;
+  return { id, label, tone };
+}
+
+function migrateCategories(rawAccounts) {
+  const used = new Set();
+  rawAccounts.forEach((account) => {
+    const category = LEGACY_TYPE_CATEGORY[String(account?.type || '')];
+    if (category) used.add(category);
+  });
+  return [...used]
+    .map((id) => LEGACY_CATEGORY_BY_ID[id])
+    .filter(Boolean)
+    .map((category) => ({ ...category }));
+}
+
+function normalizeCategories(raw, rawAccounts) {
+  if (Array.isArray(raw?.categories)) {
+    const seen = new Set();
+    const items = [];
+    raw.categories.slice(0, MAX_CATEGORIES).forEach((item, index) => {
+      const category = normalizeCategory(item, index);
+      if (!category || seen.has(category.id)) return;
+      seen.add(category.id);
+      items.push(category);
+    });
+    return items;
+  }
+  return migrateCategories(rawAccounts).slice(0, MAX_CATEGORIES);
+}
+
+function evenAllocation(categories) {
+  if (!categories.length) return {};
+  const base = Math.floor(100 / categories.length);
+  const remainder = 100 - base * categories.length;
+  return Object.fromEntries(categories.map((category, index) => [category.id, base + (index < remainder ? 1 : 0)]));
+}
+
+function normalizeAllocation(raw, categories = state.data?.categories || []) {
+  if (!categories.length) return {};
+  const values = categories.map((category) => clamp(round(number(raw?.[category.id]), 0), 0, 100));
   const total = sum(values);
-  if (total <= 0) return { ...DEFAULT_ALLOCATION };
+  if (total <= 0) return evenAllocation(categories);
   const exact = values.map((value) => (value / total) * 100);
   const rounded = exact.map((value) => Math.floor(value));
   let remainder = 100 - sum(rounded);
@@ -211,11 +253,19 @@ function normalizeAllocation(raw) {
   for (let i = 0; i < order.length && remainder > 0; i += 1, remainder -= 1) {
     rounded[order[i].index] += 1;
   }
-  return Object.fromEntries(CATEGORIES.map((category, index) => [category.id, rounded[index]]));
+  return Object.fromEntries(categories.map((category, index) => [category.id, rounded[index]]));
 }
 
-function normalizeAccount(raw) {
-  const type = TYPE_BY_ID[String(raw?.type || '')] ? String(raw.type) : 'other';
+function defaultAccountType(categories = state.data?.categories || []) {
+  return categories[0]?.id || '';
+}
+
+function normalizeAccount(raw, categories = state.data?.categories || []) {
+  let type = String(raw?.type || '');
+  if (!categories.some((category) => category.id === type)) {
+    const legacy = LEGACY_TYPE_CATEGORY[type];
+    type = categories.find((category) => category.id === legacy)?.id || categories[0]?.id || '';
+  }
   const currency = normalizeCode(raw?.currency) || 'CNY';
   const amount = Math.max(0, number(raw?.amount, 0));
   return {
@@ -231,17 +281,20 @@ function normalizeData(raw) {
   const base = emptyData();
   if (!raw || typeof raw !== 'object') return base;
   const plan = raw.plan && typeof raw.plan === 'object' ? raw.plan : {};
+  const rawAccounts = Array.isArray(raw.accounts) ? raw.accounts : [];
+  const categories = normalizeCategories(raw, rawAccounts);
   return {
     version: STORE_VERSION,
     onboarded: raw.onboarded === true,
     draftStep: clamp(Math.round(number(raw.draftStep, 0)), 0, 3),
     base: normalizeCode(raw.base) || 'CNY',
-    accounts: Array.isArray(raw.accounts) ? raw.accounts.map(normalizeAccount).filter(Boolean).slice(0, 120) : [],
+    categories,
+    accounts: rawAccounts.map((account) => normalizeAccount(account, categories)).filter(Boolean).slice(0, 120),
     plan: {
       monthly: Math.max(0, number(plan.monthly, 0)),
       target: Math.max(0, number(plan.target, 0)),
       targetDate: typeof plan.targetDate === 'string' ? plan.targetDate.slice(0, 7) : '',
-      allocation: normalizeAllocation(plan.allocation),
+      allocation: normalizeAllocation(plan.allocation, categories),
     },
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
   };
@@ -249,7 +302,7 @@ function normalizeData(raw) {
 
 function ensureAccountRow() {
   if (!state.data.accounts.length) {
-    state.data.accounts.push({ id: uid(), name: '', type: 'cash', currency: state.data.base, amount: 0 });
+    state.data.accounts.push({ id: uid(), name: '', type: defaultAccountType(), currency: state.data.base, amount: 0 });
   }
 }
 
@@ -257,13 +310,17 @@ function activeAccounts() {
   return state.data.accounts.filter((account) => number(account.amount) > 0 || String(account.name || '').trim());
 }
 
-function typeMeta(type) {
-  return TYPE_BY_ID[type] || TYPE_BY_ID.other;
+function categoryMeta(type) {
+  return (state.data?.categories || []).find((category) => category.id === type)
+    || { id: '', label: '未分类', short: '未分类', tone: 7 };
 }
 
 function categoryOf(account) {
-  return CATEGORY_BY_ID[typeMeta(account.type).category] || CATEGORY_BY_ID.other;
+  return categoryMeta(account?.type);
 }
+
+const categoryToneClass = (category) => `fa-tone-${Math.abs(Number(category?.tone) || 0) % CHART_COLORS.length}`;
+const categoryColor = (category) => toneColor(category?.tone);
 
 /* --------------------------------------------------------------------------
  * 汇率与金额
@@ -305,7 +362,7 @@ function totals() {
 }
 
 function categoryTotals() {
-  const map = Object.fromEntries(CATEGORIES.map((category) => [category.id, 0]));
+  const map = Object.fromEntries(state.data.categories.map((category) => [category.id, 0]));
   let missing = 0;
   for (const account of state.data.accounts) {
     if (!(number(account.amount) > 0)) continue;
@@ -314,7 +371,9 @@ function categoryTotals() {
       missing += 1;
       continue;
     }
-    map[categoryOf(account).id] += converted;
+    const category = categoryOf(account);
+    if (!category.id) continue;
+    map[category.id] = (map[category.id] || 0) + converted;
   }
   return { map, total: sum(Object.values(map)), missing };
 }
@@ -411,7 +470,41 @@ function currencyInput(field, value, extra = '') {
 }
 
 function typeOptions(selected) {
-  return TYPES.map((type) => `<option value="${type.id}"${type.id === selected ? ' selected' : ''}>${type.label}</option>`).join('');
+  const categories = state.data.categories;
+  if (!categories.length) return '<option value="">先新建类型</option>';
+  return categories.map((category) => `<option value="${escapeAttr(category.id)}"${category.id === selected ? ' selected' : ''}>${esc(category.label)}</option>`).join('');
+}
+
+function typeChip(category) {
+  return `<span class="fa-type-chip ${categoryToneClass(category)}"><span class="fa-dot"></span>${esc(category.label)}</span>`;
+}
+
+function typeBar() {
+  const categories = state.data.categories;
+  return `<div class="fa-type-bar">
+    <div class="fa-type-summary">
+      <span class="fa-field-label">资产类型</span>
+      <div class="fa-type-chips">${categories.length ? categories.map(typeChip).join('') : '<span class="fa-type-empty-copy">还没有类型，先建一个。</span>'}</div>
+    </div>
+    <button class="fa-ghost fa-compact" type="button" data-action="manage-types">${categories.length ? '管理类型' : '新建类型'}</button>
+  </div>`;
+}
+
+function typeManager() {
+  const categories = state.data.categories;
+  return `<section class="fa-type-panel">
+    <header class="fa-type-panel-head">
+      <div><strong>资产类型</strong><span>自己定。图表、配置和明细都会按这些类型归类。</span></div>
+      <button class="fa-link" type="button" data-action="close-types">完成</button>
+    </header>
+    <div class="fa-type-list">${categories.map((category) => `<div class="fa-type-row" data-cat-id="${escapeAttr(category.id)}">
+      <button class="fa-tone-pick ${categoryToneClass(category)}" type="button" data-action="cycle-tone" data-cat="${escapeAttr(category.id)}" title="换颜色" aria-label="换颜色"></button>
+      <input class="fa-input" data-field="cat-label" data-cat="${escapeAttr(category.id)}" value="${escapeAttr(category.label)}" maxlength="24" aria-label="类型名称">
+      <button class="fa-icon-btn fa-danger" type="button" data-action="delete-category" data-cat="${escapeAttr(category.id)}" title="删除类型" aria-label="删除类型">${icon('trash', 14)}</button>
+    </div>`).join('')}</div>
+    <button class="fa-add-row" type="button" data-action="add-category">${icon('plus', 15)} 新建类型</button>
+    ${categories.length ? '' : '<p class="fa-note">比如：现金、理财、黄金、保险。只建你真正有的。</p>'}
+  </section>`;
 }
 
 function accountRow(account, index, onboarding = false) {
@@ -427,7 +520,7 @@ function accountRow(account, index, onboarding = false) {
       <input class="fa-input" data-field="name" value="${escapeAttr(account.name)}" maxlength="60" placeholder="例如 招行活期 / Binance / 冷钱包">
     </div>
     <div class="fa-acct-type">
-      <label class="fa-field-label">类型</label>
+      <label class="fa-field-label">资产类型</label>
       <select class="fa-input" data-field="type">${typeOptions(account.type)}</select>
     </div>
     <div class="fa-acct-amount">
@@ -492,14 +585,27 @@ function progressRing(percent, size = 128, stroke = 9) {
   </div>`;
 }
 
-function dualBar(actualPct, targetPct, color) {
-  const actual = clamp(actualPct, 0, 100);
-  const target = clamp(targetPct, 0, 100);
-  return `<svg class="fa-dual-track" viewBox="0 0 100 11" preserveAspectRatio="none" aria-hidden="true">
-    <rect x="0" y="2" width="100" height="7" rx="3.5" class="fa-dual-bg"></rect>
-    <rect x="0" y="2" width="${actual.toFixed(2)}" height="7" rx="3.5" fill="${color}"></rect>
-    <rect x="${Math.min(99, target).toFixed(2)}" y="0" width="1" height="11" class="fa-dual-target" opacity=".72"></rect>
-  </svg>`;
+function allocationDrift(total, map) {
+  return state.data.categories
+    .map((category) => {
+      const actualPct = total > 0 ? ((map[category.id] || 0) / total) * 100 : 0;
+      const targetPct = clamp(number(state.data.plan.allocation?.[category.id]), 0, 100);
+      return { category, actualPct, targetPct, delta: actualPct - targetPct };
+    })
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+}
+
+function driftRow(item) {
+  const { category, actualPct, targetPct, delta } = item;
+  const amount = Math.abs(Math.round(delta));
+  const high = delta > 0;
+  return `<div class="fa-drift-row ${categoryToneClass(category)}">
+    <span class="fa-dot"></span>
+    <span class="fa-drift-name" title="${escapeAttr(category.label)}">${esc(category.label)}</span>
+    <span class="fa-drift-now">现在 <b>${fmtPct(actualPct, 0)}</b></span>
+    <span class="fa-drift-target">目标 <b>${fmtPct(targetPct, 0)}</b></span>
+    <span class="fa-drift-delta ${high ? 'is-high' : 'is-low'}">${high ? '高' : '低'} ${amount} 点</span>
+  </div>`;
 }
 
 function stackedBar(items, total) {
@@ -553,8 +659,9 @@ function stepAssets() {
     <header class="fa-step-head">
       <span class="fa-kicker">01 · 目前资产</span>
       <h4>把现在的钱放进来</h4>
-      <p>先记大头，不用一次记全。银行、交易所、钱包、股票账户都可以，币种支持法币和加密货币。</p>
+      <p>先记大头，不用一次记全。资产类型由你定，只建自己真正有的。</p>
     </header>
+    ${state.typesOpen ? typeManager() : typeBar()}
     <div class="fa-base-row">
       <div>
         <label class="fa-field-label">报告货币</label>
@@ -575,31 +682,31 @@ function liveTotalHtml(total, missing) {
 
 function stepAllocation() {
   const actual = categoryTotals();
-  const items = CATEGORIES.map((category) => ({
+  const items = state.data.categories.map((category) => ({
     id: category.id,
     label: category.label,
-    short: category.short,
-    value: actual.map[category.id],
-    color: category.color,
+    short: category.label,
+    value: actual.map[category.id] || 0,
+    color: categoryColor(category),
+    tone: category.tone,
   }));
   return `<section class="fa-step">
     <header class="fa-step-head">
       <span class="fa-kicker">02 · 目标配置</span>
       <h4>你想怎么分配？</h4>
-      <p>左边是现在的结构，右边是你希望的比例。先选一个接近的模板，再拖动调整；不一定要和现在一样。</p>
+      <p>左边是现在的结构，右边是你希望的比例。按现状起步，或均分后拖动调整；不一定要和现在一样。</p>
     </header>
     <div class="fa-alloc-layout">
       <div class="fa-current-mini">
         <div class="fa-panel-label">当前结构</div>
         ${actual.total > 0 ? donutChart(items, 164, 20, `<strong>${items.filter((item) => item.value > 0).length}</strong><span>类</span>`) : '<div class="fa-empty-mini">录入资产后显示</div>'}
-        <div class="fa-mini-legend">${items.map((item) => `<div><span class="fa-dot fa-cat-${item.id}"></span><span>${item.short}</span><b>${actual.total > 0 ? fmtPct((item.value / actual.total) * 100, 0) : '—'}</b></div>`).join('')}</div>
+        <div class="fa-mini-legend">${items.map((item) => `<div><span class="fa-dot ${categoryToneClass(item)}"></span><span>${esc(item.short)}</span><b>${actual.total > 0 ? fmtPct((item.value / actual.total) * 100, 0) : '—'}</b></div>`).join('')}</div>
       </div>
       <div class="fa-alloc-editor">
         <div class="fa-presets">
-          <span>模板</span>
-          <button type="button" data-action="preset" data-preset="steady">稳健</button>
-          <button type="button" data-action="preset" data-preset="balanced">均衡</button>
-          <button type="button" data-action="preset" data-preset="growth">进取</button>
+          <span>起步</span>
+          <button type="button" data-action="alloc-current">按现状</button>
+          <button type="button" data-action="alloc-even">均分</button>
         </div>
         <div class="fa-alloc-rows">${allocationRows()}</div>
         <div class="fa-alloc-sum" data-fa-alloc-sum>${allocSumText()}</div>
@@ -609,21 +716,22 @@ function stepAllocation() {
 }
 
 function allocationRows() {
-  const allocation = state.data.plan.allocation || DEFAULT_ALLOCATION;
-  return CATEGORIES.map((category) => {
+  const allocation = state.data.plan.allocation || {};
+  if (!state.data.categories.length) return '<p class="fa-note">先回到上一步，建一个资产类型。</p>';
+  return state.data.categories.map((category) => {
     const value = clamp(round(number(allocation[category.id]), 0), 0, 100);
-    return `<div class="fa-alloc-row fa-cat-${category.id}" data-alloc-cat="${category.id}">
+    return `<div class="fa-alloc-row ${categoryToneClass(category)}" data-alloc-cat="${escapeAttr(category.id)}">
       <span class="fa-dot"></span>
-      <span class="fa-alloc-label">${category.label}</span>
-      <input type="range" min="0" max="100" step="1" value="${value}" data-field="alloc" data-cat="${category.id}" aria-label="${category.label}目标比例">
-      <input class="fa-input fa-alloc-num" type="number" min="0" max="100" step="1" value="${value}" data-field="alloc" data-cat="${category.id}" aria-label="${category.label}目标比例数值">
+      <span class="fa-alloc-label">${esc(category.label)}</span>
+      <input type="range" min="0" max="100" step="1" value="${value}" data-field="alloc" data-cat="${escapeAttr(category.id)}" aria-label="${escapeAttr(category.label)}目标比例">
+      <input class="fa-input fa-alloc-num" type="number" min="0" max="100" step="1" value="${value}" data-field="alloc" data-cat="${escapeAttr(category.id)}" aria-label="${escapeAttr(category.label)}目标比例数值">
       <span class="fa-alloc-pct">%</span>
     </div>`;
   }).join('');
 }
 
 function allocSumText() {
-  const total = sum(CATEGORIES.map((category) => number(state.data.plan.allocation?.[category.id])));
+  const total = sum(state.data.categories.map((category) => number(state.data.plan.allocation?.[category.id])));
   return total === 100
     ? `<span class="is-ok">${icon('check', 13)} 合计 100%</span>`
     : `<span class="is-warn">合计 ${round(total, 0)}% · 继续时按比例自动归一</span>`;
@@ -683,6 +791,7 @@ function onboardingBody() {
   const meta = STEP_META[state.step] || STEP_META[0];
   const content = state.step === 0 ? stepIntro() : state.step === 1 ? stepAssets() : state.step === 2 ? stepAllocation() : stepPlan();
   const nextLabel = state.step === 0 ? '开始梳理' : state.step === 3 ? '完成，生成总览' : '继续';
+  const hint = state.step === 1 ? '之后还可以随时补记' : state.step === 2 ? '比例会自动归一' : state.step === 3 ? '完成后再看总览' : '';
   return `${currencyDatalist()}<section class="fa-onboard">
     <div class="fa-progress" data-step="${state.step}">
       <div class="fa-progress-meta"><span>${state.step + 1} / 4</span><span>${meta.kicker}</span></div>
@@ -691,8 +800,10 @@ function onboardingBody() {
     <div class="fa-stage" data-fa-stage>${content}</div>
     <footer class="fa-nav">
       <button class="fa-ghost" type="button" data-action="prev"${state.step === 0 ? ' hidden' : ''}>上一步</button>
-      <span class="fa-nav-hint">${state.step === 1 ? '之后还可以随时补记' : state.step === 2 ? '比例会自动归一' : state.step === 3 ? '完成后再看总览' : '先认识一下'}</span>
-      <button class="fa-primary" type="button" data-action="${state.step === 3 ? 'finish' : 'next'}">${nextLabel}${state.step === 3 ? '' : icon('arrow', 15)}</button>
+      <div class="fa-nav-actions">
+        ${hint ? `<span class="fa-nav-hint">${hint}</span>` : ''}
+        <button class="fa-primary" type="button" data-action="${state.step === 3 ? 'finish' : 'next'}">${nextLabel}${state.step === 3 ? '' : icon('arrow', 15)}</button>
+      </div>
     </footer>
   </section>`;
 }
@@ -704,13 +815,18 @@ function onboardingBody() {
 function dashboardBody() {
   const { total, missing } = totals();
   const cat = categoryTotals();
-  const cats = CATEGORIES.map((category) => ({
-    id: category.id,
-    label: category.label,
-    short: category.short,
-    value: cat.map[category.id],
-    color: category.color,
-  }));
+  const cats = state.data.categories
+    .map((category) => ({
+      id: category.id,
+      label: category.label,
+      short: category.label,
+      value: cat.map[category.id] || 0,
+      color: categoryColor(category),
+      tone: category.tone,
+    }))
+    .filter((category) => category.value > 0);
+  const drifts = allocationDrift(total, cat.map).filter((item) => Math.abs(item.delta) >= 3);
+  const visibleDrifts = drifts.slice(0, 3);
   const currencies = currencyTotals();
   const stats = planStats(total);
   const displayCurrencies = currencies.slice(0, 7);
@@ -733,9 +849,10 @@ function dashboardBody() {
 
     <div class="fa-grid">
       <section class="fa-panel fa-panel-donut">
-        <header class="fa-panel-head"><div><span class="fa-panel-label">资产分布</span><small>按类别</small></div></header>
+        <header class="fa-panel-head"><div><span class="fa-panel-label">资产分布</span><small>按类型</small></div><button class="fa-link" type="button" data-action="manage-types">管理类型</button></header>
         ${total > 0 ? donutChart(cats, 196, 22, `<strong>${cats.filter((item) => item.value > 0).length}</strong><span>类资产</span>`) : '<div class="fa-empty-chart">还没有资产</div>'}
-        <div class="fa-legend">${cats.map((item) => `<div class="fa-legend-row"><span class="fa-dot fa-cat-${item.id}"></span><span class="fa-legend-label">${item.label}</span><b>${total > 0 ? fmtPct((item.value / total) * 100, 1) : '—'}</b><small>${total > 0 ? fmtMoney(item.value, state.data.base) : ''}</small></div>`).join('')}</div>
+        <div class="fa-legend">${cats.map((item) => `<div class="fa-legend-row"><span class="fa-dot ${categoryToneClass(item)}"></span><span class="fa-legend-label">${esc(item.label)}</span><b>${total > 0 ? fmtPct((item.value / total) * 100, 1) : '—'}</b><small>${total > 0 ? fmtMoney(item.value, state.data.base) : ''}</small></div>`).join('')}</div>
+        ${state.typesOpen && !state.editing ? typeManager() : ''}
       </section>
 
       <section class="fa-panel fa-panel-plan">
@@ -759,12 +876,8 @@ function dashboardBody() {
       </section>
 
       <section class="fa-panel fa-panel-alloc">
-        <header class="fa-panel-head"><div><span class="fa-panel-label">配置 vs 目标</span><small>实际 / 目标</small></div></header>
-        <div class="fa-dual-list">${CATEGORIES.map((category) => {
-          const actualPct = total > 0 ? ((cat.map[category.id] || 0) / total) * 100 : 0;
-          const targetPct = clamp(number(state.data.plan.allocation?.[category.id]), 0, 100);
-          return `<div class="fa-dual-row"><div class="fa-dual-head"><span>${category.short}</span><span>${fmtPct(actualPct, 0)} <small>/ ${fmtPct(targetPct, 0)}</small></span></div>${dualBar(actualPct, targetPct, category.color)}</div>`;
-        }).join('')}</div>
+        <header class="fa-panel-head"><div><span class="fa-panel-label">和目标比例差多少</span><small>只看最需要调的</small></div></header>
+        ${!state.data.categories.length ? '<p class="fa-note">还没有资产类型。点上面的“管理类型”建一个。</p>' : total <= 0 ? '<div class="fa-drift-empty"><strong>还没有资产</strong><p>先记一笔，才能和你的目标比例对比。</p></div>' : visibleDrifts.length ? `<div class="fa-drift-list">${visibleDrifts.map(driftRow).join('')}</div>${drifts.length > visibleDrifts.length ? `<p class="fa-drift-note">另有 ${drifts.length - visibleDrifts.length} 类偏离较小</p>` : ''}` : `<div class="fa-drift-empty"><strong>现在和目标基本一致</strong><p>各类偏离都在 3 个点以内，不用动。</p></div>`}
       </section>
     </div>
 
@@ -789,7 +902,7 @@ function accountRowDashboard(account) {
   const category = categoryOf(account);
   const deleting = state.pendingDelete === account.id;
   return `<div class="fa-account-row${deleting ? ' is-confirming' : ''}" data-account-id="${escapeAttr(account.id)}">
-    <span class="fa-account-type fa-cat-${category.id}">${esc(typeMeta(account.type).label)}</span>
+    <span class="fa-account-type ${categoryToneClass(category)}">${esc(category.label)}</span>
     <div class="fa-account-name"><strong>${esc(account.name || '未命名资产')}</strong><span>${esc(currencyLabel(account.currency))}</span></div>
     <div class="fa-account-native">${fmtMoney(account.amount, account.currency)}</div>
     <div class="fa-account-base">${converted === null ? '<span class="fa-warn-text">汇率待补</span>' : `≈ ${fmtMoney(converted, state.data.base)}`}<small>${pct === null ? '' : fmtPct(pct, 1)}</small></div>
@@ -806,10 +919,12 @@ function accountEditor() {
     <div class="fa-editor-head"><strong>${editing ? '编辑资产' : '添加资产'}</strong><span>金额按原币种录入，下面会显示折算值。</span></div>
     <div class="fa-editor-grid">
       <label><span>名称</span><input class="fa-input" data-field="edit-name" value="${escapeAttr(draft.name)}" maxlength="60" placeholder="例如 招行活期 / Binance"></label>
-      <label><span>类型</span><select class="fa-input" data-field="edit-type">${typeOptions(draft.type)}</select></label>
+      <label><span>资产类型</span><select class="fa-input" data-field="edit-type">${typeOptions(draft.type)}</select></label>
       <label><span>金额</span><input class="fa-input" type="number" inputmode="decimal" min="0" step="any" data-field="edit-amount" value="${number(draft.amount) || ''}" placeholder="0.00"></label>
       <label><span>币种</span>${currencyInput('edit-currency', draft.currency)}</label>
     </div>
+    ${!state.data.categories.length && !state.typesOpen ? '<div class="fa-editor-type-empty"><span>还没有资产类型，先建一个再保存。</span><button class="fa-link" type="button" data-action="manage-types">新建类型</button></div>' : ''}
+    ${state.typesOpen ? typeManager() : ''}
     <div class="fa-editor-foot"><span data-fa-edit-conv>${number(draft.amount) > 0 ? (toBase(draft.amount, draft.currency) === null ? '汇率待补' : `≈ ${fmtMoney(toBase(draft.amount, draft.currency), state.data.base)}`) : ''}</span><div><button class="fa-ghost" type="button" data-action="cancel-editor">取消</button><button class="fa-primary fa-compact" type="button" data-action="save-account">保存</button></div></div>
   </div>`;
 }
@@ -825,6 +940,7 @@ function setView(view) {
 
 function render() {
   if (!state.body || state.disposed) return;
+  if (state.root) state.root.classList.toggle('is-onboarding', state.view === 'onboarding');
   if (state.view === 'loading') {
     state.body.innerHTML = `<div class="fa-loading"><span class="fa-spinner"></span><p>正在整理你的资产…</p></div>`;
     updateHeader();
@@ -848,7 +964,7 @@ function updateHeader() {
   const sub = state.root.querySelector('[data-fa-sub]');
   if (sub) {
     if (state.view === 'onboarding') {
-      sub.textContent = `${state.step + 1}/4 · ${STEP_META[state.step]?.kicker || '资产盘点'} · 支持法币与加密货币`;
+      sub.textContent = '支持 160+ 法币与加密货币 · 约 3 分钟';
     } else if (state.view === 'dashboard') {
       const count = activeAccounts().length;
       const time = fmtTime(state.rates?.fetched_at);
@@ -964,8 +1080,9 @@ function updateEditorConversion() {
 
 function openEditor(id) {
   const account = id ? findAccount(id) : null;
+  state.typesOpen = false;
   state.editing = account ? account.id : 'new';
-  state.editorDraft = account ? { ...account } : { id: uid(), name: '', type: 'cash', currency: state.data.base, amount: 0 };
+  state.editorDraft = account ? { ...account } : { id: uid(), name: '', type: defaultAccountType(), currency: state.data.base, amount: 0 };
   if (state.view !== 'dashboard') setView('dashboard');
   else render();
   requestAnimationFrame(() => {
@@ -976,6 +1093,7 @@ function openEditor(id) {
 function closeEditor() {
   state.editing = null;
   state.editorDraft = null;
+  state.typesOpen = false;
   render();
 }
 
@@ -989,11 +1107,16 @@ async function saveNow() {
       onboarded: state.data.onboarded,
       draftStep: state.data.onboarded ? 0 : state.step,
       base: state.data.base,
+      categories: state.data.categories.map((category) => ({
+        id: category.id,
+        label: String(category.label || '').trim().slice(0, 24),
+        tone: category.tone,
+      })),
       accounts: state.data.accounts
         .map((account) => ({
           id: account.id,
           name: String(account.name || '').trim().slice(0, 60),
-          type: typeMeta(account.type).id,
+          type: categoryMeta(account.type).id,
           currency: normalizeCode(account.currency) || 'CNY',
           amount: Math.max(0, number(account.amount)),
         }))
@@ -1003,7 +1126,7 @@ async function saveNow() {
         monthly: Math.max(0, number(state.data.plan.monthly)),
         target: Math.max(0, number(state.data.plan.target)),
         targetDate: String(state.data.plan.targetDate || '').slice(0, 7),
-        allocation: normalizeAllocation(state.data.plan.allocation),
+        allocation: normalizeAllocation(state.data.plan.allocation, state.data.categories),
       },
       updatedAt: new Date().toISOString(),
     };
@@ -1054,19 +1177,27 @@ function goNext() {
       toast('先填一笔大于 0 的资产', true);
       return;
     }
-    state.data.accounts = activeAccounts();
+    if (usable.some((account) => !categoryMeta(account.type).id)) {
+      toast('先给每笔资产选一个类型；没有类型就新建一个', true);
+      state.typesOpen = true;
+      render();
+      return;
+    }
+    state.data.accounts = usable;
     state.step = 2;
     scheduleSave();
     render();
     return;
   }
   if (state.step === 2) {
-    const before = sum(CATEGORIES.map((category) => number(state.data.plan.allocation?.[category.id])));
-    if (before <= 0) {
-      toast('至少给一个类别分配比例', true);
+    const before = sum(state.data.categories.map((category) => number(state.data.plan.allocation?.[category.id])));
+    if (!state.data.categories.length) {
+      toast('先回到上一步建一个资产类型', true);
+      state.step = 1;
+      render();
       return;
     }
-    state.data.plan.allocation = normalizeAllocation(state.data.plan.allocation);
+    state.data.plan.allocation = normalizeAllocation(state.data.plan.allocation, state.data.categories);
     if (Math.round(before) !== 100) toast('已按比例归一到 100%');
     state.step = 3;
     scheduleSave();
@@ -1085,7 +1216,7 @@ async function finishOnboarding() {
     return;
   }
   state.data.accounts = usable;
-  state.data.plan.allocation = normalizeAllocation(state.data.plan.allocation);
+  state.data.plan.allocation = normalizeAllocation(state.data.plan.allocation, state.data.categories);
   state.data.onboarded = true;
   state.data.updatedAt = new Date().toISOString();
   const saved = await saveNow();
@@ -1096,13 +1227,22 @@ async function finishOnboarding() {
   if (!saved) toast('已显示总览，但保存失败；请稍后重试', true);
 }
 
-function applyPreset(name) {
-  const presets = {
-    steady: { cash: 40, crypto: 5, equity: 25, property: 25, other: 5 },
-    balanced: { cash: 30, crypto: 20, equity: 30, property: 10, other: 10 },
-    growth: { cash: 15, crypto: 45, equity: 25, property: 5, other: 10 },
-  };
-  state.data.plan.allocation = { ...(presets[name] || DEFAULT_ALLOCATION) };
+function applyAllocationMode(mode) {
+  if (!state.data.categories.length) return;
+  if (mode === 'even') {
+    state.data.plan.allocation = evenAllocation(state.data.categories);
+    render();
+    return;
+  }
+  const actual = categoryTotals();
+  if (!(actual.total > 0)) {
+    state.data.plan.allocation = evenAllocation(state.data.categories);
+  } else {
+    state.data.plan.allocation = normalizeAllocation(
+      Object.fromEntries(state.data.categories.map((category) => [category.id, (actual.map[category.id] || 0) / actual.total * 100])),
+      state.data.categories,
+    );
+  }
   render();
 }
 
@@ -1114,9 +1254,15 @@ function saveAccount() {
     toast('金额要大于 0', true);
     return;
   }
+  if (!categoryMeta(draft.type).id) {
+    toast('先建一个资产类型', true);
+    state.typesOpen = true;
+    render();
+    return;
+  }
   const account = normalizeAccount({
     ...draft,
-    name: String(draft.name || '').trim() || typeMeta(draft.type).label,
+    name: String(draft.name || '').trim() || categoryMeta(draft.type).label,
     amount,
   });
   if (state.editing === 'new') {
@@ -1165,6 +1311,68 @@ function deleteAccount(id) {
   saveNow();
 }
 
+function nextCategoryTone() {
+  const used = new Set(state.data.categories.map((category) => category.tone));
+  for (let tone = 0; tone < CHART_COLORS.length; tone += 1) {
+    if (!used.has(tone)) return tone;
+  }
+  return state.data.categories.length % CHART_COLORS.length;
+}
+
+function focusCategoryInput(id) {
+  requestAnimationFrame(() => {
+    const input = state.body?.querySelector(`[data-field="cat-label"][data-cat="${id}"]`);
+    if (!input) return;
+    input.focus();
+    input.select();
+  });
+}
+
+function addCategory() {
+  if (state.data.categories.length >= MAX_CATEGORIES) {
+    toast(`最多 ${MAX_CATEGORIES} 个类型`, true);
+    return;
+  }
+  const category = { id: uid(), label: '新类型', tone: nextCategoryTone() };
+  state.data.categories.push(category);
+  const allocation = state.data.plan.allocation || (state.data.plan.allocation = {});
+  const hasAllocation = sum(state.data.categories.map((item) => number(allocation[item.id]))) > 0;
+  allocation[category.id] = hasAllocation ? 0 : 100;
+  state.data.accounts.forEach((account) => {
+    if (!categoryMeta(account.type).id) account.type = category.id;
+  });
+  if (state.editorDraft && !categoryMeta(state.editorDraft.type).id) state.editorDraft.type = category.id;
+  state.typesOpen = true;
+  state.focusCategory = category.id;
+  render();
+  focusCategoryInput(category.id);
+  scheduleSave();
+}
+
+function cycleCategoryTone(id) {
+  const category = state.data.categories.find((item) => item.id === id);
+  if (!category) return;
+  category.tone = (Number(category.tone) + 1) % CHART_COLORS.length;
+  render();
+  scheduleSave();
+}
+
+function deleteCategory(id) {
+  const category = state.data.categories.find((item) => item.id === id);
+  if (!category) return;
+  const used = state.data.accounts.filter((account) => account.type === id).length;
+  if (used > 0) {
+    toast(`还有 ${used} 笔资产在用「${category.label}」，先把它们改到别的类型`, true);
+    return;
+  }
+  state.data.categories = state.data.categories.filter((item) => item.id !== id);
+  if (state.data.plan.allocation) delete state.data.plan.allocation[id];
+  if (state.focusCategory === id) state.focusCategory = '';
+  render();
+  scheduleSave();
+  toast(`已删除「${category.label}」`);
+}
+
 function handleClick(event) {
   const button = event.target.closest('[data-action]');
   if (!button) return;
@@ -1182,8 +1390,15 @@ function handleClick(event) {
     return;
   }
   if (action === 'finish') { finishOnboarding(); return; }
+  if (action === 'manage-types') { state.typesOpen = true; render(); return; }
+  if (action === 'close-types') { state.typesOpen = false; render(); return; }
+  if (action === 'add-category') { addCategory(); return; }
+  if (action === 'cycle-tone') { cycleCategoryTone(button.dataset.cat); return; }
+  if (action === 'delete-category') { deleteCategory(button.dataset.cat); return; }
+  if (action === 'alloc-current') { applyAllocationMode('current'); return; }
+  if (action === 'alloc-even') { applyAllocationMode('even'); return; }
   if (action === 'add-row') {
-    state.data.accounts.push({ id: uid(), name: '', type: 'cash', currency: state.data.base, amount: 0 });
+    state.data.accounts.push({ id: uid(), name: '', type: defaultAccountType(), currency: state.data.base, amount: 0 });
     render();
     requestAnimationFrame(() => {
       const rows = state.body?.querySelectorAll('[data-row-id]');
@@ -1196,14 +1411,13 @@ function handleClick(event) {
     const id = row?.dataset.rowId;
     if (!id) return;
     if (state.data.accounts.length <= 1) {
-      state.data.accounts = [{ id: uid(), name: '', type: 'cash', currency: state.data.base, amount: 0 }];
+      state.data.accounts = [{ id: uid(), name: '', type: defaultAccountType(), currency: state.data.base, amount: 0 }];
     } else {
       state.data.accounts = state.data.accounts.filter((account) => account.id !== id);
     }
     render();
     return;
   }
-  if (action === 'preset') { applyPreset(button.dataset.preset); return; }
   if (action === 'quick-add' || action === 'add-account') {
     if (state.view === 'onboarding') {
       state.step = 1;
@@ -1262,7 +1476,10 @@ function handleInput(event) {
     if (field === 'name') account.name = input.value.slice(0, 60);
     if (field === 'amount') account.amount = Math.max(0, number(input.value));
     if (field === 'currency') account.currency = normalizeCode(input.value) || account.currency;
-    if (field === 'type') account.type = TYPE_BY_ID[input.value] ? input.value : 'other';
+    if (field === 'type') {
+      account.type = categoryMeta(input.value).id;
+      if (!account.type) account.type = defaultAccountType();
+    }
     updateRowConversion(row);
     updateLiveTotal();
     scheduleSave();
@@ -1281,12 +1498,21 @@ function handleInput(event) {
     scheduleSave();
     return;
   }
+  if (field === 'cat-label') {
+    const category = state.data.categories.find((item) => item.id === input.dataset.cat);
+    if (!category) return;
+    category.label = input.value.slice(0, 24);
+    return;
+  }
   if (field.startsWith('edit-')) {
     const draft = state.editorDraft;
     if (!draft) return;
     if (field === 'edit-name') draft.name = input.value.slice(0, 60);
     if (field === 'edit-amount') draft.amount = Math.max(0, number(input.value));
-    if (field === 'edit-type') draft.type = TYPE_BY_ID[input.value] ? input.value : 'other';
+    if (field === 'edit-type') {
+      draft.type = categoryMeta(input.value).id;
+      if (!draft.type) draft.type = defaultAccountType();
+    }
     if (field === 'edit-currency') draft.currency = normalizeCode(input.value) || draft.currency;
     updateEditorConversion();
     return;
@@ -1318,6 +1544,15 @@ function handleChange(event) {
   }
   if (field === 'type' || field === 'edit-type') {
     handleInput(event);
+    return;
+  }
+  if (field === 'cat-label') {
+    const category = state.data.categories.find((item) => item.id === input.dataset.cat);
+    if (!category) return;
+    category.label = String(input.value || '').trim().slice(0, 24) || '未命名类型';
+    input.value = category.label;
+    render();
+    scheduleSave();
     return;
   }
 }
