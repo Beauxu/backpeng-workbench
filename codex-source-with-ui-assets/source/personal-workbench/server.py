@@ -42,6 +42,7 @@ from services import calculators as calculators_service
 from services import options as options_service
 from services import trading as trading_service
 from services import finance as finance_service
+from services import cn_market as cn_market_service
 from services import tasks as tasks_service
 from services import ekko_chat
 from services import mail as mail_service
@@ -2208,6 +2209,52 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     self.send_json(502, {"ok": False, "error": f"汇率暂不可用：{str(exc)[:160]}"})
                     return
                 self.send_json(200, {"ok": True, **payload})
+                return
+            if path == "/api/cn-market/quotes":
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                raw = params.get("symbols", [""])[0]
+                symbols = [part.strip() for part in raw.split(",") if part.strip()][:40]
+                try:
+                    items = cn_market_service.quotes(symbols)
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": f"国内行情暂不可用：{str(exc)[:160]}"})
+                    return
+                self.send_json(200, {"ok": True, "items": items, "source": "tencent"})
+                return
+            if path == "/api/cn-market/funds":
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                raw = params.get("codes", [""])[0]
+                codes = [part.strip() for part in raw.split(",") if part.strip()][:40]
+                try:
+                    items = cn_market_service.funds(codes)
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": f"基金净值暂不可用：{str(exc)[:160]}"})
+                    return
+                self.send_json(200, {"ok": True, "items": items})
+                return
+            if path == "/api/cn-market/fund/history":
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                code = params.get("code", [""])[0]
+                try:
+                    limit = int(params.get("limit", ["30"])[0])
+                except (TypeError, ValueError):
+                    limit = 30
+                try:
+                    items = cn_market_service.fund_history(code, limit)
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": f"基金历史净值暂不可用：{str(exc)[:160]}"})
+                    return
+                self.send_json(200, {"ok": True, "code": cn_market_service.normalize_fund_code(code), "items": items})
+                return
+            if path == "/api/cn-market/search":
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                query = params.get("q", [""])[0]
+                try:
+                    items = cn_market_service.search(query)
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": f"国内行情搜索暂不可用：{str(exc)[:160]}"})
+                    return
+                self.send_json(200, {"ok": True, "items": items})
                 return
             if path == "/api/options/market":
                 params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
