@@ -1,0 +1,1444 @@
+/* 资产总览 — 引导式多币种资产盘点 + 分布/目标/计划。
+ *
+ * 设计取舍：
+ * - 引导只问三件事：现在有什么、想怎么配、接下来怎么投。
+ * - 资产按“账户/钱包”一条条录，币种可以是任意法币或加密货币；
+ *   汇率走服务端 /api/finance/rates，浏览器不直连第三方。
+ * - 所有金额先折算成报告货币，再做饼图、币种敞口和目标对比。
+ */
+
+const CATEGORIES = [
+  { id: 'cash', label: '现金 & 存款', short: '现金', color: '#d99a3d', types: ['cash', 'bank'] },
+  { id: 'crypto', label: '加密资产', short: '加密', color: '#8b7cf6', types: ['crypto'] },
+  { id: 'equity', label: '股票 & 基金', short: '股票', color: '#4a9d7f', types: ['broker'] },
+  { id: 'property', label: '房产', short: '房产', color: '#d97b5f', types: ['property'] },
+  { id: 'other', label: '其他', short: '其他', color: '#5b8def', types: ['other'] },
+];
+
+const TYPES = [
+  { id: 'cash', label: '现金', category: 'cash' },
+  { id: 'bank', label: '银行存款', category: 'cash' },
+  { id: 'crypto', label: '加密资产', category: 'crypto' },
+  { id: 'broker', label: '股票 / 基金', category: 'equity' },
+  { id: 'property', label: '房产', category: 'property' },
+  { id: 'other', label: '其他', category: 'other' },
+];
+
+const TYPE_BY_ID = Object.fromEntries(TYPES.map((item) => [item.id, item]));
+const CATEGORY_BY_ID = Object.fromEntries(CATEGORIES.map((item) => [item.id, item]));
+
+const FIAT_COMMON = [
+  ['CNY', '人民币'], ['USD', '美元'], ['EUR', '欧元'], ['GBP', '英镑'], ['JPY', '日元'],
+  ['HKD', '港币'], ['SGD', '新加坡元'], ['AUD', '澳元'], ['CAD', '加元'], ['CHF', '瑞士法郎'],
+  ['NZD', '新西兰元'], ['KRW', '韩元'], ['TWD', '新台币'], ['THB', '泰铢'], ['MYR', '林吉特'],
+  ['AED', '阿联酋迪拉姆'], ['INR', '印度卢比'], ['IDR', '印尼盾'], ['PHP', '菲律宾比索'],
+  ['VND', '越南盾'], ['SAR', '沙特里亚尔'], ['TRY', '土耳其里拉'], ['BRL', '巴西雷亚尔'],
+  ['MXN', '墨西哥比索'], ['ZAR', '南非兰特'], ['SEK', '瑞典克朗'], ['NOK', '挪威克朗'],
+  ['DKK', '丹麦克朗'], ['PLN', '波兰兹罗提'], ['CZK', '捷克克朗'], ['HUF', '匈牙利福林'],
+  ['RUB', '俄罗斯卢布'], ['UAH', '乌克兰格里夫纳'], ['ILS', '以色列新谢克尔'],
+  ['CLP', '智利比索'], ['COP', '哥伦比亚比索'], ['ARS', '阿根廷比索'], ['PEN', '秘鲁索尔'],
+  ['EGP', '埃及镑'], ['NGN', '尼日利亚奈拉'], ['KES', '肯尼亚先令'], ['PKR', '巴基斯坦卢比'],
+  ['BDT', '孟加拉塔卡'], ['LKR', '斯里兰卡卢比'], ['NPR', '尼泊尔卢比'], ['MOP', '澳门元'],
+  ['BND', '文莱元'], ['KHR', '柬埔寨瑞尔'], ['MMK', '缅甸元'], ['LAK', '老挝基普'],
+  ['MNT', '蒙古图格里克'], ['KZT', '哈萨克斯坦坚戈'], ['UZS', '乌兹别克斯坦苏姆'],
+  ['AZN', '阿塞拜疆马纳特'], ['GEL', '格鲁吉亚拉里'], ['AMD', '亚美尼亚德拉姆'],
+  ['RSD', '塞尔维亚第纳尔'], ['BGN', '保加利亚列弗'], ['RON', '罗马尼亚列弗'],
+  ['HRK', '克罗地亚库纳'], ['ISK', '冰岛克朗'], ['MAD', '摩洛哥迪拉姆'], ['TND', '突尼斯第纳尔'],
+  ['JOD', '约旦第纳尔'], ['QAR', '卡塔尔里亚尔'], ['KWD', '科威特第纳尔'], ['BHD', '巴林第纳尔'],
+  ['OMR', '阿曼里亚尔'], ['DOP', '多米尼加比索'], ['GTQ', '危地马拉格查尔'], ['CRC', '哥斯达黎加科朗'],
+  ['UYU', '乌拉圭比索'], ['BOB', '玻利维亚诺'], ['PYG', '巴拉圭瓜拉尼'], ['JMD', '牙买加元'],
+  ['TTD', '特立尼达和多巴哥元'], ['BBD', '巴巴多斯元'], ['BSD', '巴哈马元'], ['BMD', '百慕大元'],
+  ['FJD', '斐济元'], ['PGK', '巴布亚新几内亚基那'], ['WST', '萨摩亚塔拉'], ['TOP', '汤加潘加'],
+  ['XPF', '太平洋法郎'], ['MUR', '毛里求斯卢比'], ['SCR', '塞舌尔卢比'], ['MVR', '马尔代夫拉菲亚'],
+  ['BTN', '不丹努尔特鲁姆'], ['MGA', '马达加斯加阿里亚里'], ['MWK', '马拉维克瓦查'],
+  ['ZMW', '赞比亚克瓦查'], ['BWP', '博茨瓦纳普拉'], ['NAD', '纳米比亚元'], ['SZL', '斯威士兰里兰吉尼'],
+  ['LSL', '莱索托洛蒂'], ['MZN', '莫桑比克梅蒂卡尔'], ['AOA', '安哥拉宽扎'], ['GHS', '加纳塞地'],
+  ['XOF', '西非法郎'], ['XAF', '中非法郎'], ['ETB', '埃塞俄比亚比尔'], ['UGX', '乌干达先令'],
+  ['TZS', '坦桑尼亚先令'], ['RWF', '卢旺达法郎'], ['BIF', '布隆迪法郎'], ['DJF', '吉布提法郎'],
+  ['SOS', '索马里先令'], ['SDG', '苏丹镑'], ['LYD', '利比亚第纳尔'], ['DZD', '阿尔及利亚第纳尔'],
+];
+
+const CRYPTO_COMMON = [
+  ['BTC', '比特币'], ['ETH', '以太坊'], ['USDT', '泰达币'], ['USDC', 'USD Coin'],
+  ['BNB', 'BNB'], ['SOL', 'Solana'], ['XRP', 'XRP'], ['ADA', 'Cardano'], ['DOGE', '狗狗币'],
+  ['AVAX', 'Avalanche'], ['DOT', 'Polkadot'], ['LINK', 'Chainlink'], ['LTC', '莱特币'],
+  ['BCH', '比特币现金'], ['TON', 'Toncoin'], ['TRX', '波场'], ['SHIB', 'Shiba Inu'],
+  ['ARB', 'Arbitrum'], ['OP', 'Optimism'], ['SUI', 'Sui'], ['APT', 'Aptos'], ['NEAR', 'NEAR'],
+  ['ATOM', 'Cosmos'], ['FIL', 'Filecoin'], ['UNI', 'Uniswap'], ['AAVE', 'Aave'], ['PEPE', 'Pepe'],
+  ['WIF', 'dogwifhat'], ['TAO', 'Bittensor'], ['INJ', 'Injective'], ['SEI', 'Sei'],
+  ['TIA', 'Celestia'], ['RUNE', 'THORChain'], ['ALGO', 'Algorand'], ['XLM', 'Stellar'],
+  ['HBAR', 'Hedera'], ['VET', 'VeChain'], ['ICP', 'Internet Computer'], ['ETC', '以太坊经典'],
+  ['POL', 'Polygon'], ['MATIC', 'Polygon（旧）'], ['CRO', 'Cronos'], ['OKB', 'OKB'],
+  ['MNT', 'Mantle'], ['STX', 'Stacks'], ['IMX', 'Immutable'], ['GRT', 'The Graph'],
+  ['SAND', 'The Sandbox'], ['MANA', 'Decentraland'], ['AXS', 'Axie Infinity'],
+];
+
+const FIAT_NAMES = Object.fromEntries(FIAT_COMMON);
+const CRYPTO_NAMES = Object.fromEntries(CRYPTO_COMMON);
+const SYMBOLS = {
+  CNY: '¥', USD: '$', EUR: '€', GBP: '£', JPY: '¥', HKD: 'HK$', SGD: 'S$', AUD: 'A$',
+  CAD: 'C$', CHF: 'CHF ', NZD: 'NZ$', KRW: '₩', TWD: 'NT$', THB: '฿', MYR: 'RM ',
+  AED: 'AED ', INR: '₹', IDR: 'Rp ', PHP: '₱', VND: '₫', SAR: 'SAR ', TRY: '₺',
+  BRL: 'R$', MXN: 'MX$', ZAR: 'R ', SEK: 'kr ', NOK: 'kr ', DKK: 'kr ', PLN: 'zł ',
+  CZK: 'Kč ', HUF: 'Ft ', RUB: '₽', UAH: '₴', ILS: '₪', CLP: 'CLP$', COP: 'COL$',
+  ARS: 'AR$', PEN: 'S/', EGP: 'E£', NGN: '₦', KES: 'KSh ', PKR: '₨', BDT: '৳',
+  LKR: 'Rs ', NPR: 'Rs ', MOP: 'MOP$', BND: 'B$', KHR: '៛', MMK: 'K ', LAK: '₭',
+  MNT: '₮', KZT: '₸', UZS: "soʻm ", AZN: '₼', GEL: '₾', AMD: '֏', RSD: 'дин ',
+  BGN: 'лв ', RON: 'lei ', HRK: 'kn ', ISK: 'kr ',
+};
+
+const CHART_COLORS = [
+  '#d99a3d', '#5b8def', '#4a9d7f', '#9b7bd4', '#d97b5f',
+  '#3aa6a6', '#d65a8c', '#8a8f98',
+];
+
+const STABLES = new Set(['USDT', 'USDC', 'DAI', 'TUSD', 'FDUSD', 'BUSD', 'USDP', 'PYUSD']);
+const DEFAULT_ALLOCATION = { cash: 30, crypto: 20, equity: 30, property: 10, other: 10 };
+const STORE_VERSION = 1;
+
+let esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+let listId = 'fa-currencies';
+
+const uid = () => `fa_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const number = (value, fallback = 0) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+const sum = (values) => values.reduce((total, value) => total + number(value), 0);
+const round = (value, digits = 2) => {
+  const factor = 10 ** digits;
+  return Math.round(number(value) * factor) / factor;
+};
+const fmtNumber = (value, digits = 2) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return '—';
+  return parsed.toLocaleString('zh-CN', {
+    maximumFractionDigits: digits,
+    minimumFractionDigits: 0,
+  });
+};
+const normalizeCode = (value) => String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+const isCrypto = (code) => Boolean(CRYPTO_NAMES[code] || state.rates?.crypto?.[code] || STABLES.has(code)) && !FIAT_NAMES[code];
+const currencyLabel = (code) => {
+  if (CRYPTO_NAMES[code]) return `${code} · ${CRYPTO_NAMES[code]}`;
+  if (FIAT_NAMES[code]) return `${code} · ${FIAT_NAMES[code]}`;
+  return code;
+};
+const currencyName = (code) => CRYPTO_NAMES[code] || FIAT_NAMES[code] || code;
+const fmtMoney = (value, code) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return '—';
+  const currency = normalizeCode(code) || 'CNY';
+  if (isCrypto(currency)) {
+    const digits = Math.abs(parsed) >= 100 ? 2 : Math.abs(parsed) >= 1 ? 4 : 6;
+    return `${currency} ${fmtNumber(parsed, digits)}`;
+  }
+  const symbol = SYMBOLS[currency] || `${currency} `;
+  const digits = currency === 'JPY' || currency === 'KRW' || currency === 'VND' ? 0 : 2;
+  return `${symbol}${fmtNumber(parsed, digits)}`;
+};
+const fmtPct = (value, digits = 1) => `${round(value, digits).toFixed(digits)}%`;
+const fmtTime = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+};
+const fmtMonth = (value) => {
+  if (!value) return '';
+  const match = String(value).match(/^(\d{4})-(\d{2})/);
+  return match ? `${match[1]}年${Number(match[2])}月` : '';
+};
+const escapeAttr = (value) => esc(value).replace(/\n/g, ' ');
+
+const state = {
+  data: null,
+  view: 'loading',
+  step: 0,
+  rates: null,
+  ratesError: '',
+  ratesLoading: false,
+  editing: null,
+  editorDraft: null,
+  pendingDelete: null,
+  deleteTimer: null,
+  editingPlan: false,
+  returnToDash: false,
+  showAll: false,
+  saveState: 'idle',
+  saveTimer: null,
+  disposed: false,
+  lastTotal: 0,
+  loadError: '',
+  endpoint: '',
+  ctx: null,
+  body: null,
+  root: null,
+};
+
+/* --------------------------------------------------------------------------
+ * 数据模型
+ * ----------------------------------------------------------------------- */
+
+function emptyData() {
+  return {
+    version: STORE_VERSION,
+    onboarded: false,
+    draftStep: 0,
+    base: 'CNY',
+    accounts: [],
+    plan: {
+      monthly: 0,
+      target: 0,
+      targetDate: '',
+      allocation: { ...DEFAULT_ALLOCATION },
+    },
+    updatedAt: null,
+  };
+}
+
+function normalizeAllocation(raw) {
+  const values = CATEGORIES.map((category) => clamp(round(number(raw?.[category.id]), 0), 0, 100));
+  const total = sum(values);
+  if (total <= 0) return { ...DEFAULT_ALLOCATION };
+  const exact = values.map((value) => (value / total) * 100);
+  const rounded = exact.map((value) => Math.floor(value));
+  let remainder = 100 - sum(rounded);
+  const order = exact
+    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+    .sort((a, b) => b.fraction - a.fraction);
+  for (let i = 0; i < order.length && remainder > 0; i += 1, remainder -= 1) {
+    rounded[order[i].index] += 1;
+  }
+  return Object.fromEntries(CATEGORIES.map((category, index) => [category.id, rounded[index]]));
+}
+
+function normalizeAccount(raw) {
+  const type = TYPE_BY_ID[String(raw?.type || '')] ? String(raw.type) : 'other';
+  const currency = normalizeCode(raw?.currency) || 'CNY';
+  const amount = Math.max(0, number(raw?.amount, 0));
+  return {
+    id: String(raw?.id || uid()).slice(0, 80),
+    name: String(raw?.name || '').slice(0, 60),
+    type,
+    currency,
+    amount: Number.isFinite(amount) ? amount : 0,
+  };
+}
+
+function normalizeData(raw) {
+  const base = emptyData();
+  if (!raw || typeof raw !== 'object') return base;
+  const plan = raw.plan && typeof raw.plan === 'object' ? raw.plan : {};
+  return {
+    version: STORE_VERSION,
+    onboarded: raw.onboarded === true,
+    draftStep: clamp(Math.round(number(raw.draftStep, 0)), 0, 3),
+    base: normalizeCode(raw.base) || 'CNY',
+    accounts: Array.isArray(raw.accounts) ? raw.accounts.map(normalizeAccount).filter(Boolean).slice(0, 120) : [],
+    plan: {
+      monthly: Math.max(0, number(plan.monthly, 0)),
+      target: Math.max(0, number(plan.target, 0)),
+      targetDate: typeof plan.targetDate === 'string' ? plan.targetDate.slice(0, 7) : '',
+      allocation: normalizeAllocation(plan.allocation),
+    },
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
+  };
+}
+
+function ensureAccountRow() {
+  if (!state.data.accounts.length) {
+    state.data.accounts.push({ id: uid(), name: '', type: 'cash', currency: state.data.base, amount: 0 });
+  }
+}
+
+function activeAccounts() {
+  return state.data.accounts.filter((account) => number(account.amount) > 0 || String(account.name || '').trim());
+}
+
+function typeMeta(type) {
+  return TYPE_BY_ID[type] || TYPE_BY_ID.other;
+}
+
+function categoryOf(account) {
+  return CATEGORY_BY_ID[typeMeta(account.type).category] || CATEGORY_BY_ID.other;
+}
+
+/* --------------------------------------------------------------------------
+ * 汇率与金额
+ * ----------------------------------------------------------------------- */
+
+function usdPerUnit(code) {
+  const currency = normalizeCode(code);
+  if (!currency) return null;
+  if (currency === 'USD') return 1;
+  if (state.rates?.crypto?.[currency]) return number(state.rates.crypto[currency], 0) || null;
+  if (state.rates?.fiat?.[currency]) return 1 / number(state.rates.fiat[currency]);
+  if (STABLES.has(currency)) return 1;
+  return null;
+}
+
+function toBase(amount, code, base = state.data.base) {
+  const value = number(amount, 0);
+  if (!value) return 0;
+  if (normalizeCode(code) === normalizeCode(base)) return value;
+  const from = usdPerUnit(code);
+  const target = usdPerUnit(base);
+  if (from === null || target === null || !target) return null;
+  return (value * from) / target;
+}
+
+function totals() {
+  let total = 0;
+  let missing = 0;
+  for (const account of state.data.accounts) {
+    if (!(number(account.amount) > 0)) continue;
+    const converted = toBase(account.amount, account.currency);
+    if (converted === null) {
+      missing += 1;
+      continue;
+    }
+    total += converted;
+  }
+  return { total, missing };
+}
+
+function categoryTotals() {
+  const map = Object.fromEntries(CATEGORIES.map((category) => [category.id, 0]));
+  let missing = 0;
+  for (const account of state.data.accounts) {
+    if (!(number(account.amount) > 0)) continue;
+    const converted = toBase(account.amount, account.currency);
+    if (converted === null) {
+      missing += 1;
+      continue;
+    }
+    map[categoryOf(account).id] += converted;
+  }
+  return { map, total: sum(Object.values(map)), missing };
+}
+
+function currencyTotals() {
+  const map = new Map();
+  for (const account of state.data.accounts) {
+    if (!(number(account.amount) > 0)) continue;
+    const converted = toBase(account.amount, account.currency);
+    if (converted === null) continue;
+    const current = map.get(account.currency) || { code: account.currency, native: 0, base: 0 };
+    current.native += number(account.amount);
+    current.base += converted;
+    map.set(account.currency, current);
+  }
+  return [...map.values()].sort((a, b) => b.base - a.base);
+}
+
+function planStats(total) {
+  const target = Math.max(0, number(state.data.plan.target));
+  const monthly = Math.max(0, number(state.data.plan.monthly));
+  const percent = target > 0 ? clamp((total / target) * 100, 0, 100) : 0;
+  const remaining = Math.max(0, target - total);
+  let months = null;
+  let eta = null;
+  if (remaining > 0 && monthly > 0) {
+    months = Math.ceil(remaining / monthly);
+    const date = new Date();
+    date.setMonth(date.getMonth() + months);
+    eta = `${date.getFullYear()}年${date.getMonth() + 1}月`;
+  }
+  let dateDelta = null;
+  if (eta && state.data.plan.targetDate) {
+    const [year, month] = state.data.plan.targetDate.split('-').map(Number);
+    if (year && month) {
+      const targetDate = new Date(year, month - 1, 1);
+      const etaDate = new Date();
+      etaDate.setMonth(etaDate.getMonth() + (months || 0));
+      const diff = (etaDate.getFullYear() - targetDate.getFullYear()) * 12 + (etaDate.getMonth() - targetDate.getMonth());
+      dateDelta = diff;
+    }
+  }
+  return { target, monthly, percent, remaining, months, eta, dateDelta };
+}
+
+function rateNote() {
+  if (state.ratesLoading) return '正在获取实时汇率…';
+  if (state.ratesError) return '汇率暂不可用，当前只合计同币种资产；稍后点右上角刷新。';
+  if (!state.rates) return '正在准备汇率…';
+  const time = fmtTime(state.rates.fetched_at);
+  const stale = state.rates.stale ? ' · 使用上次缓存' : '';
+  return `汇率已更新${time ? ` · ${time}` : ''}${stale} · 1 USD = ${fmtNumber(state.rates.fiat?.CNY || 0, 4)} CNY`;
+}
+
+/* --------------------------------------------------------------------------
+ * 基础 HTML
+ * ----------------------------------------------------------------------- */
+
+function icon(name, size = 16) {
+  const paths = {
+    refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/>',
+    arrow: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+    check: '<path d="m5 12 4 4L19 6"/>',
+    wallet: '<path d="M20 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h15v14H5a2 2 0 0 1-2-2V5"/><path d="M16 13h4"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    chart: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-7"/>',
+    coins: '<circle cx="9" cy="9" r="5"/><path d="M15 5a5 5 0 1 1-4 8"/><path d="M7 9h4"/><path d="M9 7v4"/>',
+  };
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.chart}</svg>`;
+}
+
+function currencyDatalist() {
+  const seen = new Set();
+  const items = [];
+  const add = (code, label, group) => {
+    const normalized = normalizeCode(code);
+    if (!normalized || seen.has(normalized)) return;
+    seen.add(normalized);
+    items.push(`<option value="${escapeAttr(normalized)}" label="${escapeAttr(label || currencyLabel(normalized))}"${group ? ` data-group="${group}"` : ''}></option>`);
+  };
+  FIAT_COMMON.forEach(([code, name]) => add(code, `${code} · ${name}`, 'fiat'));
+  Object.keys(state.rates?.fiat || {}).sort().forEach((code) => add(code, currencyLabel(code), 'fiat'));
+  CRYPTO_COMMON.forEach(([code, name]) => add(code, `${code} · ${name}`, 'crypto'));
+  Object.keys(state.rates?.crypto || {}).sort().forEach((code) => add(code, currencyLabel(code), 'crypto'));
+  return `<datalist id="${listId}">${items.join('')}</datalist>`;
+}
+
+function currencyInput(field, value, extra = '') {
+  return `<input class="fa-input fa-currency-input" data-field="${field}" list="${listId}" value="${escapeAttr(value)}" maxlength="10" autocomplete="off" spellcheck="false" ${extra}>`;
+}
+
+function typeOptions(selected) {
+  return TYPES.map((type) => `<option value="${type.id}"${type.id === selected ? ' selected' : ''}>${type.label}</option>`).join('');
+}
+
+function accountRow(account, index, onboarding = false) {
+  const converted = toBase(account.amount, account.currency);
+  const convertedText = number(account.amount) <= 0
+    ? '填一笔金额'
+    : converted === null
+      ? '汇率待补'
+      : `≈ ${fmtMoney(converted, state.data.base)}`;
+  return `<div class="fa-acct-row" data-row-id="${escapeAttr(account.id)}">
+    <div class="fa-acct-main">
+      <label class="fa-field-label">名称</label>
+      <input class="fa-input" data-field="name" value="${escapeAttr(account.name)}" maxlength="60" placeholder="例如 招行活期 / Binance / 冷钱包">
+    </div>
+    <div class="fa-acct-type">
+      <label class="fa-field-label">类型</label>
+      <select class="fa-input" data-field="type">${typeOptions(account.type)}</select>
+    </div>
+    <div class="fa-acct-amount">
+      <label class="fa-field-label">金额</label>
+      <input class="fa-input" type="number" inputmode="decimal" min="0" step="any" data-field="amount" value="${number(account.amount) || ''}" placeholder="0.00">
+    </div>
+    <div class="fa-acct-currency">
+      <label class="fa-field-label">币种</label>
+      ${currencyInput('currency', account.currency)}
+    </div>
+    <button class="fa-icon-btn fa-row-remove" type="button" data-action="remove-row" title="移除这笔" aria-label="移除这笔">${icon('close', 14)}</button>
+    <div class="fa-acct-conv" data-fa-conv>${esc(convertedText)}</div>
+  </div>`;
+}
+
+/* --------------------------------------------------------------------------
+ * 图表
+ * ----------------------------------------------------------------------- */
+
+function donutChart(items, size = 200, stroke = 22, center = '') {
+  const total = sum(items.map((item) => item.value));
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  const segments = items.filter((item) => item.value > 0).map((item, index) => {
+    const fraction = total > 0 ? item.value / total : 0;
+    const length = fraction * circumference;
+    const visible = Math.max(0.8, length - 1.6);
+    const segment = `<circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none"
+      stroke="${item.color || CHART_COLORS[index % CHART_COLORS.length]}" stroke-width="${stroke}"
+      stroke-linecap="butt" transform="rotate(-90 ${size / 2} ${size / 2})"
+      stroke-dasharray="0 ${circumference.toFixed(2)}"
+      stroke-dashoffset="${(-offset).toFixed(2)}"
+      data-fa-donut-seg data-dash="${visible.toFixed(2)} ${(circumference - visible).toFixed(2)}">
+      <title>${esc(item.label)} · ${fmtPct(fraction * 100)}</title>
+    </circle>`;
+    offset += length;
+    return segment;
+  }).join('');
+  return `<div class="fa-donut-wrap" data-size="${size}">
+    <svg class="fa-donut" viewBox="0 0 ${size} ${size}" role="img" aria-label="资产分布饼图">
+      <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="var(--wb-line-soft)" stroke-width="${stroke}"></circle>
+      ${segments}
+    </svg>
+    <div class="fa-donut-center">${center || `<strong>${items.filter((item) => item.value > 0).length}</strong><span>类资产</span>`}</div>
+  </div>`;
+}
+
+function progressRing(percent, size = 128, stroke = 9) {
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const safe = clamp(percent, 0, 100);
+  const offset = circumference * (1 - safe / 100);
+  return `<div class="fa-ring" data-size="${size}">
+    <svg viewBox="0 0 ${size} ${size}" aria-hidden="true">
+      <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="var(--wb-line-soft)" stroke-width="${stroke}"></circle>
+      <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="var(--wb-accent)" stroke-width="${stroke}"
+        stroke-linecap="round" stroke-dasharray="${circumference.toFixed(2)}" stroke-dashoffset="${circumference.toFixed(2)}"
+        transform="rotate(-90 ${size / 2} ${size / 2})" data-fa-ring data-offset="${offset.toFixed(2)}"></circle>
+    </svg>
+    <div class="fa-ring-label"><strong>${Math.round(safe)}%</strong><span>目标</span></div>
+  </div>`;
+}
+
+function dualBar(actualPct, targetPct, color) {
+  const actual = clamp(actualPct, 0, 100);
+  const target = clamp(targetPct, 0, 100);
+  return `<svg class="fa-dual-track" viewBox="0 0 100 11" preserveAspectRatio="none" aria-hidden="true">
+    <rect x="0" y="2" width="100" height="7" rx="3.5" class="fa-dual-bg"></rect>
+    <rect x="0" y="2" width="${actual.toFixed(2)}" height="7" rx="3.5" fill="${color}"></rect>
+    <rect x="${Math.min(99, target).toFixed(2)}" y="0" width="1" height="11" class="fa-dual-target" opacity=".72"></rect>
+  </svg>`;
+}
+
+function stackedBar(items, total) {
+  if (total <= 0) return '<div class="fa-stack fa-stack-empty"></div>';
+  let x = 0;
+  const rects = items.map((item, index) => {
+    const value = number(item.value ?? item.base);
+    const width = total > 0 ? clamp((value / total) * 100, 0, 100) : 0;
+    const rect = `<rect x="${x.toFixed(3)}" y="0" width="${width.toFixed(3)}" height="13" fill="${item.color || CHART_COLORS[index % CHART_COLORS.length]}"><title>${esc(item.label || item.code)} ${fmtPct(width)}</title></rect>`;
+    x += width;
+    return rect;
+  }).join('');
+  return `<svg class="fa-stack" viewBox="0 0 100 13" preserveAspectRatio="none" role="img" aria-label="币种分布">${rects}</svg>`;
+}
+
+/* --------------------------------------------------------------------------
+ * 引导页
+ * ----------------------------------------------------------------------- */
+
+const STEP_META = [
+  { kicker: '开始', title: '先看清，再安排' },
+  { kicker: '目前资产', title: '把现在的钱放进来' },
+  { kicker: '目标配置', title: '你想怎么分配？' },
+  { kicker: '计划', title: '给未来定个节奏' },
+];
+
+function stepIntro() {
+  return `<section class="fa-intro">
+    <div class="fa-orbit" aria-hidden="true">
+      <span class="fa-orbit-ring r1"></span>
+      <span class="fa-orbit-ring r2"></span>
+      <span class="fa-orbit-ring r3"></span>
+      <span class="fa-coin c1">¥</span>
+      <span class="fa-coin c2">$</span>
+      <span class="fa-coin c3">₿</span>
+      <span class="fa-coin c4">Ξ</span>
+      <span class="fa-orbit-core">${icon('wallet', 30)}</span>
+    </div>
+    <span class="fa-kicker">3 分钟 · 一张图</span>
+    <h4>先看清，再安排。</h4>
+    <p>把银行、交易所、钱包和股票账户里的资产放进来。支持 160+ 法币和主流加密货币，自动按实时汇率折算成你选的报告货币。</p>
+    <div class="fa-intro-chips"><span>多币种</span><span>分布饼图</span><span>目标配置</span><span>计划进度</span></div>
+    <p class="fa-privacy">数据只保存在你的工作台，不上传第三方。</p>
+  </section>`;
+}
+
+function stepAssets() {
+  ensureAccountRow();
+  const { total, missing } = totals();
+  return `<section class="fa-step">
+    <header class="fa-step-head">
+      <span class="fa-kicker">01 · 目前资产</span>
+      <h4>把现在的钱放进来</h4>
+      <p>先记大头，不用一次记全。银行、交易所、钱包、股票账户都可以，币种支持法币和加密货币。</p>
+    </header>
+    <div class="fa-base-row">
+      <div>
+        <label class="fa-field-label">报告货币</label>
+        <div class="fa-base-input">${currencyInput('base', state.data.base)}</div>
+      </div>
+      <p>所有图表以此计价。换币种不会改动你录入的原金额。</p>
+    </div>
+    <div class="fa-accounts-editor">${state.data.accounts.map((account, index) => accountRow(account, index, true)).join('')}</div>
+    <button class="fa-add-row" type="button" data-action="add-row">${icon('plus', 15)} 再加一笔资产</button>
+    <div class="fa-live-total" data-fa-live-total>${liveTotalHtml(total, missing)}</div>
+    <p class="fa-rate-note" data-fa-rate-note>${esc(rateNote())}</p>
+  </section>`;
+}
+
+function liveTotalHtml(total, missing) {
+  return `<span>已录入合计</span><strong>${fmtMoney(total, state.data.base)}</strong>${missing ? `<em>${missing} 笔缺少汇率，暂未计入</em>` : ''}`;
+}
+
+function stepAllocation() {
+  const actual = categoryTotals();
+  const items = CATEGORIES.map((category) => ({
+    id: category.id,
+    label: category.label,
+    short: category.short,
+    value: actual.map[category.id],
+    color: category.color,
+  }));
+  return `<section class="fa-step">
+    <header class="fa-step-head">
+      <span class="fa-kicker">02 · 目标配置</span>
+      <h4>你想怎么分配？</h4>
+      <p>左边是现在的结构，右边是你希望的比例。先选一个接近的模板，再拖动调整；不一定要和现在一样。</p>
+    </header>
+    <div class="fa-alloc-layout">
+      <div class="fa-current-mini">
+        <div class="fa-panel-label">当前结构</div>
+        ${actual.total > 0 ? donutChart(items, 164, 20, `<strong>${items.filter((item) => item.value > 0).length}</strong><span>类</span>`) : '<div class="fa-empty-mini">录入资产后显示</div>'}
+        <div class="fa-mini-legend">${items.map((item) => `<div><span class="fa-dot fa-cat-${item.id}"></span><span>${item.short}</span><b>${actual.total > 0 ? fmtPct((item.value / actual.total) * 100, 0) : '—'}</b></div>`).join('')}</div>
+      </div>
+      <div class="fa-alloc-editor">
+        <div class="fa-presets">
+          <span>模板</span>
+          <button type="button" data-action="preset" data-preset="steady">稳健</button>
+          <button type="button" data-action="preset" data-preset="balanced">均衡</button>
+          <button type="button" data-action="preset" data-preset="growth">进取</button>
+        </div>
+        <div class="fa-alloc-rows">${allocationRows()}</div>
+        <div class="fa-alloc-sum" data-fa-alloc-sum>${allocSumText()}</div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function allocationRows() {
+  const allocation = state.data.plan.allocation || DEFAULT_ALLOCATION;
+  return CATEGORIES.map((category) => {
+    const value = clamp(round(number(allocation[category.id]), 0), 0, 100);
+    return `<div class="fa-alloc-row fa-cat-${category.id}" data-alloc-cat="${category.id}">
+      <span class="fa-dot"></span>
+      <span class="fa-alloc-label">${category.label}</span>
+      <input type="range" min="0" max="100" step="1" value="${value}" data-field="alloc" data-cat="${category.id}" aria-label="${category.label}目标比例">
+      <input class="fa-input fa-alloc-num" type="number" min="0" max="100" step="1" value="${value}" data-field="alloc" data-cat="${category.id}" aria-label="${category.label}目标比例数值">
+      <span class="fa-alloc-pct">%</span>
+    </div>`;
+  }).join('');
+}
+
+function allocSumText() {
+  const total = sum(CATEGORIES.map((category) => number(state.data.plan.allocation?.[category.id])));
+  return total === 100
+    ? `<span class="is-ok">${icon('check', 13)} 合计 100%</span>`
+    : `<span class="is-warn">合计 ${round(total, 0)}% · 继续时按比例自动归一</span>`;
+}
+
+function stepPlan() {
+  const stats = planStats(totals().total);
+  return `<section class="fa-step">
+    <header class="fa-step-head">
+      <span class="fa-kicker">03 · 计划</span>
+      <h4>给未来定个节奏</h4>
+      <p>不填也可以。填了之后，总览会显示目标进度和预计达成时间。</p>
+    </header>
+    <div class="fa-plan-form">
+      <label class="fa-plan-field">
+        <span>每月计划投入</span>
+        <div class="fa-money-input"><i>${SYMBOLS[state.data.base] || state.data.base}</i><input class="fa-input" type="number" inputmode="decimal" min="0" step="any" data-field="monthly" value="${number(state.data.plan.monthly) || ''}" placeholder="0.00"></div>
+      </label>
+      <label class="fa-plan-field">
+        <span>目标总资产</span>
+        <div class="fa-money-input"><i>${SYMBOLS[state.data.base] || state.data.base}</i><input class="fa-input" type="number" inputmode="decimal" min="0" step="any" data-field="target" value="${number(state.data.plan.target) || ''}" placeholder="0.00"></div>
+      </label>
+      <label class="fa-plan-field">
+        <span>目标日期 <small>可选</small></span>
+        <input class="fa-input" type="month" data-field="targetDate" value="${escapeAttr(state.data.plan.targetDate)}">
+      </label>
+    </div>
+    <div class="fa-plan-preview" data-fa-plan-live>${planPreviewHtml(stats)}</div>
+    <p class="fa-note">计划只做测算，不会自动扣款，也不构成投资建议。</p>
+  </section>`;
+}
+
+function planPreviewHtml(stats) {
+  const total = totals().total;
+  const parts = [];
+  if (stats.target <= 0) {
+    parts.push('<strong>还没有目标</strong><span>设一个数字，就能看到进度。</span>');
+  } else if (total >= stats.target) {
+    parts.push('<strong>已经达到目标 🎉</strong><span>可以把目标调高，或开始下一阶段。</span>');
+  } else if (stats.months) {
+    parts.push(`<strong>预计 ${esc(stats.eta)} 达成</strong><span>还差 ${fmtMoney(stats.remaining, state.data.base)}，按每月 ${fmtMoney(stats.monthly, state.data.base)} 计算，约 ${stats.months} 个月。</span>`);
+    if (stats.dateDelta !== null) {
+      parts.push(stats.dateDelta > 0
+        ? `<em>比目标日期晚约 ${stats.dateDelta} 个月</em>`
+        : `<em class="is-ok">比目标日期早约 ${Math.abs(stats.dateDelta)} 个月</em>`);
+    }
+  } else {
+    parts.push(`<strong>还差 ${fmtMoney(stats.remaining, state.data.base)}</strong><span>填一个每月投入，就能估算达成时间。</span>`);
+  }
+  return `<div class="fa-plan-preview-main">
+    ${progressRing(stats.percent, 118, 9)}
+    <div class="fa-plan-copy">${parts.join('')}</div>
+  </div>`;
+}
+
+function onboardingBody() {
+  const meta = STEP_META[state.step] || STEP_META[0];
+  const content = state.step === 0 ? stepIntro() : state.step === 1 ? stepAssets() : state.step === 2 ? stepAllocation() : stepPlan();
+  const nextLabel = state.step === 0 ? '开始梳理' : state.step === 3 ? '完成，生成总览' : '继续';
+  return `${currencyDatalist()}<section class="fa-onboard">
+    <div class="fa-progress" data-step="${state.step}">
+      <div class="fa-progress-meta"><span>${state.step + 1} / 4</span><span>${meta.kicker}</span></div>
+      <div class="fa-progress-track"><span></span></div>
+    </div>
+    <div class="fa-stage" data-fa-stage>${content}</div>
+    <footer class="fa-nav">
+      <button class="fa-ghost" type="button" data-action="prev"${state.step === 0 ? ' hidden' : ''}>上一步</button>
+      <span class="fa-nav-hint">${state.step === 1 ? '之后还可以随时补记' : state.step === 2 ? '比例会自动归一' : state.step === 3 ? '完成后再看总览' : '先认识一下'}</span>
+      <button class="fa-primary" type="button" data-action="${state.step === 3 ? 'finish' : 'next'}">${nextLabel}${state.step === 3 ? '' : icon('arrow', 15)}</button>
+    </footer>
+  </section>`;
+}
+
+/* --------------------------------------------------------------------------
+ * 总览页
+ * ----------------------------------------------------------------------- */
+
+function dashboardBody() {
+  const { total, missing } = totals();
+  const cat = categoryTotals();
+  const cats = CATEGORIES.map((category) => ({
+    id: category.id,
+    label: category.label,
+    short: category.short,
+    value: cat.map[category.id],
+    color: category.color,
+  }));
+  const currencies = currencyTotals();
+  const stats = planStats(total);
+  const displayCurrencies = currencies.slice(0, 7);
+  const accounts = [...state.data.accounts].filter((account) => number(account.amount) > 0 || String(account.name || '').trim());
+  const sortedAccounts = accounts.sort((a, b) => (toBase(b.amount, b.currency) || -1) - (toBase(a.amount, a.currency) || -1));
+  const shownAccounts = state.showAll ? sortedAccounts : sortedAccounts.slice(0, 6);
+  const missingNote = missing ? `<span class="fa-warn-text">${missing} 笔缺少汇率，暂未计入</span>` : '';
+  return `${currencyDatalist()}<div class="fa-dash">
+    <section class="fa-hero">
+      <div class="fa-hero-main">
+        <span class="fa-eyebrow">总资产 · ${escapeAttr(state.data.base)}</span>
+        <strong class="fa-total" data-fa-total data-fa-count data-target="${total}" data-value="${state.lastTotal}">${fmtMoney(state.lastTotal, state.data.base)}</strong>
+        <div class="fa-hero-meta">${accounts.length} 项资产 · ${escapeAttr(state.data.base)} 计价 ${missingNote}</div>
+      </div>
+      <div class="fa-hero-side">
+        <label class="fa-base-picker"><span>报告货币</span>${currencyInput('dash-base', state.data.base)}</label>
+        <button class="fa-primary fa-compact" type="button" data-action="quick-add">${icon('plus', 15)} 记一笔</button>
+      </div>
+    </section>
+
+    <div class="fa-grid">
+      <section class="fa-panel fa-panel-donut">
+        <header class="fa-panel-head"><div><span class="fa-panel-label">资产分布</span><small>按类别</small></div></header>
+        ${total > 0 ? donutChart(cats, 196, 22, `<strong>${cats.filter((item) => item.value > 0).length}</strong><span>类资产</span>`) : '<div class="fa-empty-chart">还没有资产</div>'}
+        <div class="fa-legend">${cats.map((item) => `<div class="fa-legend-row"><span class="fa-dot fa-cat-${item.id}"></span><span class="fa-legend-label">${item.label}</span><b>${total > 0 ? fmtPct((item.value / total) * 100, 1) : '—'}</b><small>${total > 0 ? fmtMoney(item.value, state.data.base) : ''}</small></div>`).join('')}</div>
+      </section>
+
+      <section class="fa-panel fa-panel-plan">
+        <header class="fa-panel-head"><div><span class="fa-panel-label">目标进度</span><small>${stats.target > 0 ? fmtMoney(stats.target, state.data.base) : '未设置'}</small></div><button class="fa-link" type="button" data-action="edit-plan">编辑</button></header>
+        ${stats.target > 0 ? `<div class="fa-plan-body">
+          ${progressRing(stats.percent, 132, 10)}
+          <div class="fa-plan-stats">
+            <div><span>还差</span><strong>${fmtMoney(stats.remaining, state.data.base)}</strong></div>
+            <div><span>每月投入</span><strong>${fmtMoney(stats.monthly, state.data.base)}</strong></div>
+            <div><span>预计达成</span><strong>${stats.eta ? esc(stats.eta) : '—'}</strong></div>
+          </div>
+        </div>
+        <p class="fa-plan-hint">${stats.targetDate ? `目标日期 ${esc(fmtMonth(stats.targetDate))}${stats.dateDelta !== null ? ` · ${stats.dateDelta > 0 ? `晚约 ${stats.dateDelta} 个月` : `早约 ${Math.abs(stats.dateDelta)} 个月`}` : ''}` : (stats.months ? `按当前计划约 ${stats.months} 个月达成` : '填一个每月投入，就能估算时间')}</p>` : `<div class="fa-empty-plan"><strong>还没有目标</strong><p>设一个目标，总览会帮你盯着进度。</p><button class="fa-ghost" type="button" data-action="edit-plan">设置目标</button></div>`}
+      </section>
+
+      <section class="fa-panel fa-panel-cur">
+        <header class="fa-panel-head"><div><span class="fa-panel-label">币种敞口</span><small>${currencies.length} 种</small></div></header>
+        ${currencies.length ? stackedBar(displayCurrencies, total) : '<div class="fa-empty-chart fa-small">还没有资产</div>'}
+        <div class="fa-cur-legend">${displayCurrencies.map((item, index) => `<div><span class="fa-dot fa-cur-${index % CHART_COLORS.length}"></span><b>${escapeAttr(item.code)}</b><span>${fmtPct(total > 0 ? (item.base / total) * 100 : 0)}</span><small>${fmtMoney(item.base, state.data.base)}</small></div>`).join('')}</div>
+        ${currencies.length > displayCurrencies.length ? `<p class="fa-note">另有 ${currencies.length - displayCurrencies.length} 种小额币种未展开</p>` : ''}
+      </section>
+
+      <section class="fa-panel fa-panel-alloc">
+        <header class="fa-panel-head"><div><span class="fa-panel-label">配置 vs 目标</span><small>实际 / 目标</small></div></header>
+        <div class="fa-dual-list">${CATEGORIES.map((category) => {
+          const actualPct = total > 0 ? ((cat.map[category.id] || 0) / total) * 100 : 0;
+          const targetPct = clamp(number(state.data.plan.allocation?.[category.id]), 0, 100);
+          return `<div class="fa-dual-row"><div class="fa-dual-head"><span>${category.short}</span><span>${fmtPct(actualPct, 0)} <small>/ ${fmtPct(targetPct, 0)}</small></span></div>${dualBar(actualPct, targetPct, category.color)}</div>`;
+        }).join('')}</div>
+      </section>
+    </div>
+
+    <section class="fa-panel fa-panel-accounts">
+      <header class="fa-panel-head"><div><span class="fa-panel-label">资产明细</span><small>${accounts.length} 项</small></div><button class="fa-ghost fa-compact" type="button" data-action="add-account">${icon('plus', 14)} 添加资产</button></header>
+      ${state.editing ? accountEditor() : ''}
+      ${shownAccounts.length ? `<div class="fa-account-list">${shownAccounts.map(accountRowDashboard).join('')}</div>` : `<div class="fa-empty-accounts"><p>还没有资产。先记一笔，图表就会动起来。</p><button class="fa-primary fa-compact" type="button" data-action="add-account">添加第一笔</button></div>`}
+      ${sortedAccounts.length > 6 ? `<button class="fa-link fa-show-all" type="button" data-action="toggle-accounts">${state.showAll ? '收起' : `显示全部 ${sortedAccounts.length} 项`}</button>` : ''}
+    </section>
+
+    <footer class="fa-foot">
+      <span>${state.ratesError ? '汇率暂不可用' : state.rates ? `汇率 · ${fmtTime(state.rates.fetched_at) || '已更新'}` : '汇率加载中'} · 数据只在本工作台</span>
+      <button class="fa-link" type="button" data-action="restart">重新走一遍引导</button>
+    </footer>
+  </div>`;
+}
+
+function accountRowDashboard(account) {
+  const converted = toBase(account.amount, account.currency);
+  const total = totals().total;
+  const pct = converted !== null && total > 0 ? (converted / total) * 100 : null;
+  const category = categoryOf(account);
+  const deleting = state.pendingDelete === account.id;
+  return `<div class="fa-account-row${deleting ? ' is-confirming' : ''}" data-account-id="${escapeAttr(account.id)}">
+    <span class="fa-account-type fa-cat-${category.id}">${esc(typeMeta(account.type).label)}</span>
+    <div class="fa-account-name"><strong>${esc(account.name || '未命名资产')}</strong><span>${esc(currencyLabel(account.currency))}</span></div>
+    <div class="fa-account-native">${fmtMoney(account.amount, account.currency)}</div>
+    <div class="fa-account-base">${converted === null ? '<span class="fa-warn-text">汇率待补</span>' : `≈ ${fmtMoney(converted, state.data.base)}`}<small>${pct === null ? '' : fmtPct(pct, 1)}</small></div>
+    <div class="fa-account-actions">${deleting
+      ? `<button class="fa-confirm-danger" type="button" data-action="confirm-delete" data-id="${escapeAttr(account.id)}">确认删除</button><button class="fa-cancel-delete" type="button" data-action="cancel-delete">取消</button>`
+      : `<button class="fa-icon-btn" type="button" data-action="edit-account" data-id="${escapeAttr(account.id)}" title="编辑" aria-label="编辑">${icon('edit', 14)}</button><button class="fa-icon-btn fa-danger" type="button" data-action="delete-account" data-id="${escapeAttr(account.id)}" title="删除" aria-label="删除">${icon('trash', 14)}</button>`}</div>
+  </div>`;
+}
+
+function accountEditor() {
+  const draft = state.editorDraft || normalizeAccount({ type: 'cash', currency: state.data.base });
+  const editing = state.editing !== 'new';
+  return `<div class="fa-editor" data-fa-editor>
+    <div class="fa-editor-head"><strong>${editing ? '编辑资产' : '添加资产'}</strong><span>金额按原币种录入，下面会显示折算值。</span></div>
+    <div class="fa-editor-grid">
+      <label><span>名称</span><input class="fa-input" data-field="edit-name" value="${escapeAttr(draft.name)}" maxlength="60" placeholder="例如 招行活期 / Binance"></label>
+      <label><span>类型</span><select class="fa-input" data-field="edit-type">${typeOptions(draft.type)}</select></label>
+      <label><span>金额</span><input class="fa-input" type="number" inputmode="decimal" min="0" step="any" data-field="edit-amount" value="${number(draft.amount) || ''}" placeholder="0.00"></label>
+      <label><span>币种</span>${currencyInput('edit-currency', draft.currency)}</label>
+    </div>
+    <div class="fa-editor-foot"><span data-fa-edit-conv>${number(draft.amount) > 0 ? (toBase(draft.amount, draft.currency) === null ? '汇率待补' : `≈ ${fmtMoney(toBase(draft.amount, draft.currency), state.data.base)}`) : ''}</span><div><button class="fa-ghost" type="button" data-action="cancel-editor">取消</button><button class="fa-primary fa-compact" type="button" data-action="save-account">保存</button></div></div>
+  </div>`;
+}
+
+/* --------------------------------------------------------------------------
+ * 渲染与动画
+ * ----------------------------------------------------------------------- */
+
+function setView(view) {
+  state.view = view;
+  render();
+}
+
+function render() {
+  if (!state.body || state.disposed) return;
+  if (state.view === 'loading') {
+    state.body.innerHTML = `<div class="fa-loading"><span class="fa-spinner"></span><p>正在整理你的资产…</p></div>`;
+    updateHeader();
+    return;
+  }
+  if (state.view === 'error') {
+    state.body.innerHTML = `<div class="fa-error"><strong>加载失败</strong><p>${esc(state.loadError || '请稍后重试')}</p><button class="fa-primary fa-compact" type="button" data-action="retry-load">重试</button></div>`;
+    updateHeader();
+    return;
+  }
+  state.body.innerHTML = state.view === 'onboarding' ? onboardingBody() : dashboardBody();
+  updateHeader();
+  requestAnimationFrame(() => {
+    animateCharts();
+    animateCounts();
+  });
+}
+
+function updateHeader() {
+  if (!state.root) return;
+  const sub = state.root.querySelector('[data-fa-sub]');
+  if (sub) {
+    if (state.view === 'onboarding') {
+      sub.textContent = `${state.step + 1}/4 · ${STEP_META[state.step]?.kicker || '资产盘点'} · 支持法币与加密货币`;
+    } else if (state.view === 'dashboard') {
+      const count = activeAccounts().length;
+      const time = fmtTime(state.rates?.fetched_at);
+      sub.textContent = `${count} 项资产 · ${state.data.base} 计价${time ? ` · 汇率 ${time}` : ''}${state.saveState === 'saved' ? ' · 已保存' : ''}`;
+    } else {
+      sub.textContent = '把散落的钱，放到一张图上';
+    }
+  }
+  const refresh = state.root.querySelector('[data-fa-refresh]');
+  if (refresh) {
+    refresh.classList.toggle('is-spinning', state.ratesLoading);
+    refresh.disabled = state.ratesLoading;
+  }
+  const add = state.root.querySelector('[data-fa-add]');
+  if (add) add.hidden = state.view === 'loading' || state.view === 'error';
+}
+
+function animateCharts() {
+  if (state.disposed) return;
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  state.body.querySelectorAll('[data-fa-donut-seg]').forEach((node) => {
+    if (reduce) node.style.strokeDasharray = node.dataset.dash;
+    else node.style.strokeDasharray = node.dataset.dash;
+  });
+  state.body.querySelectorAll('[data-fa-ring]').forEach((node) => {
+    if (reduce) node.style.strokeDashoffset = node.dataset.offset;
+    else node.style.strokeDashoffset = node.dataset.offset;
+  });
+}
+
+function animateCounts() {
+  if (state.disposed) return;
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  state.body.querySelectorAll('[data-fa-count]').forEach((node) => {
+    const target = number(node.dataset.target);
+    const from = number(node.dataset.value);
+    node.dataset.value = String(target);
+    if (reduce || !Number.isFinite(target)) {
+      node.textContent = fmtMoney(target, state.data.base);
+      return;
+    }
+    const started = performance.now();
+    const duration = 650;
+    const tick = (now) => {
+      if (state.disposed) return;
+      const progress = clamp((now - started) / duration, 0, 1);
+      const eased = 1 - (1 - progress) ** 3;
+      node.textContent = fmtMoney(from + (target - from) * eased, state.data.base);
+      if (progress < 1) requestAnimationFrame(tick);
+      else node.textContent = fmtMoney(target, state.data.base);
+    };
+    requestAnimationFrame(tick);
+  });
+  state.lastTotal = totals().total;
+}
+
+/* --------------------------------------------------------------------------
+ * 事件
+ * ----------------------------------------------------------------------- */
+
+function findAccount(id) {
+  return state.data.accounts.find((account) => account.id === id) || null;
+}
+
+function updateLiveTotal() {
+  const node = state.body?.querySelector('[data-fa-live-total]');
+  if (!node) return;
+  const { total, missing } = totals();
+  node.innerHTML = liveTotalHtml(total, missing);
+  const note = state.body?.querySelector('[data-fa-rate-note]');
+  if (note) note.textContent = rateNote();
+}
+
+function updateRowConversion(row) {
+  const id = row?.dataset.rowId;
+  const account = findAccount(id);
+  const node = row?.querySelector('[data-fa-conv]');
+  if (!account || !node) return;
+  const converted = toBase(account.amount, account.currency);
+  node.textContent = number(account.amount) <= 0 ? '填一笔金额' : converted === null ? '汇率待补' : `≈ ${fmtMoney(converted, state.data.base)}`;
+}
+
+function updateAllocRow(cat, value) {
+  const row = state.body?.querySelector(`[data-alloc-cat="${cat}"]`);
+  if (!row) return;
+  const safe = clamp(round(number(value), 0), 0, 100);
+  state.data.plan.allocation[cat] = safe;
+  row.querySelectorAll('[data-field="alloc"]').forEach((input) => {
+    input.value = String(safe);
+  });
+  const sumNode = state.body.querySelector('[data-fa-alloc-sum]');
+  if (sumNode) sumNode.innerHTML = allocSumText();
+}
+
+function updatePlanPreview() {
+  const node = state.body?.querySelector('[data-fa-plan-live]');
+  if (!node) return;
+  node.innerHTML = planPreviewHtml(planStats(totals().total));
+  requestAnimationFrame(() => {
+    state.body.querySelectorAll('[data-fa-plan-live] [data-fa-ring]').forEach((ring) => {
+      ring.style.strokeDashoffset = ring.dataset.offset;
+    });
+  });
+}
+
+function updateEditorConversion() {
+  const draft = state.editorDraft;
+  const node = state.body?.querySelector('[data-fa-edit-conv]');
+  if (!draft || !node) return;
+  const converted = toBase(draft.amount, draft.currency);
+  node.textContent = number(draft.amount) > 0 ? (converted === null ? '汇率待补' : `≈ ${fmtMoney(converted, state.data.base)}`) : '';
+}
+
+function openEditor(id) {
+  const account = id ? findAccount(id) : null;
+  state.editing = account ? account.id : 'new';
+  state.editorDraft = account ? { ...account } : { id: uid(), name: '', type: 'cash', currency: state.data.base, amount: 0 };
+  if (state.view !== 'dashboard') setView('dashboard');
+  else render();
+  requestAnimationFrame(() => {
+    state.body?.querySelector('[data-field="edit-name"]')?.focus();
+  });
+}
+
+function closeEditor() {
+  state.editing = null;
+  state.editorDraft = null;
+  render();
+}
+
+async function saveNow() {
+  if (!state.endpoint || state.disposed) return true;
+  state.saveState = 'saving';
+  updateHeader();
+  try {
+    const payload = {
+      version: STORE_VERSION,
+      onboarded: state.data.onboarded,
+      draftStep: state.data.onboarded ? 0 : state.step,
+      base: state.data.base,
+      accounts: state.data.accounts
+        .map((account) => ({
+          id: account.id,
+          name: String(account.name || '').trim().slice(0, 60),
+          type: typeMeta(account.type).id,
+          currency: normalizeCode(account.currency) || 'CNY',
+          amount: Math.max(0, number(account.amount)),
+        }))
+        .filter((account) => account.amount > 0 || account.name)
+        .slice(0, 120),
+      plan: {
+        monthly: Math.max(0, number(state.data.plan.monthly)),
+        target: Math.max(0, number(state.data.plan.target)),
+        targetDate: String(state.data.plan.targetDate || '').slice(0, 7),
+        allocation: normalizeAllocation(state.data.plan.allocation),
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    await state.ctx.api(state.endpoint, 'PUT', { data: payload });
+    state.saveState = 'saved';
+    updateHeader();
+    return true;
+  } catch (error) {
+    state.saveState = 'error';
+    updateHeader();
+    toast(`保存失败：${error?.message || '请稍后重试'}`, true);
+    return false;
+  }
+}
+
+function scheduleSave() {
+  if (!state.endpoint || state.disposed) return;
+  state.saveState = 'saving';
+  updateHeader();
+  window.clearTimeout(state.saveTimer);
+  state.saveTimer = window.setTimeout(() => { saveNow(); }, 700);
+}
+
+function toast(message, error = false) {
+  if (typeof state.ctx?.toast === 'function') {
+    state.ctx.toast(message, error);
+    return;
+  }
+  const node = state.root?.querySelector('[data-fa-toast]');
+  if (!node) return;
+  node.textContent = message;
+  node.hidden = false;
+  node.classList.toggle('is-error', error);
+  window.clearTimeout(toast.timer);
+  toast.timer = window.setTimeout(() => { node.hidden = true; }, 2600);
+}
+
+function goNext() {
+  if (state.step === 0) {
+    state.step = 1;
+    ensureAccountRow();
+    render();
+    return;
+  }
+  if (state.step === 1) {
+    const usable = activeAccounts().filter((account) => number(account.amount) > 0);
+    if (!usable.length) {
+      toast('先填一笔大于 0 的资产', true);
+      return;
+    }
+    state.data.accounts = activeAccounts();
+    state.step = 2;
+    scheduleSave();
+    render();
+    return;
+  }
+  if (state.step === 2) {
+    const before = sum(CATEGORIES.map((category) => number(state.data.plan.allocation?.[category.id])));
+    if (before <= 0) {
+      toast('至少给一个类别分配比例', true);
+      return;
+    }
+    state.data.plan.allocation = normalizeAllocation(state.data.plan.allocation);
+    if (Math.round(before) !== 100) toast('已按比例归一到 100%');
+    state.step = 3;
+    scheduleSave();
+    render();
+    return;
+  }
+  finishOnboarding();
+}
+
+async function finishOnboarding() {
+  const usable = activeAccounts().filter((account) => number(account.amount) > 0);
+  if (!usable.length) {
+    toast('至少填一笔资产，才能生成总览', true);
+    state.step = 1;
+    render();
+    return;
+  }
+  state.data.accounts = usable;
+  state.data.plan.allocation = normalizeAllocation(state.data.plan.allocation);
+  state.data.onboarded = true;
+  state.data.updatedAt = new Date().toISOString();
+  const saved = await saveNow();
+  state.editingPlan = false;
+  state.view = 'dashboard';
+  state.step = 0;
+  render();
+  if (!saved) toast('已显示总览，但保存失败；请稍后重试', true);
+}
+
+function applyPreset(name) {
+  const presets = {
+    steady: { cash: 40, crypto: 5, equity: 25, property: 25, other: 5 },
+    balanced: { cash: 30, crypto: 20, equity: 30, property: 10, other: 10 },
+    growth: { cash: 15, crypto: 45, equity: 25, property: 5, other: 10 },
+  };
+  state.data.plan.allocation = { ...(presets[name] || DEFAULT_ALLOCATION) };
+  render();
+}
+
+function saveAccount() {
+  const draft = state.editorDraft;
+  if (!draft) return;
+  const amount = number(draft.amount);
+  if (!(amount > 0)) {
+    toast('金额要大于 0', true);
+    return;
+  }
+  const account = normalizeAccount({
+    ...draft,
+    name: String(draft.name || '').trim() || typeMeta(draft.type).label,
+    amount,
+  });
+  if (state.editing === 'new') {
+    state.data.accounts.push(account);
+  } else {
+    const index = state.data.accounts.findIndex((item) => item.id === state.editing);
+    if (index >= 0) state.data.accounts[index] = account;
+    else state.data.accounts.push(account);
+  }
+  state.data.onboarded = true;
+  state.editing = null;
+  state.editorDraft = null;
+  state.showAll = true;
+  render();
+  saveNow();
+}
+
+function requestDelete(id) {
+  if (!findAccount(id)) return;
+  state.pendingDelete = id;
+  if (state.deleteTimer) clearTimeout(state.deleteTimer);
+  state.deleteTimer = setTimeout(() => {
+    state.deleteTimer = null;
+    if (state.pendingDelete !== id) return;
+    state.pendingDelete = null;
+    render();
+  }, 6000);
+  render();
+}
+
+function cancelDelete() {
+  if (state.deleteTimer) clearTimeout(state.deleteTimer);
+  state.deleteTimer = null;
+  state.pendingDelete = null;
+  render();
+}
+
+function deleteAccount(id) {
+  const account = findAccount(id);
+  if (!account) return;
+  if (state.deleteTimer) clearTimeout(state.deleteTimer);
+  state.deleteTimer = null;
+  state.pendingDelete = null;
+  state.data.accounts = state.data.accounts.filter((item) => item.id !== id);
+  render();
+  saveNow();
+}
+
+function handleClick(event) {
+  const button = event.target.closest('[data-action]');
+  if (!button) return;
+  const action = button.dataset.action;
+  if (action === 'next') { goNext(); return; }
+  if (action === 'prev') {
+    if (state.editingPlan && state.step === 3) {
+      state.editingPlan = false;
+      state.view = 'dashboard';
+      render();
+      return;
+    }
+    state.step = Math.max(0, state.step - 1);
+    render();
+    return;
+  }
+  if (action === 'finish') { finishOnboarding(); return; }
+  if (action === 'add-row') {
+    state.data.accounts.push({ id: uid(), name: '', type: 'cash', currency: state.data.base, amount: 0 });
+    render();
+    requestAnimationFrame(() => {
+      const rows = state.body?.querySelectorAll('[data-row-id]');
+      rows?.[rows.length - 1]?.querySelector('[data-field="name"]')?.focus();
+    });
+    return;
+  }
+  if (action === 'remove-row') {
+    const row = button.closest('[data-row-id]');
+    const id = row?.dataset.rowId;
+    if (!id) return;
+    if (state.data.accounts.length <= 1) {
+      state.data.accounts = [{ id: uid(), name: '', type: 'cash', currency: state.data.base, amount: 0 }];
+    } else {
+      state.data.accounts = state.data.accounts.filter((account) => account.id !== id);
+    }
+    render();
+    return;
+  }
+  if (action === 'preset') { applyPreset(button.dataset.preset); return; }
+  if (action === 'quick-add' || action === 'add-account') {
+    if (state.view === 'onboarding') {
+      state.step = 1;
+      ensureAccountRow();
+      render();
+    } else {
+      openEditor(null);
+    }
+    return;
+  }
+  if (action === 'delete-account') { requestDelete(button.dataset.id); return; }
+  if (action === 'confirm-delete') { deleteAccount(button.dataset.id); return; }
+  if (action === 'cancel-delete') { cancelDelete(); return; }
+  if (action === 'edit-account') { openEditor(button.dataset.id); return; }
+  if (action === 'delete-account') { deleteAccount(button.dataset.id); return; }
+  if (action === 'save-account') { saveAccount(); return; }
+  if (action === 'cancel-editor') { closeEditor(); return; }
+  if (action === 'toggle-accounts') { state.showAll = !state.showAll; render(); return; }
+  if (action === 'edit-plan') {
+    state.editingPlan = true;
+    state.view = 'onboarding';
+    state.step = 3;
+    render();
+    return;
+  }
+  if (action === 'restart') {
+    state.editingPlan = false;
+    state.view = 'onboarding';
+    state.step = 0;
+    render();
+    return;
+  }
+  if (action === 'retry-load') { loadData(); return; }
+}
+
+function handleInput(event) {
+  const input = event.target;
+  const field = input?.dataset?.field;
+  if (!field) return;
+  if (field === 'base') {
+    const oldBase = state.data.base;
+    const next = normalizeCode(input.value);
+    if (!next) return;
+    state.data.base = next;
+    state.data.accounts.forEach((account) => {
+      if (account.currency === oldBase && !(number(account.amount) > 0) && !account.name) account.currency = next;
+    });
+    updateLiveTotal();
+    scheduleSave();
+    return;
+  }
+  if (field === 'name' || field === 'currency' || field === 'type' || field === 'amount') {
+    const row = input.closest('[data-row-id]');
+    const account = findAccount(row?.dataset.rowId);
+    if (!account) return;
+    if (field === 'name') account.name = input.value.slice(0, 60);
+    if (field === 'amount') account.amount = Math.max(0, number(input.value));
+    if (field === 'currency') account.currency = normalizeCode(input.value) || account.currency;
+    if (field === 'type') account.type = TYPE_BY_ID[input.value] ? input.value : 'other';
+    updateRowConversion(row);
+    updateLiveTotal();
+    scheduleSave();
+    return;
+  }
+  if (field === 'alloc') {
+    const cat = input.dataset.cat;
+    if (!cat) return;
+    updateAllocRow(cat, input.value);
+    scheduleSave();
+    return;
+  }
+  if (field === 'monthly' || field === 'target' || field === 'targetDate') {
+    state.data.plan[field] = field === 'targetDate' ? input.value.slice(0, 7) : Math.max(0, number(input.value));
+    updatePlanPreview();
+    scheduleSave();
+    return;
+  }
+  if (field.startsWith('edit-')) {
+    const draft = state.editorDraft;
+    if (!draft) return;
+    if (field === 'edit-name') draft.name = input.value.slice(0, 60);
+    if (field === 'edit-amount') draft.amount = Math.max(0, number(input.value));
+    if (field === 'edit-type') draft.type = TYPE_BY_ID[input.value] ? input.value : 'other';
+    if (field === 'edit-currency') draft.currency = normalizeCode(input.value) || draft.currency;
+    updateEditorConversion();
+    return;
+  }
+}
+
+function handleChange(event) {
+  const input = event.target;
+  const field = input?.dataset?.field;
+  if (!field) return;
+  if (field === 'base' || field === 'dash-base' || field === 'currency' || field === 'edit-currency') {
+    const next = normalizeCode(input.value);
+    if (next && input.value !== next) input.value = next;
+    if (field === 'dash-base' && next) {
+      state.data.base = next;
+      render();
+      saveNow();
+    }
+    if (field === 'base' && next) {
+      state.data.base = next;
+      updateLiveTotal();
+      scheduleSave();
+    }
+    if (field === 'edit-currency' && next && state.editorDraft) {
+      state.editorDraft.currency = next;
+      updateEditorConversion();
+    }
+    return;
+  }
+  if (field === 'type' || field === 'edit-type') {
+    handleInput(event);
+    return;
+  }
+}
+
+async function loadRates(force = false) {
+  if (state.ratesLoading || state.disposed) return;
+  state.ratesLoading = true;
+  updateHeader();
+  try {
+    const response = await state.ctx.api(`/api/finance/rates${force ? '?refresh=1' : ''}`);
+    if (!response?.ok || !response?.fiat) throw new Error(response?.error || '汇率返回为空');
+    state.rates = response;
+    state.ratesError = '';
+    const datalist = state.body?.querySelector(`#${listId}`);
+    if (datalist) datalist.outerHTML = currencyDatalist();
+  } catch (error) {
+    state.ratesError = error?.message || '汇率暂不可用';
+  } finally {
+    state.ratesLoading = false;
+    updateHeader();
+    if (state.view === 'dashboard') render();
+    else if (state.view === 'onboarding' && state.step !== 1) render();
+    else if (state.view === 'onboarding') {
+      updateLiveTotal();
+      const note = state.body?.querySelector('[data-fa-rate-note]');
+      if (note) note.textContent = rateNote();
+    }
+  }
+}
+
+async function loadData() {
+  state.view = 'loading';
+  state.loadError = '';
+  render();
+  try {
+    const response = await state.ctx.api(state.endpoint);
+    const saved = response?.data;
+    state.data = normalizeData(saved);
+    if (state.data.onboarded) {
+      state.view = 'dashboard';
+    } else {
+      state.step = saved && state.data.accounts.length ? state.data.draftStep : 0;
+      ensureAccountRow();
+      state.view = 'onboarding';
+    }
+    state.lastTotal = totals().total;
+  } catch (error) {
+    state.loadError = error?.message || '无法读取模块数据';
+    state.view = 'error';
+  }
+  render();
+}
+
+/* --------------------------------------------------------------------------
+ * 模块入口
+ * ----------------------------------------------------------------------- */
+
+export default {
+  id: 'finance-assets',
+  apiVersion: 2,
+
+  render(ctx) {
+    const root = document.createElement('article');
+    root.className = 'module-card fa-card';
+    root.innerHTML = `<div class="module-card-head fa-head">
+      <div class="fa-head-copy">
+        <h3 class="module-card-title">资产总览</h3>
+        <p class="module-card-sub" data-fa-sub>把散落的钱，放到一张图上</p>
+      </div>
+      <div class="fa-head-actions">
+        <button class="fa-icon-btn" type="button" data-fa-refresh title="刷新汇率" aria-label="刷新汇率">${icon('refresh', 15)}</button>
+        <button class="fa-ghost fa-head-add" type="button" data-fa-add>${icon('plus', 15)}<span>记一笔</span></button>
+      </div>
+    </div>
+    <div class="fa-body" data-fa-body></div>
+    <div class="fa-toast" data-fa-toast hidden></div>`;
+    return root;
+  },
+
+  mount(element, ctx) {
+    state.ctx = ctx;
+    state.root = element;
+    state.body = element.querySelector('[data-fa-body]');
+    state.endpoint = ctx.dataUrl || '';
+    state.disposed = false;
+    state.data = emptyData();
+    state.rates = null;
+    state.ratesError = '';
+    state.ratesLoading = false;
+    state.step = 0;
+    state.view = 'loading';
+    state.editing = null;
+    state.editorDraft = null;
+    state.editingPlan = false;
+    state.showAll = false;
+    state.saveState = 'idle';
+    state.lastTotal = 0;
+    esc = typeof ctx.escape === 'function' ? ctx.escape : esc;
+    listId = `fa-cur-${String(ctx.instance?.instance_id || 'x').replace(/[^a-zA-Z0-9_-]/g, '').slice(-12) || 'x'}`;
+
+    const refresh = element.querySelector('[data-fa-refresh]');
+    const add = element.querySelector('[data-fa-add]');
+    refresh?.addEventListener('click', () => loadRates(true));
+    add?.addEventListener('click', () => {
+      if (state.view === 'onboarding') {
+        state.step = 1;
+        ensureAccountRow();
+        render();
+      } else if (state.view === 'dashboard') {
+        openEditor(null);
+      }
+    });
+    state.body.addEventListener('click', handleClick);
+    state.body.addEventListener('input', handleInput);
+    state.body.addEventListener('change', handleChange);
+
+    loadData().then(() => loadRates(false));
+
+    return () => {
+      state.disposed = true;
+      window.clearTimeout(state.saveTimer);
+    };
+  },
+};

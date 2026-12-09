@@ -41,6 +41,7 @@ from services import settings as settings_service
 from services import calculators as calculators_service
 from services import options as options_service
 from services import trading as trading_service
+from services import finance as finance_service
 from services import tasks as tasks_service
 from services import ekko_chat
 from services import mail as mail_service
@@ -2197,6 +2198,16 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             if path == "/api/modules":
                 self.send_json(200, {"api_version": 1, "modules": discover_modules()})
+                return
+            if path == "/api/finance/rates":
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                force = query.get("refresh", ["0"])[0] == "1"
+                try:
+                    payload = finance_service.rates(force=force)
+                except Exception as exc:
+                    self.send_json(502, {"ok": False, "error": f"汇率暂不可用：{str(exc)[:160]}"})
+                    return
+                self.send_json(200, {"ok": True, **payload})
                 return
             if path == "/api/options/market":
                 params = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
