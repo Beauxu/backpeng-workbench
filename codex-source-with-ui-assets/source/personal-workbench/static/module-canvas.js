@@ -4,7 +4,7 @@ import { openModuleSettingsDialog } from '/module-settings.js';
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261210b';
+const ASSET_VERSION = '20261210c';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -667,8 +667,9 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     });
   }
 
-  function chooseArchiveDialog(definition, items) {
+  function chooseArchiveDialog(definition, items, options = {}) {
     return new Promise((resolve) => {
+      const manageOnly = Boolean(options.manageOnly);
       const overlay = document.createElement('div');
       overlay.className = 'mcp-overlay';
       const card = document.createElement('div');
@@ -679,36 +680,48 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       let busy = false;
       card.innerHTML = `<header class="mcp-head">
           <span class="mcp-head-icon">${mcIcon('materials')}</span>
-          <div class="mcp-head-copy"><h3>添加「${escape(definition.name)}」</h3><p data-archive-hint></p></div>
+          <div class="mcp-head-copy"><h3>${manageOnly ? '管理保留数据' : `添加「${escape(definition.name)}」`}</h3><p data-archive-hint></p></div>
           <button type="button" class="mcp-close" data-archive-close aria-label="关闭">${mcIcon('close')}</button>
         </header>
         <div class="mc-archive-list" data-archive-list></div>
-        <footer class="mc-archive-footer"><button type="button" class="ms-secondary" data-archive-close>取消</button></footer>`;
+        <footer class="mc-archive-footer"><button type="button" class="ms-secondary" data-archive-close>${manageOnly ? '关闭' : '取消'}</button></footer>`;
       overlay.append(card);
 
       const hint = card.querySelector('[data-archive-hint]');
       const list = card.querySelector('[data-archive-list]');
-      const render = () => {
-        hint.textContent = current.length
-          ? '有一份或多份保留数据，选择从哪份开始，或先管理副本。'
-          : '保留数据已清空，可以从空白模块开始。';
-        list.innerHTML = `<button type="button" class="mc-archive-choice is-blank" data-archive-choice="blank">
-            <span class="mc-archive-choice-icon">${mcIcon('plus')}</span>
-            <span class="mc-archive-choice-copy"><strong>新建空白模块</strong><small>从零开始录入，不载入保留数据。</small></span>
-            <span class="mc-archive-choice-action">新建</span>
-          </button>
-          ${current.map((item) => `<div class="mc-archive-row">
-            <button type="button" class="mc-archive-choice" data-archive-choice="${escape(item.id)}">
+      const archiveRow = (item) => {
+        const moduleName = manageOnly ? (definitionFor(item.module_type)?.name || item.module_type) : '';
+        const content = manageOnly
+          ? `<span class="mc-archive-choice is-static">
+              <span class="mc-archive-choice-icon">${mcIcon('materials')}</span>
+              <span class="mc-archive-choice-copy"><strong>${escape(item.name)}</strong><small>${escape(moduleName)} · ${escape(archiveDate(item.created_at))} 保留</small></span>
+            </span>`
+          : `<button type="button" class="mc-archive-choice" data-archive-choice="${escape(item.id)}">
               <span class="mc-archive-choice-icon">${mcIcon('materials')}</span>
               <span class="mc-archive-choice-copy"><strong>${escape(item.name)}</strong><small>${escape(archiveDate(item.created_at))} 保留</small></span>
               <span class="mc-archive-choice-action">载入</span>
-            </button>
-            <span class="mc-archive-row-actions">
-              <button type="button" class="mc-archive-icon-button" data-archive-rename="${escape(item.id)}" title="重命名" aria-label="重命名「${escape(item.name)}」">${mcIcon('penLine')}</button>
-              <button type="button" class="mc-archive-icon-button is-danger" data-archive-delete="${escape(item.id)}" title="删除" aria-label="删除「${escape(item.name)}」">${mcIcon('trash2')}</button>
-            </span>
-          </div>`).join('')}
-          ${current.length ? '' : '<p class="mc-archive-empty">没有保留数据了。删除副本不会影响已添加的模块。</p>'}`;
+            </button>`;
+        return `<div class="mc-archive-row">
+          ${content}
+          <span class="mc-archive-row-actions">
+            <button type="button" class="mc-archive-icon-button" data-archive-rename="${escape(item.id)}" title="重命名" aria-label="重命名「${escape(item.name)}」">${mcIcon('penLine')}</button>
+            <button type="button" class="mc-archive-icon-button is-danger" data-archive-delete="${escape(item.id)}" title="删除" aria-label="删除「${escape(item.name)}」">${mcIcon('trash2')}</button>
+          </span>
+        </div>`;
+      };
+      const render = () => {
+        hint.textContent = manageOnly
+          ? (current.length ? '重命名或删除已保存的副本，不会影响已添加的模块。' : '还没有保留数据。')
+          : (current.length ? '有一份或多份保留数据，选择从哪份开始，或先管理副本。' : '保留数据已清空，可以从空白模块开始。');
+        const blank = manageOnly ? '' : `<button type="button" class="mc-archive-choice is-blank" data-archive-choice="blank">
+            <span class="mc-archive-choice-icon">${mcIcon('plus')}</span>
+            <span class="mc-archive-choice-copy"><strong>新建空白模块</strong><small>从零开始录入，不载入保留数据。</small></span>
+            <span class="mc-archive-choice-action">新建</span>
+          </button>`;
+        const empty = current.length ? '' : `<p class="mc-archive-empty">${manageOnly
+          ? '移除带数据的模块并选择“保留数据”后，副本会出现在这里。'
+          : '没有保留数据了。删除副本不会影响已添加的模块。'}</p>`;
+        list.innerHTML = blank + current.map(archiveRow).join('') + empty;
       };
       render();
 
@@ -769,6 +782,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
           return;
         }
 
+        if (manageOnly) return;
         const button = event.target.closest('[data-archive-choice]');
         if (!button) return;
         close(button.dataset.archiveChoice === 'blank' ? { archiveId: null } : { archiveId: button.dataset.archiveChoice });
@@ -776,7 +790,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       overlay.addEventListener('click', (event) => { if (event.target === overlay && !busy) close(null); });
       document.addEventListener('keydown', onKey);
       document.body.append(overlay);
-      setTimeout(() => card.querySelector('[data-archive-choice]')?.focus(), 30);
+      setTimeout(() => card.querySelector(manageOnly ? '[data-archive-close]' : '[data-archive-choice]')?.focus(), 30);
     });
   }
 
@@ -787,6 +801,11 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     const picked = await chooseArchiveDialog(definition, available);
     if (!picked) return;
     await addDefinition(definition, picked.archiveId || null);
+  }
+
+  async function manageArchives() {
+    if (!archivesReady) await refreshArchives();
+    await chooseArchiveDialog(null, archives.slice(), { manageOnly: true });
   }
 
   async function addDefinition(definition, archiveId = null) {
@@ -868,12 +887,16 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
         </div>
       </div>
       <div class="mcp-list" data-picker-list></div>
+      <footer class="mcp-footer">
+        <button type="button" class="mcp-archives-link" data-picker-archives>${mcIcon('materials')}<span data-picker-archive-label>管理保留数据</span></button>
+      </footer>
     </div>`;
     root.appendChild(dialog);
 
     const list = dialog.querySelector('[data-picker-list]');
     const search = dialog.querySelector('[data-picker-search]');
     const catBar = dialog.querySelector('[data-picker-cats]');
+    const archiveLink = dialog.querySelector('[data-picker-archive-label]');
 
     function matches(definition) {
       if (activeCategory && categoryOf(definition) !== activeCategory) return false;
@@ -884,6 +907,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     }
 
     function renderList() {
+      if (archiveLink) archiveLink.textContent = archives.length ? `管理保留数据 (${archives.length})` : '管理保留数据';
       const rows = cards.filter(matches);
       list.innerHTML = rows.map((definition) => {
         const used = !definition.multiple && layout.instances.some((item) => item.type_id === definition.type_id);
@@ -929,6 +953,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     document.addEventListener('keydown', onKey);
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog || event.target.closest('[data-picker-close]')) close();
+      if (event.target.closest('[data-picker-archives]')) { close(); manageArchives(); return; }
       const button = event.target.closest('[data-add]');
       if (button && !button.disabled) {
         const definition = definitionFor(button.dataset.add);

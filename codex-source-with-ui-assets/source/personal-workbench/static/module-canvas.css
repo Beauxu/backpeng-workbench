@@ -1030,6 +1030,35 @@ textarea.ms-input {
   font-weight: 600;
 }
 .mcp-item-action svg { width: 13px; height: 13px; }
+.mcp-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 9px 16px calc(9px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line, #e6dccb);
+  background: var(--card-bg, #fffdf9);
+}
+.mcp-archives-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent-strong, #b96a14);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mcp-archives-link:hover {
+  background: rgba(249, 151, 50, .08);
+  color: var(--accent-strong, #b96a14);
+}
+.mcp-archives-link svg { width: 14px; height: 14px; }
 .mcp-tools {
   display: grid;
   gap: 10px;
@@ -1476,6 +1505,14 @@ html[data-wb-theme="night"] .module-tile {
 }
 .mc-archive-choice.is-blank {
   border-style: dashed;
+}
+.mc-archive-choice.is-static {
+  cursor: default;
+}
+.mc-archive-choice.is-static:hover {
+  border-color: var(--line, #e6dccb);
+  box-shadow: none;
+  transform: none;
 }
 .mc-archive-row {
   display: flex;
