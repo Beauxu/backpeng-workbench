@@ -1,0 +1,24 @@
+{
+  "id": "x-feed",
+  "name": "灵感源",
+  "version": "1.0.1",
+  "category": "学习",
+  "description": "关注 X（Twitter）上的教育博主，把最新原创推文收进工作台；粘贴主页链接即可添加，随时移除。",
+  "kind": "card",
+  "api_version": 2,
+  "surface": [
+    "identity"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 24,
+    "h": 26
+  },
+  "min_size": {
+    "w": 14,
+    "h": 18
+  },
+  "entry": "module.js",
+  "style": "module.css",
+  "icon": "sparkles"
+}

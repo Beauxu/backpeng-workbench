@@ -44,6 +44,7 @@ from services import trading as trading_service
 from services import finance as finance_service
 from services import cn_market as cn_market_service
 from services import global_market as global_market_service
+from services import xfeed as xfeed_service
 from services import quote_health
 from services import tasks as tasks_service
 from services import ekko_chat
@@ -1786,6 +1787,30 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
     def send_error_json(self, status: int, message: str):
         self.send_json(status, {"error": message})
 
+    def send_xfeed_image(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        url = str((query.get("url") or [""])[0]).strip()
+        if not url:
+            self.send_error_json(400, "缺少图片地址。")
+            return
+        try:
+            body, content_type = xfeed_service.fetch_image(url)
+        except ValueError as exc:
+            self.send_error_json(400, str(exc))
+            return
+        except Exception:
+            self.send_error_json(502, "图片暂时无法读取。")
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "private, max-age=3600")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+
     def send_text(self, status: int, text: str):
         """纯文本响应：给解析不了 JSON 的客户端（快捷指令、curl、语音入口）用。"""
         body = str(text or "").encode("utf-8")
@@ -2138,6 +2163,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     self.send_error_json(400, "Invalid habit module.")
                     return
                 self.get_habit_logs(identity_id, instance_id)
+                return
+            if path == "/api/x-feed/image":
+                self.send_xfeed_image()
                 return
             if path.startswith('/api/identities/') and '/module-data/' in path:
                 try:
@@ -2580,6 +2608,17 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 self.send_error_json(400, str(exc) or "Invalid JSON")
                 return
+        if path == "/api/x-feed/feed":
+            try:
+                result = xfeed_service.fetch_many(data.get("sources") if isinstance(data, dict) else data, bool(data.get("force")) if isinstance(data, dict) else False)
+            except ValueError as exc:
+                self.send_error_json(400, str(exc))
+                return
+            except Exception as exc:
+                self.send_error_json(502, f"读取 X 失败：{exc}")
+                return
+            self.send_json(200, result)
+            return
         if path == "/api/module-archives":
             self.create_module_archive(data)
             return

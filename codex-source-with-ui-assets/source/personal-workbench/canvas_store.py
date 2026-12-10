@@ -218,6 +218,7 @@ def registered_cards(surface, role):
                 'height': h,
                 'multiple': bool(spec.get('multiple')),
                 'launcher': bool(spec.get('launcher')),
+                'icon': str(spec.get('icon', ''))[:20],
                 # 带上 manifest 版本：模块内容变了 URL 就变，浏览器缓存可靠失效
                 'entry': f'/modules/{module_id}/{entry}?v={urllib.parse.quote(str(spec.get("version", "0.0.0"))[:40], safe="")}',
                 'style': f'/modules/{module_id}/{spec["style"]}?v={urllib.parse.quote(str(spec.get("version", "0.0.0"))[:40], safe="")}' if spec.get('style') else '',

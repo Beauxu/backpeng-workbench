@@ -320,6 +320,12 @@
       "match": "prefix",
       "path": "/api/module-archives/",
       "pending": "module archive rename; archive store is UI-only for now"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/x-feed/feed",
+      "service": "xfeed.fetch_many"
     }
   ]
 }
