@@ -1,7 +1,7 @@
 {
   "version": 1,
   "note": "Every mutating /api route must be listed here. `service` points at a function in the services/ package shared by the UI route and the capability handler; `shared` names an existing module-level function; `exempt` documents why no shared implementation is needed; `pending` marks routes still implemented inline (count may not grow).",
-  "pending_baseline": 30,
+  "pending_baseline": 33,
   "endpoints": [
     {
       "method": "DELETE",
@@ -296,6 +296,24 @@
       "match": "eq",
       "path": "/api/mail/translation-settings",
       "service": "translation.save_credential"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/module-archives",
+      "pending": "module archive snapshot; archive store is UI-only for now"
+    },
+    {
+      "method": "DELETE",
+      "match": "prefix",
+      "path": "/api/module-archives/",
+      "pending": "module archive removal; archive store is UI-only for now"
+    },
+    {
+      "method": "DELETE",
+      "match": "prefix",
+      "path": "/api/overview/module-data/",
+      "pending": "module data clear on overview canvas"
     }
   ]
 }

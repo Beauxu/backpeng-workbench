@@ -787,6 +787,18 @@ def initialize_db() -> None:
                 data TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS module_archives (
+                id TEXT PRIMARY KEY,
+                module_type TEXT NOT NULL,
+                name TEXT NOT NULL,
+                source_instance_id TEXT,
+                identity_id INTEGER REFERENCES identities(id) ON DELETE SET NULL,
+                data TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_module_archives_type
+                ON module_archives(module_type, created_at DESC);
             CREATE TABLE IF NOT EXISTS ekko_session_links (
                 key TEXT PRIMARY KEY,
                 session_id TEXT NOT NULL,
@@ -2148,6 +2160,16 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     return
                 self.get_module_data(None, instance_id)
                 return
+            if path == '/api/module-archives':
+                self.list_module_archives()
+                return
+            if path.startswith('/api/module-archives/'):
+                archive_id = urllib.parse.unquote(path[len('/api/module-archives/'):])
+                if not archive_id or '/' in archive_id:
+                    self.send_error_json(400, "Invalid module archive id.")
+                    return
+                self.get_module_archive(archive_id)
+                return
             if path.startswith('/api/canvases/') or path == '/api/widgets/catalog':
                 try:
                     canvas_id = urllib.parse.unquote(path[len('/api/canvases/'):]) if path.startswith('/api/canvases/') else urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('surface', ['overview'])[0]
@@ -2558,6 +2580,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 self.send_error_json(400, str(exc) or "Invalid JSON")
                 return
+        if path == "/api/module-archives":
+            self.create_module_archive(data)
+            return
         if path in ("/api/tools/position", "/api/tools/rolling"):
             # 纯计算接口：输入原样用 Decimal 计算，前端只做展示。
             try:
@@ -2961,6 +2986,33 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_json(200, _hand_forget_device(device_id))
             except Exception as exc:
                 self.send_error_json(400, str(exc))
+            return
+        if path.startswith('/api/identities/') and '/module-data/' in path:
+            try:
+                parts = path.strip('/').split('/')
+                # api / identities / <id> / module-data / <instance_id>
+                if len(parts) != 5:
+                    raise ValueError
+                identity_id = int(parts[2])
+                instance_id = urllib.parse.unquote(parts[4])
+            except (TypeError, ValueError):
+                self.send_error_json(400, "Invalid module data path.")
+                return
+            self.delete_module_data(identity_id, instance_id)
+            return
+        if path.startswith('/api/overview/module-data/'):
+            instance_id = urllib.parse.unquote(path[len('/api/overview/module-data/'):])
+            if not instance_id or '/' in instance_id:
+                self.send_error_json(400, "Invalid module data path.")
+                return
+            self.delete_module_data(None, instance_id)
+            return
+        if path.startswith('/api/module-archives/'):
+            archive_id = urllib.parse.unquote(path[len('/api/module-archives/'):])
+            if not archive_id or '/' in archive_id:
+                self.send_error_json(400, "Invalid module archive id.")
+                return
+            self.delete_module_archive(archive_id)
             return
         if path.startswith("/api/customers/nodes/"):
             try:
@@ -3765,6 +3817,113 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 (instance_id, identity_id, encoded, stamp),
             )
         self.send_json(200, {"ok": True, "updated_at": stamp})
+
+    def list_module_archives(self):
+        """List reusable module-data snapshots, newest first."""
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        module_type = str((query.get("type") or [""])[0]).strip()[:80]
+        sql = (
+            "SELECT id,module_type,name,source_instance_id,identity_id,created_at,updated_at,length(data) AS size "
+            "FROM module_archives"
+        )
+        params = ()
+        if module_type:
+            sql += " WHERE module_type=?"
+            params = (module_type,)
+        sql += " ORDER BY created_at DESC, name"
+        with db_connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        self.send_json(200, {"archives": [dict(row) for row in rows]})
+
+    def get_module_archive(self, archive_id: str):
+        with db_connect() as conn:
+            row = conn.execute(
+                "SELECT id,module_type,name,source_instance_id,identity_id,data,created_at,updated_at "
+                "FROM module_archives WHERE id=?",
+                (archive_id,),
+            ).fetchone()
+        if not row:
+            self.send_error_json(404, "Module archive not found.")
+            return
+        archive = dict(row)
+        try:
+            archive["data"] = json.loads(archive["data"])
+        except (TypeError, ValueError):
+            archive["data"] = None
+        self.send_json(200, {"archive": archive})
+
+    def create_module_archive(self, payload: dict):
+        if not isinstance(payload, dict):
+            self.send_error_json(400, "Invalid module archive.")
+            return
+        module_type = str(payload.get("module_type") or "").strip()[:80]
+        name = " ".join(str(payload.get("name") or "").split())[:60]
+        if not module_type or not re.fullmatch(r"[A-Za-z0-9._-]+", module_type):
+            self.send_error_json(400, "Invalid module type.")
+            return
+        if not name:
+            self.send_error_json(400, "请给保留数据取一个名字。")
+            return
+        if "data" not in payload:
+            self.send_error_json(400, "Missing data.")
+            return
+        try:
+            encoded = json.dumps(payload["data"], ensure_ascii=False)
+        except (TypeError, ValueError):
+            self.send_error_json(400, "Data must be JSON-serializable.")
+            return
+        if len(encoded.encode("utf-8")) > MODULE_DATA_LIMIT:
+            self.send_error_json(413, "Module data exceeds the 64KB limit.")
+            return
+        source_instance_id = str(payload.get("source_instance_id") or "").strip()[:100] or None
+        identity_id = payload.get("identity_id")
+        try:
+            identity_id = int(identity_id) if identity_id is not None else None
+        except (TypeError, ValueError):
+            identity_id = None
+        stamp = utc_now()
+        archive_id = "ma_" + secrets.token_urlsafe(12).replace("-", "").replace("_", "")[:18]
+        with db_connect() as conn:
+            if identity_id is not None and not conn.execute(
+                "SELECT 1 FROM identities WHERE id=?", (identity_id,)
+            ).fetchone():
+                identity_id = None
+            conn.execute(
+                "INSERT INTO module_archives"
+                "(id,module_type,name,source_instance_id,identity_id,data,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (archive_id, module_type, name, source_instance_id, identity_id, encoded, stamp, stamp),
+            )
+        self.send_json(200, {
+            "ok": True,
+            "archive": {
+                "id": archive_id,
+                "module_type": module_type,
+                "name": name,
+                "source_instance_id": source_instance_id,
+                "identity_id": identity_id,
+                "created_at": stamp,
+                "updated_at": stamp,
+            },
+        })
+
+    def delete_module_archive(self, archive_id: str):
+        with db_connect() as conn:
+            cursor = conn.execute("DELETE FROM module_archives WHERE id=?", (archive_id,))
+        if not cursor.rowcount:
+            self.send_error_json(404, "Module archive not found.")
+            return
+        self.send_json(200, {"ok": True, "deleted": True})
+
+    def delete_module_data(self, identity_id, instance_id: str):
+        with db_connect() as conn:
+            try:
+                self._module_data_instance(conn, identity_id, instance_id)
+            except LookupError as exc:
+                self.send_error_json(404, str(exc))
+                return
+            cursor = conn.execute("DELETE FROM module_data WHERE instance_id=?", (instance_id,))
+        self.send_json(200, {"ok": True, "deleted": bool(cursor.rowcount)})
 
     def get_habit_logs(self, identity_id: int, instance_id: str):
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
