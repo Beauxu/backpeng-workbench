@@ -2813,6 +2813,13 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             self.send_error_json(400, str(exc) or "Invalid JSON")
             return
+        if path.startswith('/api/module-archives/'):
+            archive_id = urllib.parse.unquote(path[len('/api/module-archives/'):])
+            if not archive_id or '/' in archive_id:
+                self.send_error_json(400, "Invalid module archive id.")
+                return
+            self.update_module_archive(archive_id, data)
+            return
         if path == "/api/toolbox/devices/current":
             self.rename_toolbox_device(data)
         elif path.startswith("/api/toolbox/items/") and path.endswith("/seen"):
@@ -3906,6 +3913,30 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 "updated_at": stamp,
             },
         })
+
+    def update_module_archive(self, archive_id: str, payload: dict):
+        if not isinstance(payload, dict):
+            self.send_error_json(400, "Invalid module archive.")
+            return
+        name = " ".join(str(payload.get("name") or "").split())[:60]
+        if not name:
+            self.send_error_json(400, "请给保留数据取一个名字。")
+            return
+        stamp = utc_now()
+        with db_connect() as conn:
+            cursor = conn.execute(
+                "UPDATE module_archives SET name=?, updated_at=? WHERE id=?",
+                (name, stamp, archive_id),
+            )
+            if not cursor.rowcount:
+                self.send_error_json(404, "Module archive not found.")
+                return
+            row = conn.execute(
+                "SELECT id,module_type,name,source_instance_id,identity_id,created_at,updated_at "
+                "FROM module_archives WHERE id=?",
+                (archive_id,),
+            ).fetchone()
+        self.send_json(200, {"ok": True, "archive": dict(row)})
 
     def delete_module_archive(self, archive_id: str):
         with db_connect() as conn:

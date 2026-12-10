@@ -4,7 +4,7 @@ import { openModuleSettingsDialog } from '/module-settings.js';
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261208g';
+const ASSET_VERSION = '20261210b';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -32,7 +32,7 @@ function instanceId() {
   return `w_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function confirmAction(message, confirmLabel = '确定') {
+function confirmAction(message, confirmLabel = '确定', options = {}) {
   return new Promise((resolve) => {
     const backdrop = document.createElement('div');
     backdrop.className = 'ms-backdrop mc-confirm';
@@ -52,7 +52,7 @@ function confirmAction(message, confirmLabel = '确定') {
     cancel.textContent = '取消';
     const ok = document.createElement('button');
     ok.type = 'button';
-    ok.className = 'ms-primary';
+    ok.className = options.danger ? 'ms-danger' : 'ms-primary';
     ok.textContent = confirmLabel;
     actions.append(cancel, ok);
     body.append(text, actions);
@@ -597,6 +597,76 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     });
   }
 
+  function renameArchiveDialog(item) {
+    return new Promise((resolve) => {
+      const backdrop = document.createElement('div');
+      backdrop.className = 'ms-backdrop mc-confirm';
+      const dialog = document.createElement('div');
+      dialog.className = 'ms-dialog mc-archive-dialog';
+      dialog.setAttribute('role', 'alertdialog');
+      dialog.setAttribute('aria-modal', 'true');
+      const body = document.createElement('div');
+      body.className = 'mc-confirm-body mc-archive-body';
+      const title = document.createElement('h3');
+      title.className = 'mc-archive-title';
+      title.textContent = '重命名保留数据';
+      const note = document.createElement('p');
+      note.className = 'mc-archive-note';
+      note.textContent = `给「${item.name}」换一个名字，不影响已保存的内容。`;
+      const field = document.createElement('span');
+      field.className = 'mc-archive-name-field';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 60;
+      input.value = item.name;
+      input.setAttribute('aria-label', '保留数据的新名字');
+      field.append(input);
+      body.append(title, note, field);
+
+      const actions = document.createElement('div');
+      actions.className = 'mc-confirm-actions mc-archive-actions';
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'ms-secondary';
+      cancel.textContent = '取消';
+      const ok = document.createElement('button');
+      ok.type = 'button';
+      ok.className = 'ms-primary';
+      ok.textContent = '保存名称';
+      actions.append(cancel, ok);
+      body.append(actions);
+      dialog.append(body);
+      backdrop.append(dialog);
+
+      const close = (value) => {
+        document.removeEventListener('keydown', onKey);
+        backdrop.remove();
+        resolve(value);
+      };
+      const submit = () => {
+        const name = input.value.trim();
+        if (!name) {
+          input.classList.add('is-error');
+          input.focus();
+          return;
+        }
+        close(name);
+      };
+      const onKey = (event) => {
+        if (event.key === 'Escape') close(null);
+      };
+      cancel.addEventListener('click', () => close(null));
+      ok.addEventListener('click', submit);
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') { event.preventDefault(); submit(); }
+      });
+      backdrop.addEventListener('click', (event) => { if (event.target === backdrop) close(null); });
+      document.addEventListener('keydown', onKey);
+      document.body.append(backdrop);
+      setTimeout(() => { input.focus(); input.select(); }, 30);
+    });
+  }
+
   function chooseArchiveDialog(definition, items) {
     return new Promise((resolve) => {
       const overlay = document.createElement('div');
@@ -605,38 +675,105 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       card.className = 'mcp-card mc-archive-picker';
       card.setAttribute('role', 'dialog');
       card.setAttribute('aria-modal', 'true');
+      let current = items.slice();
+      let busy = false;
       card.innerHTML = `<header class="mcp-head">
           <span class="mcp-head-icon">${mcIcon('materials')}</span>
-          <div class="mcp-head-copy"><h3>添加「${escape(definition.name)}」</h3><p>有一份或多份保留数据，选择从哪份开始。</p></div>
+          <div class="mcp-head-copy"><h3>添加「${escape(definition.name)}」</h3><p data-archive-hint></p></div>
           <button type="button" class="mcp-close" data-archive-close aria-label="关闭">${mcIcon('close')}</button>
         </header>
-        <div class="mc-archive-list">
-          <button type="button" class="mc-archive-choice is-blank" data-archive-choice="blank">
+        <div class="mc-archive-list" data-archive-list></div>
+        <footer class="mc-archive-footer"><button type="button" class="ms-secondary" data-archive-close>取消</button></footer>`;
+      overlay.append(card);
+
+      const hint = card.querySelector('[data-archive-hint]');
+      const list = card.querySelector('[data-archive-list]');
+      const render = () => {
+        hint.textContent = current.length
+          ? '有一份或多份保留数据，选择从哪份开始，或先管理副本。'
+          : '保留数据已清空，可以从空白模块开始。';
+        list.innerHTML = `<button type="button" class="mc-archive-choice is-blank" data-archive-choice="blank">
             <span class="mc-archive-choice-icon">${mcIcon('plus')}</span>
             <span class="mc-archive-choice-copy"><strong>新建空白模块</strong><small>从零开始录入，不载入保留数据。</small></span>
             <span class="mc-archive-choice-action">新建</span>
           </button>
-          ${items.map((item) => `<button type="button" class="mc-archive-choice" data-archive-choice="${escape(item.id)}">
-            <span class="mc-archive-choice-icon">${mcIcon('materials')}</span>
-            <span class="mc-archive-choice-copy"><strong>${escape(item.name)}</strong><small>${escape(archiveDate(item.created_at))} 保留</small></span>
-            <span class="mc-archive-choice-action">载入</span>
-          </button>`).join('')}
-        </div>
-        <footer class="mc-archive-footer"><button type="button" class="ms-secondary" data-archive-close>取消</button></footer>`;
-      overlay.append(card);
+          ${current.map((item) => `<div class="mc-archive-row">
+            <button type="button" class="mc-archive-choice" data-archive-choice="${escape(item.id)}">
+              <span class="mc-archive-choice-icon">${mcIcon('materials')}</span>
+              <span class="mc-archive-choice-copy"><strong>${escape(item.name)}</strong><small>${escape(archiveDate(item.created_at))} 保留</small></span>
+              <span class="mc-archive-choice-action">载入</span>
+            </button>
+            <span class="mc-archive-row-actions">
+              <button type="button" class="mc-archive-icon-button" data-archive-rename="${escape(item.id)}" title="重命名" aria-label="重命名「${escape(item.name)}」">${mcIcon('penLine')}</button>
+              <button type="button" class="mc-archive-icon-button is-danger" data-archive-delete="${escape(item.id)}" title="删除" aria-label="删除「${escape(item.name)}」">${mcIcon('trash2')}</button>
+            </span>
+          </div>`).join('')}
+          ${current.length ? '' : '<p class="mc-archive-empty">没有保留数据了。删除副本不会影响已添加的模块。</p>'}`;
+      };
+      render();
+
       const close = (value) => {
         document.removeEventListener('keydown', onKey);
         overlay.remove();
         resolve(value);
       };
-      const onKey = (event) => { if (event.key === 'Escape') close(null); };
-      card.addEventListener('click', (event) => {
-        if (event.target.closest('[data-archive-close]')) { close(null); return; }
+      const onKey = (event) => { if (event.key === 'Escape' && !busy) close(null); };
+      card.addEventListener('click', async (event) => {
+        if (event.target.closest('[data-archive-close]')) { if (!busy) close(null); return; }
+        if (busy) return;
+
+        const renameButton = event.target.closest('[data-archive-rename]');
+        if (renameButton) {
+          event.preventDefault();
+          event.stopPropagation();
+          const item = current.find((entry) => entry.id === renameButton.dataset.archiveRename);
+          if (!item) return;
+          busy = true;
+          const name = await renameArchiveDialog(item);
+          if (!name || name === item.name) { busy = false; return; }
+          try {
+            const result = await api(`/api/module-archives/${encodeURIComponent(item.id)}`, 'PUT', { name });
+            item.name = result?.archive?.name || name;
+            const saved = archives.find((entry) => entry.id === item.id);
+            if (saved) saved.name = item.name;
+            setStatus(`已重命名保留数据「${item.name}」`);
+            render();
+          } catch (error) {
+            setStatus(`重命名失败：${error.message || '请稍后重试'}`, true);
+          } finally {
+            busy = false;
+          }
+          return;
+        }
+
+        const deleteButton = event.target.closest('[data-archive-delete]');
+        if (deleteButton) {
+          event.preventDefault();
+          event.stopPropagation();
+          const item = current.find((entry) => entry.id === deleteButton.dataset.archiveDelete);
+          if (!item) return;
+          busy = true;
+          const confirmed = await confirmAction(`删除保留数据「${item.name}」？删除后无法恢复。`, '删除', { danger: true });
+          if (!confirmed) { busy = false; return; }
+          try {
+            await api(`/api/module-archives/${encodeURIComponent(item.id)}`, 'DELETE');
+            current = current.filter((entry) => entry.id !== item.id);
+            archives = archives.filter((entry) => entry.id !== item.id);
+            setStatus(`已删除保留数据「${item.name}」`);
+            render();
+          } catch (error) {
+            setStatus(`删除失败：${error.message || '请稍后重试'}`, true);
+          } finally {
+            busy = false;
+          }
+          return;
+        }
+
         const button = event.target.closest('[data-archive-choice]');
         if (!button) return;
         close(button.dataset.archiveChoice === 'blank' ? { archiveId: null } : { archiveId: button.dataset.archiveChoice });
       });
-      overlay.addEventListener('click', (event) => { if (event.target === overlay) close(null); });
+      overlay.addEventListener('click', (event) => { if (event.target === overlay && !busy) close(null); });
       document.addEventListener('keydown', onKey);
       document.body.append(overlay);
       setTimeout(() => card.querySelector('[data-archive-choice]')?.focus(), 30);

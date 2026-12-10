@@ -81,6 +81,27 @@ class ModuleArchiveTests(unittest.TestCase):
         self.assertTrue(payload["deleted"])
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM module_archives").fetchone()[0], 0)
 
+    def test_archive_rename(self):
+        server.WorkbenchHandler.create_module_archive(self.handler, {
+            "module_type": "identity.finance-assets",
+            "name": "旧名字",
+            "data": {"accounts": []},
+        })
+        _, payload = self.handler.send_json.call_args.args
+        archive_id = payload["archive"]["id"]
+
+        self.handler.send_json.reset_mock()
+        server.WorkbenchHandler.update_module_archive(self.handler, archive_id, {"name": "  新   名字  "})
+        status, payload = self.handler.send_json.call_args.args
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["archive"]["name"], "新 名字")
+
+        self.handler.send_json.reset_mock()
+        server.WorkbenchHandler.update_module_archive(self.handler, archive_id, {"name": "   "})
+        status, message = self.handler.send_error_json.call_args.args
+        self.assertEqual(status, 400)
+        self.assertEqual(message, "请给保留数据取一个名字。")
+
     def test_archive_rejects_empty_name(self):
         server.WorkbenchHandler.create_module_archive(self.handler, {
             "module_type": "identity.finance-assets",
