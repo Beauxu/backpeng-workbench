@@ -1,9 +1,9 @@
 {
   "id": "x-feed",
   "name": "灵感源",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "category": "学习",
-  "description": "关注 X（Twitter）上的教育博主，把最新原创推文收进工作台；粘贴主页链接即可添加，随时移除。",
+  "description": "关注 X（Twitter）上的教育博主，把最新原创推文收进工作台；支持自定义名字、备注、排序与隐藏，站内读推文和图片。",
   "kind": "card",
   "api_version": 2,
   "surface": [
