@@ -186,6 +186,32 @@ class XFeedTest(unittest.TestCase):
         self.assertEqual(len(result["items"]), 3)
         self.assertEqual({row["platform"] for row in result["sources"]}, {"x", "rss", "github"})
 
+    def test_parse_link_preview_extracts_readable_content(self):
+        document = """<html><head><title>Example article</title>
+        <meta property="og:site_name" content="Example">
+        <meta property="og:description" content="A short description &amp; more.">
+        <meta property="og:image" content="/cover.jpg"></head>
+        <body><nav>Skip me</nav><p>This is the first paragraph of the article, with enough text to keep.</p>
+        <p>Second paragraph with another useful sentence for the preview reader.</p>
+        <script>ignore()</script></body></html>"""
+        preview = xfeed.parse_link_preview(document, "https://example.com/posts/1")
+        self.assertEqual(preview["title"], "Example article")
+        self.assertEqual(preview["site"], "Example")
+        self.assertEqual(preview["description"], "A short description & more.")
+        self.assertEqual(preview["image"], "https://example.com/cover.jpg")
+        self.assertIn("first paragraph", preview["paragraphs"][0])
+
+    def test_fetch_link_preview_rejects_non_https(self):
+        with self.assertRaises(ValueError):
+            xfeed.fetch_link_preview("http://example.com/a")
+
+    def test_fetch_link_preview_reads_html(self):
+        body = b"<html><title>Hello</title><body><p>Enough text for a readable link preview.</p></body></html>"
+        with mock.patch.object(xfeed, "_read_url", return_value=(body, "text/html")):
+            preview = xfeed.fetch_link_preview("https://example.com/a")
+        self.assertEqual(preview["title"], "Hello")
+        self.assertTrue(preview["paragraphs"])
+
     def test_fetch_image_rejects_non_public_and_non_https(self):
         with self.assertRaises(ValueError):
             xfeed.fetch_image("https://127.0.0.1/a.png")

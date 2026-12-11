@@ -326,6 +326,12 @@
       "match": "eq",
       "path": "/api/x-feed/feed",
       "service": "xfeed.fetch_many"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/x-feed/link",
+      "service": "xfeed.fetch_link_preview"
     }
   ]
 }

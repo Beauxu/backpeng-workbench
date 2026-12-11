@@ -544,16 +544,55 @@ export default {
       }).join('');
     }
 
+    function videoInfo(item) {
+      const row = item.media.find((media) => media.type === 'video');
+      const urls = [row?.url, item.url].filter(Boolean);
+      for (const url of urls) {
+        const youtube = String(url).match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/i);
+        if (youtube) {
+          return {
+            kind: 'iframe',
+            src: `https://www.youtube-nocookie.com/embed/${youtube[1]}?autoplay=1&rel=0&playsinline=1`,
+            label: 'YouTube',
+          };
+        }
+        const bilibili = String(url).match(/\/video\/(BV[0-9A-Za-z]+)/i);
+        if (bilibili) {
+          return {
+            kind: 'iframe',
+            src: `https://player.bilibili.com/player.html?bvid=${bilibili[1]}&autoplay=1&high_quality=1`,
+            label: 'B站',
+          };
+        }
+      }
+      if (row?.url) {
+        const source = row.url.replace(/^http:\/\//i, 'https://');
+        const clean = source.split('?', 1)[0].toLowerCase();
+        if (/\.(mp4|webm|ogg|ogv|m4v)$/.test(clean)) return { kind: 'video', src: source, label: '视频' };
+        return { kind: 'external', src: source, label: '视频' };
+      }
+      return null;
+    }
+
     function renderMedia(item) {
       const images = item.media.filter((row) => row.type === 'image').slice(0, 2);
-      const hasVideo = item.media.some((row) => row.type === 'video');
+      const video = videoInfo(item);
       const imageHtml = images.length
         ? `<div class="xf-media${images.length > 1 ? ' is-grid' : ''}">${images.map((row) => `<button class="xf-media-link" type="button" data-xf-image="${escAttr(row.url)}" data-xf-post-id="${escAttr(item.id)}" aria-label="查看图片"><img src="${escAttr(`/api/x-feed/image?url=${encodeURIComponent(row.url)}`)}" alt="配图" loading="lazy" referrerpolicy="no-referrer" /></button>`).join('')}</div>`
         : '';
-      const videoHtml = hasVideo
-        ? `<span class="xf-video-link">▶ 含视频，打开原帖查看</span>`
-        : '';
-      return `${imageHtml}${videoHtml}`;
+      if (images.length) {
+        const videoButton = video
+          ? `<button class="xf-video-launch" type="button" data-xf-video="${escAttr(item.id)}" aria-label="在工作台播放视频">▶ 播放视频</button>`
+          : '';
+        return `<div class="xf-media-block">${imageHtml}${videoButton}</div>`;
+      }
+      if (video) {
+        return `<button class="xf-video-card" type="button" data-xf-video="${escAttr(item.id)}" aria-label="在工作台播放视频">
+          <span class="xf-video-card-icon" aria-hidden="true">▶</span>
+          <span><strong>${video.kind === 'external' ? '打开视频' : '在工作台播放视频'}</strong><small>${esc(video.label)}${video.kind === 'iframe' ? ' · 内嵌播放器' : ''}</small></span>
+        </button>`;
+      }
+      return '';
     }
 
     function renderFeed() {
@@ -623,7 +662,7 @@ export default {
             <span class="xf-post-open" aria-hidden="true">↗</span>
           </header>
           ${title}
-          ${showText ? `<p class="xf-post-text">${esc(item.text)}</p>` : ''}
+          ${showText ? `<p class="xf-post-text">${linkify(item.text)}</p>` : ''}
           ${renderMedia(item)}
         </article>`;
       }).join('');
@@ -818,23 +857,99 @@ export default {
       }
       if (!['http:', 'https:'].includes(parsed.protocol)) return;
       const dialog = makeDialog('xf-link-dialog');
-      dialog.innerHTML = `<div class="xf-dialog-shell">
+      const shell = (body) => `<div class="xf-dialog-shell">
         <header class="xf-dialog-head">
-          <div><span class="xf-dialog-kicker">站内链接中转</span><h2>${esc(parsed.hostname)}</h2></div>
+          <div><span class="xf-dialog-kicker">站内阅读</span><h2 data-xf-link-title>${esc(parsed.hostname)}</h2></div>
           <button class="xf-dialog-close" type="button" data-xf-close aria-label="关闭">×</button>
         </header>
-        <div class="xf-link-body">
-          <p class="xf-link-url">${esc(parsed.href)}</p>
-          <p class="xf-link-hint">先在工作台内确认这个链接。完整网页可能禁止站内嵌入，需要时再在浏览器打开。</p>
-        </div>
+        ${body}
         <footer class="xf-dialog-foot">
           <button class="xf-btn xf-btn-ghost" type="button" data-xf-copy>复制链接</button>
           <button class="xf-btn xf-btn-primary" type="button" data-xf-open>在浏览器打开 ↗</button>
         </footer>
       </div>`;
+      const draw = (body) => {
+        dialog.innerHTML = shell(body);
+        dialog.querySelector('[data-xf-close]').addEventListener('click', () => closeDialog(dialog));
+        dialog.querySelector('[data-xf-copy]').addEventListener('click', () => copyText(parsed.href));
+        dialog.querySelector('[data-xf-open]').addEventListener('click', () => window.open(parsed.href, '_blank', 'noopener,noreferrer'));
+      };
+      draw(`<div class="xf-link-body"><p class="xf-link-url">${esc(parsed.href)}</p><p class="xf-link-loading">正在站内读取…</p></div>`);
+      dialog.addEventListener('click', (event) => { if (event.target === dialog) closeDialog(dialog); });
+      dialog.showModal();
+
+      const previewBody = (payload) => {
+        const paragraphs = Array.isArray(payload.paragraphs) ? payload.paragraphs : [];
+        const image = payload.image
+          ? `<img class="xf-link-image" src="/api/x-feed/image?url=${encodeURIComponent(payload.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
+          : '';
+        return `<div class="xf-link-body">
+          <p class="xf-link-url">${esc(parsed.href)}</p>
+          <article class="xf-link-preview">
+            ${image}
+            <p class="xf-link-site">${esc(payload.site || parsed.hostname)}</p>
+            <h3 class="xf-link-title">${esc(payload.title || parsed.hostname)}</h3>
+            ${payload.description ? `<p class="xf-link-desc">${esc(payload.description)}</p>` : ''}
+            ${paragraphs.length ? `<div class="xf-link-copy">${paragraphs.map((row) => `<p>${esc(row)}</p>`).join('')}</div>` : ''}
+          </article>
+        </div>`;
+      };
+
+      fetch('/api/x-feed/link', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: parsed.href }),
+      })
+        .then(async (response) => {
+          let payload = {};
+          try { payload = await response.json(); } catch (_) { /* ignore */ }
+          if (!response.ok) throw new Error(payload.error || `读取失败（${response.status}）`);
+          if (!dialog.open) return;
+          draw(previewBody(payload));
+        })
+        .catch((error) => {
+          if (!dialog.open) return;
+          draw(`<div class="xf-link-body">
+            <p class="xf-link-url">${esc(parsed.href)}</p>
+            <p class="xf-link-error">${esc(error.message || '站内读取失败。')}</p>
+            <p class="xf-link-hint">有些站点禁止抓取，可以复制链接，或在浏览器里打开。</p>
+          </div>`);
+        });
+    }
+
+    function openVideo(item) {
+      const video = videoInfo(item);
+      if (!video) {
+        openReader(item);
+        return;
+      }
+      const source = sourceForItem(item);
+      const name = source ? displayName(source) : (item.author || item.source_label || fallbackLabel({ platform: item.platform, key: item.source_key }));
+      const title = item.title || item.text || name;
+      const dialog = makeDialog('xf-video-dialog');
+      const player = video.kind === 'iframe'
+        ? `<div class="xf-video-frame"><iframe src="${escAttr(video.src)}" title="${escAttr(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+           <p class="xf-video-note">播放器由 ${esc(video.label)} 提供；如果画面空白，点下方在原平台打开。</p>`
+        : video.kind === 'video'
+          ? `<video class="xf-video-player" src="${escAttr(video.src)}" controls autoplay playsinline></video>`
+          : `<div class="xf-video-fallback"><p>这个视频不支持内嵌播放。</p><button class="xf-btn xf-btn-primary" type="button" data-xf-open>在原帖打开视频 ↗</button></div>`;
+      dialog.innerHTML = `<div class="xf-dialog-shell">
+        <header class="xf-dialog-head">
+          <div><span class="xf-dialog-kicker">站内播放</span><h2>${esc(name)}</h2><p class="xf-video-title">${esc(title)}</p></div>
+          <button class="xf-dialog-close" type="button" data-xf-close aria-label="关闭">×</button>
+        </header>
+        <div class="xf-video-body">${player}</div>
+        <footer class="xf-dialog-foot">
+          <button class="xf-btn xf-btn-ghost" type="button" data-xf-copy>复制链接</button>
+          <button class="xf-btn xf-btn-primary" type="button" data-xf-open>在原平台查看 ↗</button>
+        </footer>
+      </div>`;
       dialog.querySelector('[data-xf-close]').addEventListener('click', () => closeDialog(dialog));
-      dialog.querySelector('[data-xf-copy]').addEventListener('click', () => copyText(parsed.href));
-      dialog.querySelector('[data-xf-open]').addEventListener('click', () => window.open(parsed.href, '_blank', 'noopener,noreferrer'));
+      dialog.querySelector('[data-xf-copy]').addEventListener('click', () => copyText(item.url));
+      dialog.querySelectorAll('[data-xf-open]').forEach((button) => {
+        button.addEventListener('click', () => window.open(item.url, '_blank', 'noopener,noreferrer'));
+      });
       dialog.addEventListener('click', (event) => { if (event.target === dialog) closeDialog(dialog); });
       dialog.showModal();
     }
@@ -891,7 +1006,7 @@ export default {
       const name = source ? displayName(source) : (item.author || item.source_label || fallbackLabel({platform: item.platform, key: item.source_key}));
       const keyLabel = fallbackLabel(source || {platform: item.platform, key: item.source_key});
       const images = item.media.filter((row) => row.type === 'image').map((row) => row.url);
-      const hasVideo = item.media.some((row) => row.type === 'video');
+      const video = videoInfo(item);
       const when = fullTime(item.published_at);
       const dialog = makeDialog('xf-reader-dialog');
       dialog.innerHTML = `<div class="xf-dialog-shell">
@@ -906,7 +1021,7 @@ export default {
           ${item.title && item.title !== item.text ? `<h3 class="xf-reader-title">${esc(item.title)}</h3>` : ''}
           <p class="xf-reader-text">${linkify(item.text)}</p>
           ${images.length ? `<div class="xf-reader-media${images.length > 1 ? ' is-grid' : ''}">${images.map((url, i) => `<button type="button" class="xf-reader-image" data-xf-reader-image="${i}" aria-label="查看第 ${i + 1} 张图片"><img src="/api/x-feed/image?url=${encodeURIComponent(url)}" alt="配图" referrerpolicy="no-referrer" /></button>`).join('')}</div>` : ''}
-          ${hasVideo ? '<p class="xf-reader-video">这条内容包含视频，请在原帖查看。</p>' : ''}
+          ${video ? `<button class="xf-reader-video" type="button" data-xf-video="${escAttr(item.id)}"><span aria-hidden="true">▶</span> ${video.kind === 'external' ? '打开视频' : '在工作台播放视频'}<small>${esc(video.label)}</small></button>` : ''}
         </div>
         <footer class="xf-dialog-foot">
           <button class="xf-btn xf-btn-ghost" type="button" data-xf-copy>复制链接</button>
@@ -919,9 +1034,14 @@ export default {
       dialog.querySelectorAll('[data-xf-reader-image]').forEach((button) => {
         button.addEventListener('click', () => openLightbox(item, images[Number(button.dataset.xfReaderImage)]));
       });
+      dialog.querySelector('[data-xf-video]')?.addEventListener('click', () => {
+        closeDialog(dialog);
+        openVideo(item);
+      });
       dialog.querySelectorAll('[data-xf-link]').forEach((link) => {
         link.addEventListener('click', (event) => {
           event.preventDefault();
+          event.stopPropagation();
           openLinkDialog(link.dataset.xfLink);
         });
       });
@@ -1109,6 +1229,19 @@ export default {
       if (filter) {
         state.filter = filter.dataset.xfFilterSource;
         render();
+        return;
+      }
+      const link = event.target.closest('[data-xf-link]');
+      if (link) {
+        event.preventDefault();
+        event.stopPropagation();
+        openLinkDialog(link.dataset.xfLink);
+        return;
+      }
+      const video = event.target.closest('[data-xf-video]');
+      if (video) {
+        const item = state.items.find((row) => row.id === video.dataset.xfVideo);
+        if (item) openVideo(item);
         return;
       }
       const image = event.target.closest('[data-xf-image]');

@@ -1139,3 +1139,124 @@
 }
 
 .xf-media-link:empty { display: none; }
+
+/* 视频与站内阅读 */
+.xf-media-block { position: relative; margin-top: 10px; }
+.xf-media-block .xf-media { margin-top: 0; }
+
+.xf-video-launch {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  border-radius: 999px;
+  background: rgba(21, 17, 13, .82);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .24);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.xf-video-launch:hover { background: rgba(21, 17, 13, .94); }
+
+.xf-video-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 13px 14px;
+  border: 1px solid var(--xf-line-soft);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--xf-panel) 70%, transparent);
+  color: var(--xf-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.xf-video-card:hover { border-color: color-mix(in srgb, var(--xf-accent) 35%, var(--xf-line)); }
+.xf-video-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--xf-accent);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+}
+.xf-video-card > span:last-child { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.xf-video-card strong { font-size: 11.5px; font-weight: 700; }
+.xf-video-card small { color: var(--xf-muted); font-size: 9.5px; }
+
+.xf-reader-video {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--xf-accent) 28%, var(--xf-line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--xf-accent) 7%, var(--xf-panel));
+  color: var(--xf-ink);
+  font-size: 11.5px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.xf-reader-video > span { color: var(--xf-accent); font-size: 12px; }
+.xf-reader-video small { margin-left: auto; color: var(--xf-muted); font-size: 9.5px; font-weight: 500; }
+
+.xf-video-dialog { width: min(960px, 94vw); }
+.xf-video-body { min-height: 0; overflow: auto; padding: 0 0 12px; background: #0d0b09; }
+.xf-video-title {
+  max-width: 720px;
+  margin-top: 4px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xf-video-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.xf-video-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+.xf-video-player { display: block; width: 100%; max-height: 70vh; background: #000; }
+.xf-video-note { margin: 0; padding: 8px 14px 2px; color: rgba(255, 255, 255, .62); font-size: 9.5px; line-height: 1.5; }
+.xf-video-fallback { display: flex; min-height: 220px; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: rgba(255, 255, 255, .82); font-size: 12px; }
+
+.xf-link-dialog { width: min(680px, 94vw); }
+.xf-link-body { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px 20px; }
+.xf-link-loading, .xf-link-error { margin: 12px 0 0; color: var(--xf-muted); font-size: 11.5px; line-height: 1.55; }
+.xf-link-error { color: #9a392d; }
+.xf-link-preview { margin-top: 14px; }
+.xf-link-image {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  margin-bottom: 14px;
+  border: 1px solid var(--xf-line-soft);
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--xf-panel);
+}
+.xf-link-site {
+  margin: 0 0 4px;
+  color: var(--xf-accent);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.xf-link-title { margin: 0; overflow-wrap: anywhere; font-size: 20px; line-height: 1.35; }
+.xf-link-desc { margin: 10px 0 0; overflow-wrap: anywhere; color: var(--xf-muted); font-size: 12.5px; line-height: 1.65; }
+.xf-link-copy { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--xf-line-soft); }
+.xf-link-copy p { margin: 0 0 10px; overflow-wrap: anywhere; color: var(--xf-ink); font-size: 13px; line-height: 1.72; }
+.xf-link-copy p:last-child { margin-bottom: 0; }

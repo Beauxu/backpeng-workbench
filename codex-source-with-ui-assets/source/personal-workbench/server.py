@@ -1750,7 +1750,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         else:
             # connect-src must allow the browser-direct storage.to uploads:
             # presigned PUTs go straight to Cloudflare R2, not through us.
-            csp = getattr(self, "_openlist_csp", "default-src 'self'; frame-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.r2.cloudflarestorage.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            csp = getattr(self, "_openlist_csp", "default-src 'self'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.bilibili.com https://www.bilibili.com; media-src 'self' https:; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.r2.cloudflarestorage.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         self.send_header("Content-Security-Policy", csp)
         super().end_headers()
 
@@ -2616,6 +2616,18 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             except Exception as exc:
                 self.send_error_json(502, f"读取灵感源失败：{exc}")
+                return
+            self.send_json(200, result)
+            return
+        if path == "/api/x-feed/link":
+            try:
+                target = data.get("url") if isinstance(data, dict) else ""
+                result = xfeed_service.fetch_link_preview(str(target or ""))
+            except ValueError as exc:
+                self.send_error_json(400, str(exc))
+                return
+            except Exception as exc:
+                self.send_error_json(502, f"读取链接失败：{exc}")
                 return
             self.send_json(200, result)
             return

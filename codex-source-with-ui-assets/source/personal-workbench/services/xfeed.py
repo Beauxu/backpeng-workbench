@@ -22,6 +22,7 @@ from email.utils import parsedate_to_datetime
 import functools
 import hashlib
 import html
+from html.parser import HTMLParser
 import ipaddress
 import os
 import re
@@ -857,6 +858,153 @@ def fetch_many(sources: Any, force: bool = False) -> dict[str, Any]:
         "errors": invalid,
         "items": items[:MAX_ITEMS],
     }
+
+
+class _LinkPageParser(HTMLParser):
+    """Small, dependency-free extractor for an in-workbench link preview."""
+
+    SKIP = {"script", "style", "noscript", "svg", "template", "canvas", "nav", "footer", "aside", "form", "dialog"}
+    BLOCKS = {"p", "li", "blockquote", "h1", "h2", "h3", "pre"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.skip_depth = 0
+        self.in_title = False
+        self.title_parts: list[str] = []
+        self.meta: dict[str, str] = {}
+        self.blocks: list[str] = []
+        self.current: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        tag = tag.lower()
+        if tag in self.SKIP:
+            self.skip_depth += 1
+            return
+        if tag == "title":
+            self.in_title = True
+            return
+        if tag == "meta":
+            data = {str(key).lower(): str(value or "") for key, value in attrs}
+            key = (data.get("property") or data.get("name") or "").lower()
+            if key and data.get("content"):
+                self.meta[key] = data["content"]
+            return
+        if tag in self.BLOCKS:
+            self.current = []
+
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in self.SKIP:
+            self.skip_depth = max(0, self.skip_depth - 1)
+            return
+        if tag == "title":
+            self.in_title = False
+            return
+        if tag in self.BLOCKS and self.current is not None:
+            value = " ".join(self.current)
+            if value.strip():
+                self.blocks.append(value)
+            self.current = None
+
+    def handle_data(self, data: str) -> None:
+        if self.in_title:
+            self.title_parts.append(data)
+            return
+        if self.skip_depth or self.current is None:
+            return
+        self.current.append(data)
+
+
+def _link_text(value: str, limit: int = 1200) -> str:
+    return re.sub(r"\s+", " ", value or "").strip()[:limit]
+
+
+def parse_link_preview(document: str, url: str) -> dict[str, Any]:
+    """Return a compact preview for a public HTML page."""
+    parser = _LinkPageParser()
+    parser.feed(document or "")
+    parsed = urllib.parse.urlsplit(url)
+    host = parsed.hostname or ""
+    title = _link_text(parser.meta.get("og:title") or " ".join(parser.title_parts), 300)
+    description = _link_text(
+        parser.meta.get("og:description") or parser.meta.get("description") or "",
+        900,
+    )
+    image = (parser.meta.get("og:image") or parser.meta.get("twitter:image") or "").strip()
+    if image:
+        image = urllib.parse.urljoin(url, image)
+        if image.startswith("http://"):
+            image = "https://" + image[7:]
+        if not image.startswith("https://"):
+            image = ""
+    paragraphs: list[str] = []
+    seen: set[str] = set()
+    for raw in parser.blocks:
+        value = _link_text(raw)
+        if len(value) < 30 or value in seen:
+            continue
+        if value == title or value == description or "(opens in a new window)" in value.lower():
+            continue
+        seen.add(value)
+        paragraphs.append(value)
+        if len(paragraphs) >= 8 or sum(len(row) for row in paragraphs) >= 6000:
+            break
+    return {
+        "url": url,
+        "title": title or host or url,
+        "site": _link_text(parser.meta.get("og:site_name") or host, 120),
+        "description": description,
+        "image": image,
+        "paragraphs": paragraphs,
+    }
+
+
+_LINK_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_LINK_CACHE_LOCK = threading.Lock()
+_LINK_TTL = 600
+LINK_MAX_BYTES = 700_000
+
+
+def fetch_link_preview(url: str) -> dict[str, Any]:
+    """Fetch a public HTTPS page and return text that can be read in the module."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError as exc:
+        raise ValueError("链接地址无效。") from exc
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("只支持站内读取 HTTPS 链接。")
+    key = urllib.parse.urlunsplit(parsed)
+    now = time.monotonic()
+    with _LINK_CACHE_LOCK:
+        cached = _LINK_CACHE.get(key)
+    if cached and now - cached[0] < _LINK_TTL:
+        return cached[1]
+    body, content_type = _read_url(
+        key,
+        "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+        LINK_MAX_BYTES,
+    )
+    if "html" not in content_type and not body.lstrip()[:15].lower().startswith(b"<!doctype html"):
+        raise ValueError("这个链接不是网页。")
+    charset = "utf-8"
+    match = re.search(r"charset=([A-Za-z0-9._-]+)", content_type)
+    if match:
+        charset = match.group(1)
+    try:
+        document = body.decode(charset, "replace")
+    except LookupError:
+        document = body.decode("utf-8", "replace")
+    result = parse_link_preview(document, key)
+    if not result["title"] and not result["paragraphs"]:
+        raise ValueError("页面没有可读取的正文。")
+    with _LINK_CACHE_LOCK:
+        if len(_LINK_CACHE) >= 32:
+            _LINK_CACHE.clear()
+        _LINK_CACHE[key] = (now, result)
+    return result
 
 
 def fetch_image(url: str) -> tuple[bytes, str]:
