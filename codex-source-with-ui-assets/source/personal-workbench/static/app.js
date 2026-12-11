@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261211b';
+  const ASSET_VERSION = '20261211c';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -168,6 +168,15 @@
     monitor:'<rect height="14" rx="2" width="20" x="2" y="3"></rect><path d="M8 21h8m-4-4v4"></path>',
     external:'<path d="M15 3h6v6"></path><path d="M10 14L21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>',
   };
+  // Identity icons are picked from the same inline SVG set the rest of the
+  // workbench uses, so no extra asset request is needed and the chosen icon
+  // renders identically in the sidebar, tags and identity page.
+  const IDENTITY_ICON_CHOICES = ['spark','grad','briefcase','book','calendar','chart','clock','cloud','doc','globe','home','moon','sun','user','settings','search','bell','lock','monitor'];
+  const IDENTITY_ICON_LABELS = {
+    'zh-CN': {spark:'星光',grad:'学位帽',briefcase:'公文包',book:'书本',calendar:'日历',chart:'图表',clock:'时钟',cloud:'云',doc:'文档',globe:'地球',home:'家',moon:'月亮',sun:'太阳',user:'人物',settings:'齿轮',search:'放大镜',bell:'铃铛',lock:'锁',monitor:'屏幕'},
+    en: {spark:'Spark',grad:'Graduation cap',briefcase:'Briefcase',book:'Book',calendar:'Calendar',chart:'Chart',clock:'Clock',cloud:'Cloud',doc:'Document',globe:'Globe',home:'Home',moon:'Moon',sun:'Sun',user:'Person',settings:'Settings',search:'Search',bell:'Bell',lock:'Lock',monitor:'Monitor'}
+  };
+  const identityIconLabel = name => (IDENTITY_ICON_LABELS[state.data?.language] || IDENTITY_ICON_LABELS.en)[name] || name;
   const state = {data:null, modules:[], moduleImplementations:{}, route:{kind:'overview'}, hermesContext:{kind:'overview',identityId:null}, hermesFrameContextKey:'', hermesFrameURL:'', hermesRequestSeq:0, hermesLoading:false, query:'', taskFilter:'all', showAllTasks:false, identityFilter:'open', identityShowAll:false, aiConfig:null, aiText:'', aiIsRemote:false, aiChatQuestion:'', aiChatAnswer:'', aiChatSources:[], aiChatError:'', aiChatLoading:false, aiPilotLoading:false,  aiPilotAnswer:'',  aiPilotSources:[], aiPilotTimings:null, aiPilotError:'', aiAgentQuestion:'', aiAgentAnswer:'', aiAgentTools:[], aiAgentToolEvents:[], aiAgentError:'', aiAgentLoading:false, aiAgentRequestId:0, isLoading:false, activeModule:null, activeModuleContext:null, activeModuleCleanup:null, moduleAbortController:null, notifications:[], unreadNotifications:0, push:{supported:false,active:false,busy:false}};
   const HERMES_CONTEXT_TIMEOUT_MS = 15000;
   const HERMES_FRAME_TIMEOUT_MS = 30000;
@@ -357,6 +366,16 @@
       worker:{focusLabel:'Arbeitsschwerpunkt',weeklyGoal:'Wöchentliches Arbeitsziel',weekPlan:'Diese Woche',remaining:'Offen',progress:'Arbeitsfortschritt',allTasks:'Arbeitsaufgaben',openTasks:'Offen',completedTasks:'Erledigt',addTask:'Arbeitsaufgabe hinzufügen',taskTitle:'Arbeitsaufgabe',taskHint:'Halte eine Arbeitsaufgabe fest, die du voranbringen möchtest.',taskRequired:'Bitte eine Arbeitsaufgabe eingeben.',noTasks:'Keine offenen Arbeitsaufgaben',emptyTasks:'Noch keine Arbeitsaufgaben. Ergänze eine, wenn du bereit bist.',identityEmpty:'Füge die erste Arbeitsaufgabe für diese Identität hinzu.',weeklyGoalHint:'Wird für den wöchentlichen Arbeitsfortschritt verwendet.',taskCount:'Aufgaben',showMore:'Alle Aufgaben ansehen',showLess:'Weniger anzeigen'}
     }
   };
+  const IDENTITY_UI_COPY = {
+    'zh-CN': {dragHint:'拖动调整身份顺序',color:'身份颜色',icon:'身份图标',iconHint:'选一个图标，显示在侧栏、标签和身份页。',orderSaved:'身份顺序已保存',orderFailed:'顺序保存失败，已恢复。'},
+    en: {dragHint:'Drag to reorder identities',color:'Identity colour',icon:'Identity icon',iconHint:'Pick an icon for the sidebar, tags and identity page.',orderSaved:'Identity order saved.',orderFailed:'Could not save the order. Restored.'},
+    ja: {dragHint:'ドラッグで役割の順序を変更',color:'役割の色',icon:'役割のアイコン',iconHint:'サイドバー、タグ、役割ページに表示するアイコンを選択します。',orderSaved:'役割の順序を保存しました。',orderFailed:'順序を保存できませんでした。元に戻しました。'},
+    ko: {dragHint:'드래그하여 역할 순서 변경',color:'역할 색상',icon:'역할 아이콘',iconHint:'사이드바, 태그, 역할 페이지에 표시할 아이콘을 선택하세요.',orderSaved:'역할 순서를 저장했어요.',orderFailed:'순서를 저장하지 못했어요. 원래대로 되돌렸어요.'},
+    fr: {dragHint:'Glisser pour réordonner les rôles',color:'Couleur du rôle',icon:'Icône du rôle',iconHint:'Choisissez une icône pour la barre latérale, les étiquettes et la page du rôle.',orderSaved:'Ordre des rôles enregistré.',orderFailed:'Impossible d’enregistrer l’ordre. Ordre restauré.'},
+    es: {dragHint:'Arrastra para reordenar las identidades',color:'Color de la identidad',icon:'Icono de la identidad',iconHint:'Elige un icono para la barra lateral, las etiquetas y la página de la identidad.',orderSaved:'Orden de identidades guardado.',orderFailed:'No se pudo guardar el orden. Se ha restaurado.'},
+    de: {dragHint:'Ziehen, um Bereiche zu sortieren',color:'Farbe des Bereichs',icon:'Symbol des Bereichs',iconHint:'Wähle ein Symbol für Seitenleiste, Tags und Bereichsseite.',orderSaved:'Reihenfolge gespeichert.',orderFailed:'Reihenfolge konnte nicht gespeichert werden. Wiederhergestellt.'}
+  };
+  const identityUi = key => (IDENTITY_UI_COPY[state.data?.language] || IDENTITY_UI_COPY['zh-CN'])[key] || IDENTITY_UI_COPY['zh-CN'][key];
   const identityTerm = (item,key) => IDENTITY_TERMS[state.data?.language || 'zh-CN']?.[item?.module_id]?.[key] || t(key);
   const IDENTITY_DELETE_COPY = {
     'zh-CN':{learner:'确定删除这项学习安排吗？',worker:'确定删除这项工作事项吗？'},en:{learner:'Delete this study item?',worker:'Delete this work item?'},
@@ -586,9 +605,8 @@
     }
   }
   function iconName(identityRow) {
-    if (identityRow?.icon==='grad') return 'grad';
-    if (identityRow?.icon==='briefcase') return 'briefcase';
-    return 'spark';
+    const name=String(identityRow?.icon||'spark').trim().toLowerCase();
+    return name==='spark' || Object.prototype.hasOwnProperty.call(ICONS,name) ? name : 'spark';
   }
   // Preset palette names keep their hand-tuned CSS pairs; anything else is a
   // user-picked #rrggbb carried on --identity-accent and toned via color-mix.
@@ -661,7 +679,7 @@
     holder.innerHTML=state.data.identities.map(item=>{
       const active=state.route.kind==='identity'&&Number(state.route.id)===Number(item.id);
       const color=colorOf(item); const pending=state.data.tasks.filter(x=>Number(x.identity_id)===Number(item.id)&&!x.done).length;
-      return `<button class="nav-item identity-nav-item ${active?'active':''}" data-identity-route="${Number(item.id)}"><span class="identity-mini-icon ${color}${colorClass(item)}">${icon(iconName(item))}</span><span class="identity-nav-name">${esc(item.name)}</span>${pending?`<span class="nav-count">${pending}</span>`:''}</button>`;
+      return `<button class="nav-item identity-nav-item ${active?'active':''}" draggable="true" title="${esc(identityUi('dragHint'))}" data-identity-route="${Number(item.id)}"><span class="identity-mini-icon ${color}${colorClass(item)}">${icon(iconName(item))}</span><span class="identity-nav-name">${esc(item.name)}</span>${pending?`<span class="nav-count">${pending}</span>`:''}</button>`;
     }).join('');
     const overview=$('#overviewNav'); overview.classList.toggle('active',state.route.kind==='overview');
     $('#hermesNav').classList.toggle('active',state.route.kind==='hermes');
@@ -676,6 +694,56 @@
     const pending=state.data.tasks.filter(x=>!x.done).length;
     const hasNotices=pending>0||state.unreadNotifications>0;
     const noticeDot=$('#noticeDot'); if(noticeDot)noticeDot.hidden=!hasNotices; $('#topNoticeDot').hidden=!hasNotices;
+  }
+  let identityOrderSaving=false;
+  async function saveIdentityOrder(ids) {
+    const before=state.data.identities.map(item=>Number(item.id));
+    const next=ids.map(Number);
+    if(next.join(',')===before.join(',')||identityOrderSaving)return;
+    identityOrderSaving=true;
+    try {
+      await api('/api/settings','PUT',{identity_order:next});
+      const byId=new Map(state.data.identities.map(item=>[Number(item.id),item]));
+      state.data.identities=next.map(id=>byId.get(id)).filter(Boolean);
+      toast(identityUi('orderSaved'),'success');
+    } catch(error) {
+      toast(identityUi('orderFailed'),'error');
+      await reloadData();
+    } finally { identityOrderSaving=false; }
+  }
+  function bindIdentityDrag() {
+    const nav=$('#identityNav');
+    if(!nav||nav.dataset.identityDragBound)return;
+    nav.dataset.identityDragBound='1';
+    let dragged=null;
+    nav.addEventListener('dragstart',event=>{
+      const item=event.target.closest('.identity-nav-item');
+      if(!item)return;
+      dragged=item; item.classList.add('is-dragging');
+      if(event.dataTransfer){event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',item.dataset.identityRoute||'');}
+    });
+    nav.addEventListener('dragover',event=>{
+      if(!dragged)return;
+      event.preventDefault();
+      if(event.dataTransfer)event.dataTransfer.dropEffect='move';
+      const target=event.target.closest('.identity-nav-item');
+      if(!target||target===dragged)return;
+      const rect=target.getBoundingClientRect();
+      const before=event.clientY < rect.top+rect.height/2;
+      const reference=before?target:target.nextSibling;
+      if(reference===dragged||reference===dragged.nextSibling)return;
+      nav.insertBefore(dragged,reference);
+    });
+    nav.addEventListener('drop',event=>{
+      if(!dragged)return;
+      event.preventDefault();
+      const ids=$$('.identity-nav-item',nav).map(item=>Number(item.dataset.identityRoute));
+      void saveIdentityOrder(ids);
+    });
+    nav.addEventListener('dragend',()=>{
+      if(dragged)dragged.classList.remove('is-dragging');
+      dragged=null;
+    });
   }
   function disposeActiveModule() {
     state.moduleAbortController?.abort(); state.moduleAbortController=null;
@@ -1270,7 +1338,8 @@
     }
     const editing=Boolean(item);
     let selectedColor=identityColorValue(item);
-    openModal(`<div class="modal-header"><div><h2>${esc(editing?t('editIdentity'):t('newIdentity'))}</h2><p>${esc(t('identityDetails'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="identityForm"><div class="form-field"><label class="field-label" for="identityNameInput">${esc(t('identityName'))}</label><input id="identityNameInput" name="name" class="text-input" maxlength="40" required value="${esc(item?.name||'')}" placeholder="${esc(t('identityRequired'))}"></div><div class="form-field"><label class="field-label">身份颜色</label><div class="identity-color-picker" id="identityColorPicker"><div class="identity-swatches">${IDENTITY_PRESETS.map(name=>`<button type="button" class="identity-swatch identity-swatch-${name}${selectedColor===name?' selected':''}" data-swatch="${name}" aria-label="${name}" ${selectedColor===name?'aria-pressed="true"':''}></button>`).join('')}<label class="identity-swatch identity-swatch-custom${selectedColor.startsWith('#')?' selected':''}" title="${esc(t('customColor'))}"><input type="color" id="identityColorInput" value="${selectedColor.startsWith('#')?selectedColor:'#e1b36d'}"></label></div><div class="field-hint">${esc(t('identityColorHint'))}</div></div></div><div class="form-field"><label class="field-label" for="identityDescInput">${esc(t('description'))}</label><textarea id="identityDescInput" name="description" class="textarea-input" maxlength="160">${esc(item?.description||'')}</textarea></div><p class="form-error" id="identityFormError"></p><div class="modal-footer split">${editing?`<button type="button" class="button danger" id="deleteIdentityBtn">${icon('trash')}${esc(t('delete'))}</button>`:''}<div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></div></form>`,true);
+    let selectedIcon=iconName(item);
+    openModal(`<div class="modal-header"><div><h2>${esc(editing?t('editIdentity'):t('newIdentity'))}</h2><p>${esc(t('identityDetails'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="identityForm"><div class="form-field"><label class="field-label" for="identityNameInput">${esc(t('identityName'))}</label><input id="identityNameInput" name="name" class="text-input" maxlength="40" required value="${esc(item?.name||'')}" placeholder="${esc(t('identityRequired'))}"></div><div class="form-field"><label class="field-label">${esc(identityUi('color'))}</label><div class="identity-color-picker" id="identityColorPicker"><div class="identity-swatches">${IDENTITY_PRESETS.map(name=>`<button type="button" class="identity-swatch identity-swatch-${name}${selectedColor===name?' selected':''}" data-swatch="${name}" aria-label="${name}" ${selectedColor===name?'aria-pressed="true"':''}></button>`).join('')}<label class="identity-swatch identity-swatch-custom${selectedColor.startsWith('#')?' selected':''}" title="${esc(t('customColor'))}"><input type="color" id="identityColorInput" value="${selectedColor.startsWith('#')?selectedColor:'#e1b36d'}"></label></div><div class="field-hint">${esc(t('identityColorHint'))}</div></div></div><div class="form-field"><label class="field-label">${esc(identityUi('icon'))}</label><div class="identity-icon-picker" id="identityIconPicker" role="group" aria-label="${esc(identityUi('icon'))}">${IDENTITY_ICON_CHOICES.map(name=>`<button type="button" class="identity-icon-choice${selectedIcon===name?' selected':''}" data-icon="${name}" title="${esc(identityIconLabel(name))}" aria-label="${esc(identityIconLabel(name))}" aria-pressed="${selectedIcon===name?'true':'false'}">${icon(name)}</button>`).join('')}</div><div class="field-hint">${esc(identityUi('iconHint'))}</div></div><div class="form-field"><label class="field-label" for="identityDescInput">${esc(t('description'))}</label><textarea id="identityDescInput" name="description" class="textarea-input" maxlength="160">${esc(item?.description||'')}</textarea></div><p class="form-error" id="identityFormError"></p><div class="modal-footer split">${editing?`<button type="button" class="button danger" id="deleteIdentityBtn">${icon('trash')}${esc(t('delete'))}</button>`:''}<div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></div></form>`,true);
     $('#identityColorPicker').addEventListener('click',e=>{
       const swatch=e.target.closest('[data-swatch]'); if(!swatch)return;
       selectedColor=swatch.dataset.swatch;
@@ -1290,11 +1359,20 @@
         el.removeAttribute('aria-pressed');
       });
     });
+    $('#identityIconPicker').addEventListener('click',e=>{
+      const button=e.target.closest('[data-icon]'); if(!button)return;
+      selectedIcon=button.dataset.icon;
+      $$('#identityIconPicker .identity-icon-choice').forEach(el=>{
+        const on=el.dataset.icon===selectedIcon;
+        el.classList.toggle('selected',on);
+        el.setAttribute('aria-pressed',on?'true':'false');
+      });
+    });
     $('#identityNameInput').focus();
     $('#identityForm').addEventListener('submit',async e=>{
       e.preventDefault();const name=$('#identityNameInput').value.trim();if(!name){$('#identityFormError').textContent=t('identityRequired');return;}
       const submit=e.submitter;submit.disabled=true;
-      const payload={name,description:$('#identityDescInput').value.trim(),color:selectedColor};
+      const payload={name,description:$('#identityDescInput').value.trim(),color:selectedColor,icon:selectedIcon};
       try{
         if(editing){await api(`/api/identities/${item.id}`,'PUT',payload);toast(t('identityUpdated'),'success');}
         else {const result=await api('/api/identities','POST',payload);state.route={kind:'identity',id:result.identity.id};toast(t('identityCreated'),'success');}
@@ -2027,6 +2105,7 @@
   $('#toolboxNav').addEventListener('click',goToolbox); $('#topToolbox').addEventListener('click',goToolbox);
   const goControl=()=>{state.route={kind:'control'};state.query='';$('#globalSearchInput').value='';$('#clearSearch').hidden=true;render();};
   $('#addIdentityBtn').addEventListener('click',()=>openIdentityModal());
+  bindIdentityDrag();
   $('#quickAddBtn').addEventListener('click',()=>openQuickAdd());
   $('#mobileToolboxNav').addEventListener('click',goToolbox);
   $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>{

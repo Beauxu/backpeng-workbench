@@ -356,6 +356,42 @@ def normalize_identity_color(value) -> str | None:
     return None
 
 
+def normalize_identity_icon(value) -> str | None:
+    text = str(value or "").strip().lower()
+    return text if re.fullmatch(r"[a-z0-9-]{1,32}", text) else None
+
+
+def order_identity_rows(rows, raw_order):
+    """Return identity rows in the saved sidebar order, appending new rows.
+
+    The order lives in app_settings rather than the identities table so older
+    databases need no migration. Missing/deleted ids are ignored and ids that
+    predate the saved order keep their original (id) order at the end.
+    """
+    by_id = {int(row["id"]): row for row in rows}
+    ordered = []
+    seen = set()
+    order = raw_order
+    if isinstance(order, str):
+        try:
+            order = json.loads(order)
+        except (TypeError, ValueError):
+            order = []
+    if isinstance(order, list):
+        for value in order:
+            if isinstance(value, bool):
+                continue
+            try:
+                identity_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if identity_id in by_id and identity_id not in seen:
+                seen.add(identity_id)
+                ordered.append(by_id[identity_id])
+    ordered.extend(row for row in sorted(rows, key=lambda item: int(item["id"])) if int(row["id"]) not in seen)
+    return ordered
+
+
 _WORKSPACE_DIR = ContextVar('workbench_workspace_dir', default=None)
 _WORKSPACE_INIT_LOCK = threading.RLock()
 _WORKSPACES_READY = set()
@@ -1967,7 +2003,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
     def workspace_data(self):
         today = clock.today()
         with db_connect() as conn:
-            identities = [dict(x) for x in conn.execute("SELECT * FROM identities ORDER BY id")]
+            identity_rows = [dict(x) for x in conn.execute("SELECT * FROM identities ORDER BY id")]
+            order_row = conn.execute("SELECT value FROM app_settings WHERE key='identity_order'").fetchone()
+            identities = order_identity_rows(identity_rows, order_row[0] if order_row else None)
             tasks = [dict(x) for x in conn.execute("SELECT * FROM tasks ORDER BY CASE WHEN done=1 THEN 1 ELSE 0 END, due_at, id")]
             language = conn.execute("SELECT value FROM app_settings WHERE key='language'").fetchone()[0]
             # 工作日由排班决定，按 (身份, 日期) 缓存，避免每条重复任务都回查
@@ -3745,12 +3783,13 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         except (ValueError, TypeError):
             goal = 3
         color = normalize_identity_color(data.get("color")) or "violet"
+        icon = normalize_identity_icon(data.get("icon")) or "spark"
         module_id = str(data.get("module_id", "identity"))
         if module_id not in {module["id"] for module in discover_modules()}:
             self.send_error_json(400, "Choose an installed identity module.")
             return
         with db_connect() as conn:
-            cur = conn.execute("INSERT INTO identities(name,description,icon,color,weekly_goal,module_id,created_at) VALUES(?,?,?,?,?,?,?)", (name, description, "spark", color, goal, module_id, utc_now()))
+            cur = conn.execute("INSERT INTO identities(name,description,icon,color,weekly_goal,module_id,created_at) VALUES(?,?,?,?,?,?,?)", (name, description, icon, color, goal, module_id, utc_now()))
             identity_id = cur.lastrowid
             context_key = f"identity:{identity_id}"
             now = utc_now()
@@ -3807,6 +3846,12 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(400, "Colour must be a palette name or a #rrggbb value.")
                 return
             allowed["color"] = color
+        if "icon" in data:
+            icon = normalize_identity_icon(data["icon"])
+            if icon is None:
+                self.send_error_json(400, "Invalid identity icon.")
+                return
+            allowed["icon"] = icon
         if "module_id" in data:
             module_id = str(data["module_id"])
             if module_id not in {module["id"] for module in discover_modules()}:

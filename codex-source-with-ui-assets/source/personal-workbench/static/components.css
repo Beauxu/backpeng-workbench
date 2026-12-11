@@ -1152,6 +1152,30 @@ html[data-wb-theme="night"] #mainContent .identity-module small { color: var(--w
 }
 .identity-swatch.selected { border-color: var(--wb-accent); box-shadow: 0 0 0 3px rgb(225 179 109 / 22%); }
 
+/* --- Identity icon picker / sidebar drag ------------------------------ */
+.identity-icon-picker {
+  display: grid; grid-template-columns: repeat(auto-fill, 36px); gap: 7px;
+  align-items: center; max-width: 100%;
+}
+.identity-icon-choice {
+  width: 36px; height: 36px; padding: 0; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--wb-line); background: #fff; color: #777b8c;
+  display: grid; place-items: center;
+  transition: border-color .15s, background .15s, color .15s, box-shadow .15s;
+}
+.identity-icon-choice svg { width: 18px; height: 18px; }
+.identity-icon-choice:hover { border-color: #f0dcc0; background: #fefcf8; color: #c9944d; }
+.identity-icon-choice.selected {
+  border-color: var(--wb-accent); background: #fcf7f0; color: #d19d50;
+  box-shadow: 0 0 0 3px rgb(225 179 109 / 20%);
+}
+.identity-nav-item[draggable="true"] { cursor: grab; user-select: none; }
+.identity-nav-item[draggable="true"]:active { cursor: grabbing; }
+.identity-nav-item.is-dragging { opacity: .38; background: #fcf7f0; }
+html[data-wb-theme="night"] .identity-icon-choice { background: #221f1c; color: var(--wb-muted); }
+html[data-wb-theme="night"] .identity-icon-choice:hover,
+html[data-wb-theme="night"] .identity-icon-choice.selected { background: #2b2622; color: #e6bd80; }
+
 /* User-picked accents paint via --identity-accent; the five preset names keep
    their hand-tuned pairs and never use these rules. */
 .identity-tag.custom {

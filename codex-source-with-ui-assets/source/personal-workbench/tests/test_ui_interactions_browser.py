@@ -464,5 +464,42 @@ class UIInteractionsBrowserTest(unittest.TestCase):
         receiver.close()
         sender.close()
 
+    def test_identity_icon_picker_and_sidebar_drag_order_persist(self):
+        page = self._page()
+        identities = self._data(page)["identities"]
+        self.assertGreaterEqual(len(identities), 2)
+        target = identities[0]
+        page.locator(f'[data-identity-route="{target["id"]}"]').click()
+        page.locator("#editIdentityBtn").click()
+        page.locator("#identityIconPicker [data-icon=book]").click()
+        page.locator("#identityForm button[type=submit]").click()
+        page.locator("#identityForm").wait_for(state="detached")
+        updated = next(item for item in self._data(page)["identities"] if item["id"] == target["id"])
+        self.assertEqual(updated["icon"], "book")
+        self.assertIn("M16 12v4", page.locator(f'[data-identity-route="{target["id"]}"] .identity-mini-icon').inner_html())
+
+        second_id = identities[1]["id"]
+        with page.expect_response(lambda response: response.url.endswith("/api/settings") and response.request.method == "PUT") as saved:
+            page.evaluate("""() => {
+              const nav = document.querySelector('#identityNav');
+              const items = [...nav.querySelectorAll('.identity-nav-item')];
+              const source = items[1], target = items[0];
+              const rect = target.getBoundingClientRect();
+              const dataTransfer = new DataTransfer();
+              source.dispatchEvent(new DragEvent('dragstart', {bubbles:true, cancelable:true, dataTransfer}));
+              target.dispatchEvent(new DragEvent('dragover', {bubbles:true, cancelable:true, dataTransfer, clientY:rect.top + 1}));
+              nav.dispatchEvent(new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer}));
+              source.dispatchEvent(new DragEvent('dragend', {bubbles:true, dataTransfer}));
+            }""")
+        self.assertEqual(saved.value.status, 200)
+        reordered = self._data(page)["identities"]
+        self.assertEqual(reordered[0]["id"], second_id)
+        self.assertEqual(page.locator('.identity-nav-item').first.get_attribute("data-identity-route"), str(second_id))
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector(".identity-nav-item")
+        self.assertEqual(page.locator('.identity-nav-item').first.get_attribute("data-identity-route"), str(second_id))
+        page.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
