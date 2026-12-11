@@ -20,5 +20,6 @@
   "icon": "identity",
   "placement": [
     "identity"
-  ]
+  ],
+  "data_scope": "identity"
 }

@@ -43,5 +43,6 @@
   "icon": "progress",
   "placement": [
     "identity"
-  ]
+  ],
+  "data_scope": "none"
 }

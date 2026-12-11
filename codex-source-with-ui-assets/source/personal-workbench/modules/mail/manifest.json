@@ -35,5 +35,6 @@
   "icon": "mail",
   "placement": [
     "identity"
-  ]
+  ],
+  "data_scope": "identity"
 }

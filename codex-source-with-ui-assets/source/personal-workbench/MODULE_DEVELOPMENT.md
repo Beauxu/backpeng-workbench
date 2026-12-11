@@ -82,6 +82,7 @@ export default {
 | `api_version` | ✅ | 写 `2` |
 | `surface` | ✅ | `["identity"]`（技术上的可渲染范围，旧布局兼容用） |
 | `placement` | ✅ | 严格归属：新模块只能从这些页面添加。除便签外只写一个；必须是 `surface` 的子集。 |
+| `data_scope` | ✅ | 删除模块时数据怎么办：`instance`（本实例 KV/自定义数据，可保留副本）、`identity`（使用身份共享数据，移除模块不删数据）、`none`（只读视图）。 |
 | `multiple` | ✅ | 同一身份能否加多个实例 |
 | `default_size` | ✅ | `{"w":6,"h":8}`，网格单位 |
 | `entry` | ✅ | `"module.js"` |
@@ -113,6 +114,11 @@ await ctx.api(ep, 'PUT', { data: { text: '…' } });       // PUT 整体覆盖
 ```
 
 适合：便签、计数器、小清单、配置类状态。不适合：大文档、需要部分更新/并发合并的场景。
+
+如果模块用 b/c 但数据仍属于**单个实例**（例如习惯打卡），在 `module.js` 里实现
+`exportData(ctx)` / `importData(ctx, data)` / `clearData(ctx)`，工作台删除模块时会
+调用它们生成/恢复副本，而不是只读通用 KV。`data_scope` 必须写 `instance`；共享身份
+数据写 `identity`，只读模块写 `none`。
 
 ### b) 复用现有领域 API
 

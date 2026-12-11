@@ -23,5 +23,6 @@
   "icon": "sparkles",
   "placement": [
     "identity"
-  ]
+  ],
+  "data_scope": "instance"
 }

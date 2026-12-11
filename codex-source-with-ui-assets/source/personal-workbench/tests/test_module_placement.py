@@ -26,6 +26,26 @@ EXPECTED = {
     'trading-rolling': ['identity'],
     'x-feed': ['identity'],
 }
+EXPECTED_SCOPE = {
+    'customers': 'identity',
+    'finance-assets': 'instance',
+    'habits': 'instance',
+    'mail': 'identity',
+    'materials': 'identity',
+    'notes': 'instance',
+    'options-builder': 'instance',
+    'plans': 'none',
+    'progress': 'none',
+    'remittance': 'instance',
+    'shifts': 'identity',
+    'shortcuts': 'identity',
+    'tasks': 'identity',
+    'trading-brief': 'none',
+    'trading-market': 'none',
+    'trading-position': 'none',
+    'trading-rolling': 'none',
+    'x-feed': 'instance',
+}
 
 
 class PlacementTests(unittest.TestCase):
@@ -55,6 +75,22 @@ class PlacementTests(unittest.TestCase):
             self.assertTrue(set(spec['placement']) <= set(spec['surface']), path)
             actual[spec['id']] = spec['placement']
         self.assertEqual(actual, EXPECTED)
+
+    def test_every_card_declares_data_scope(self):
+        actual = {}
+        for path in sorted(MODULES.glob('*/manifest.json')):
+            spec = json.loads(path.read_text(encoding='utf-8'))
+            if spec.get('kind') != 'card':
+                continue
+            self.assertIn(spec.get('data_scope'), ('instance', 'identity', 'none'), path)
+            actual[spec['id']] = spec['data_scope']
+        self.assertEqual(actual, EXPECTED_SCOPE)
+
+    def test_catalog_exposes_data_scope(self):
+        cards = {item['key']: item for item in cs.registered_cards('overview', 'admin')}
+        self.assertEqual(cards['notes']['data_scope'], 'instance')
+        self.assertEqual(cards['tasks']['data_scope'], 'identity')
+        self.assertEqual(cards['trading-brief']['data_scope'], 'none')
 
     def test_overview_keeps_legacy_but_hides_operations_from_picker(self):
         cards = {item['key']: item for item in cs.registered_cards('overview', 'admin')}

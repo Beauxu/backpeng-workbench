@@ -28,5 +28,6 @@
   "icon": "plans",
   "placement": [
     "overview"
-  ]
+  ],
+  "data_scope": "none"
 }

@@ -29,5 +29,6 @@
   "icon": "materials",
   "placement": [
     "identity"
-  ]
+  ],
+  "data_scope": "identity"
 }

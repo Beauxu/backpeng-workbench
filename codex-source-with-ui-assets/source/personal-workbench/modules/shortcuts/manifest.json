@@ -29,5 +29,6 @@
   "icon": "shortcuts",
   "placement": [
     "identity"
-  ]
+  ],
+  "data_scope": "identity"
 }

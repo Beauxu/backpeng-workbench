@@ -208,6 +208,9 @@ def registered_cards(surface, role):
             placement = [value for value in placement if value in ALLOWED_SURFACES]
             if not placement or any(value not in surfaces for value in placement):
                 continue
+            data_scope = spec.get('data_scope', 'instance')
+            if data_scope not in ('instance', 'identity', 'none'):
+                data_scope = 'instance'
             if spec.get('admin_only') and role != 'admin':
                 continue
             size = spec.get('default_size') or {}
@@ -234,6 +237,7 @@ def registered_cards(surface, role):
                 'settings_defaults': _defaults_for(schema),
                 'views': spec.get('views') if isinstance(spec.get('views'), list) else [],
                 'placement': placement,
+                'data_scope': data_scope,
                 'legacy': False,
             })
         except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError):

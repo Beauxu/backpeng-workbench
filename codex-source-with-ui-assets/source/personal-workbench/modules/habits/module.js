@@ -23,6 +23,10 @@ function isScheduled(date, schedule) {
   return days.includes(date.getDay() === 0 ? 7 : date.getDay());
 }
 
+function habitEndpoint(ctx) {
+  return `/api/identities/${Number(ctx.identity.id)}/habits/${encodeURIComponent(ctx.instance.instance_id)}`;
+}
+
 export default {
   id: 'habits',
   apiVersion: 2,
@@ -54,7 +58,7 @@ export default {
     const blocksHost = root.querySelector('[data-habit-blocks]');
     const today = new Date();
     const todayKey = isoDate(today);
-    const endpoint = `/api/identities/${Number(ctx.identity.id)}/habits/${encodeURIComponent(ctx.instance.instance_id)}`;
+    const endpoint = habitEndpoint(ctx);
 
     function recentDays(count) {
       return Array.from({ length: count }, (_, index) => {
@@ -221,5 +225,21 @@ export default {
       },
       destroy() { disposed = true; },
     };
+  },
+
+  async exportData(ctx) {
+    const payload = await ctx.api(habitEndpoint(ctx));
+    const logs = payload?.logs || {};
+    return Object.keys(logs).length ? { logs } : null;
+  },
+
+  async importData(ctx, data) {
+    const logs = data?.logs;
+    if (!logs || typeof logs !== 'object' || !Object.keys(logs).length) return;
+    await ctx.api(habitEndpoint(ctx), 'PUT', { logs });
+  },
+
+  async clearData(ctx) {
+    await ctx.api(habitEndpoint(ctx), 'DELETE');
   },
 };

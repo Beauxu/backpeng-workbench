@@ -4,7 +4,7 @@ import { openModuleSettingsDialog } from '/module-settings.js';
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261211a';
+const ASSET_VERSION = '20261211b';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -208,6 +208,23 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     return defs.get(typeId);
   }
 
+  function moduleContext(definition, item) {
+    const instanceId = item.instance_id;
+    return {
+      api,
+      identity: context.identity,
+      instance: item,
+      config: item.config,
+      settings: item.config?.settings || {},
+      locale: context.locale || 'zh-CN',
+      escape,
+      toast: context.notify,
+      dataUrl: moduleDataUrl(instanceId),
+      icon: (name) => mcIcon(name),
+      updateSettings: (patch) => updateSettings(instanceId, patch),
+    };
+  }
+
   async function ensureStyle(definition) {
     if (!definition?.style || MODULE_STYLE_CACHE.has(definition.style)) return;
     MODULE_STYLE_CACHE.add(definition.style);
@@ -254,24 +271,9 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       if (definitionFor(node.item.type_id)?.entry) {
         const module = await import(withVersion(node.definition.entry));
         const plugin = module.default || module;
-        const instanceId = node.item.instance_id;
+        const ctx = moduleContext(node.definition, node.item);
         // 通用实例数据的读写地址由运行时算好，模块不要自己拼 URL：
         // 身份画布 → 身份作用域；总览等无身份画布 → overview 作用域。
-        const dataUrl = moduleDataUrl(instanceId);
-        const ctx = {
-          api,
-          identity: context.identity,
-          instance: node.item,
-          config: node.item.config,
-          settings: node.item.config?.settings || {},
-          locale: context.locale || 'zh-CN',
-          escape,
-          toast: context.notify,
-          dataUrl,
-          // 模块统一用 ctx.icon('refreshCw') 拿 Lucide SVG，别再用字符符号（⚙✎＋）
-          icon: (name) => mcIcon(name),
-          updateSettings: (patch) => updateSettings(instanceId, patch),
-        };
         const element = plugin.render ? plugin.render(ctx) : null;
         if (element) {
           content.replaceChildren(element);
@@ -460,13 +462,40 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     return true;
   }
 
+  async function readModuleData(node) {
+    if (typeof node.plugin?.exportData === 'function') {
+      return await node.plugin.exportData(moduleContext(node.definition, node.item));
+    }
+    const result = await api(moduleDataUrl(node.item.instance_id));
+    return result?.data ?? null;
+  }
+
+  async function clearModuleData(node) {
+    const jobs = [api(moduleDataUrl(node.item.instance_id), 'DELETE')];
+    if (typeof node.plugin?.clearData === 'function') {
+      jobs.push(node.plugin.clearData(moduleContext(node.definition, node.item)));
+    }
+    await Promise.all(jobs);
+  }
+
+  async function restoreModuleData(definition, item, data) {
+    if (definition?.data_scope !== 'instance') return;
+    const module = await import(withVersion(definition.entry));
+    const plugin = module.default || module;
+    if (typeof plugin.importData === 'function') {
+      await plugin.importData(moduleContext(definition, item), data);
+      return;
+    }
+    await api(moduleDataUrl(item.instance_id), 'PUT', { data });
+  }
+
   function archiveDate(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '';
     return date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
-  function removeModuleDialog(label, hasData, suggestedName) {
+  function removeModuleDialog(label, hasData, suggestedName, dataScope = 'instance') {
     return new Promise((resolve) => {
       const backdrop = document.createElement('div');
       backdrop.className = 'ms-backdrop mc-confirm';
@@ -481,15 +510,20 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       title.textContent = `移除「${label}」`;
       const note = document.createElement('p');
       note.className = 'mc-archive-note';
-      note.textContent = hasData
-        ? '这份模块有数据。你可以先保存一份带名字的副本，之后添加模块时载入；也可以直接清空。'
-        : '这个模块没有已保存的数据，移除后不能恢复。';
+      const canArchive = dataScope === 'instance' && hasData;
+      note.textContent = dataScope === 'identity'
+        ? '这个模块直接使用身份数据，移除模块不会删除数据，重新添加后仍会读回。'
+        : dataScope === 'none'
+          ? '这个模块是只读视图，没有需要保留的数据，移除后不会影响其它模块。'
+          : hasData
+            ? '这份模块有数据。你可以先保存一份带名字的副本，之后添加模块时载入；也可以直接清空。'
+            : '这个模块还没有实例数据，移除后没有可恢复的内容。';
       body.append(title, note);
 
       let keepRadio = null;
       let clearRadio = null;
       let nameInput = null;
-      if (hasData) {
+      if (canArchive) {
         const options = document.createElement('div');
         options.className = 'mc-archive-options';
         const radioName = `mc-archive-mode-${Date.now()}`;
@@ -555,8 +589,8 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       cancel.textContent = '取消';
       const ok = document.createElement('button');
       ok.type = 'button';
-      ok.className = hasData ? 'ms-primary' : 'ms-danger';
-      ok.textContent = hasData ? '移除模块' : '移除';
+      ok.className = canArchive ? 'ms-primary' : 'ms-danger';
+      ok.textContent = canArchive ? '移除模块' : '移除';
       actions.append(cancel, ok);
       body.append(actions);
       dialog.append(body);
@@ -569,7 +603,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
         if (focusBack) setTimeout(() => nameInput?.focus(), 0);
       };
       const submit = () => {
-        if (hasData && keepRadio.checked) {
+        if (canArchive && keepRadio.checked) {
           const name = nameInput.value.trim();
           if (!name) {
             nameInput.classList.add('is-error');
@@ -579,7 +613,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
           close({ mode: 'keep', name });
           return;
         }
-        close(hasData ? { mode: 'clear' } : { mode: 'remove' });
+        close(canArchive ? { mode: 'clear' } : { mode: 'remove' });
       };
       const onKey = (event) => {
         if (event.key === 'Escape') close(null);
@@ -593,7 +627,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       backdrop.addEventListener('click', (event) => { if (event.target === backdrop) close(null); });
       document.addEventListener('keydown', onKey);
       document.body.append(backdrop);
-      setTimeout(() => { if (hasData) nameInput.focus(); else ok.focus(); }, 30);
+      setTimeout(() => { if (canArchive) nameInput.focus(); else ok.focus(); }, 30);
     });
   }
 
@@ -796,7 +830,9 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
 
   async function addWithArchiveChoice(definition) {
     if (!archivesReady) await refreshArchives();
-    const available = archives.filter((item) => item.module_type === definition.type_id);
+    const available = definition.data_scope === 'instance'
+      ? archives.filter((item) => item.module_type === definition.type_id)
+      : [];
     if (!available.length) { await addDefinition(definition); return; }
     const picked = await chooseArchiveDialog(definition, available);
     if (!picked) return;
@@ -840,12 +876,12 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     // otherwise the module could read an empty instance and overwrite it.
     const saved = await persist('已添加', { deferRender: Boolean(archiveId) });
     if (!saved) return;
-    if (archiveId) {
+    if (archiveId && definition.data_scope === 'instance') {
       try {
         const result = await api(`/api/module-archives/${encodeURIComponent(archiveId)}`);
         const archive = result?.archive;
         if (!archive) throw new Error('保留数据不存在');
-        await api(moduleDataUrl(item.instance_id), 'PUT', { data: archive.data });
+        await restoreModuleData(definition, item, archive.data);
         setStatus(`已添加并载入「${archive.name}」`);
       } catch (error) {
         setStatus(`已添加，但保留数据载入失败：${error.message || '请稍后重试'}`, true);
@@ -971,18 +1007,20 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     const node = nodes.get(id);
     if (!node) return;
     const label = node.item.config?.label || node.definition?.name || '这个模块';
+    const dataScope = node.definition?.data_scope || 'instance';
     let stored = null;
-    try {
-      const result = await api(moduleDataUrl(id));
-      stored = result?.data ?? null;
-    } catch (error) {
-      setStatus(`读取模块数据失败：${error.message || '请稍后重试'}`, true);
-      return;
+    if (dataScope === 'instance') {
+      try {
+        stored = await readModuleData(node);
+      } catch (error) {
+        setStatus(`读取模块数据失败：${error.message || '请稍后重试'}`, true);
+        return;
+      }
     }
-    const canPreserve = hasStoredData(stored);
+    const canPreserve = dataScope === 'instance' && hasStoredData(stored);
     const now = new Date();
     const dateLabel = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const choice = await removeModuleDialog(label, canPreserve, `${label} · ${dateLabel}`);
+    const choice = await removeModuleDialog(label, canPreserve, `${label} · ${dateLabel}`, dataScope);
     if (!choice) return;
 
     let createdArchive = null;
@@ -1006,7 +1044,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       }
     } else if (choice.mode === 'clear' && canPreserve) {
       try {
-        await api(moduleDataUrl(id), 'DELETE');
+        await clearModuleData(node);
       } catch (error) {
         setStatus(`清空数据失败：${error.message || '请稍后重试'}`, true);
         return;

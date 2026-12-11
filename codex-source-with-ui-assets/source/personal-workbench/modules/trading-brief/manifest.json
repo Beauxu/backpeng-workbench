@@ -29,5 +29,6 @@
   "icon": "pulse",
   "placement": [
     "overview"
-  ]
+  ],
+  "data_scope": "none"
 }

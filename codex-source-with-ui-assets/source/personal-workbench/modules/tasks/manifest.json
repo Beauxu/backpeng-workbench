@@ -52,5 +52,6 @@
   "icon": "tasks",
   "placement": [
     "identity"
-  ]
+  ],
+  "data_scope": "identity"
 }

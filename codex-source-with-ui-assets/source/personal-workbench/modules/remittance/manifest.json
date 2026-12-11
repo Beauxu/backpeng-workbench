@@ -20,5 +20,6 @@
   "launcher": true,
   "placement": [
     "toolbox"
-  ]
+  ],
+  "data_scope": "instance"
 }

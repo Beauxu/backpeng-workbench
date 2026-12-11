@@ -2964,6 +2964,18 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(400, "Invalid habit module.")
                 return
             self.check_habit(identity_id, instance_id, data)
+        elif path.startswith('/api/identities/') and '/habits/' in path:
+            try:
+                parts = path.strip('/').split('/')
+                # api / identities / <id> / habits / <instance_id>
+                if len(parts) != 5:
+                    raise ValueError
+                identity_id = int(parts[2])
+                instance_id = urllib.parse.unquote(parts[4])
+            except (TypeError, ValueError):
+                self.send_error_json(400, "Invalid habit module.")
+                return
+            self.put_habit_logs(identity_id, instance_id, data)
         elif path.startswith('/api/identities/') and '/module-data/' in path:
             try:
                 parts = path.strip('/').split('/')
@@ -3044,6 +3056,19 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_json(200, _hand_forget_device(device_id))
             except Exception as exc:
                 self.send_error_json(400, str(exc))
+            return
+        if path.startswith('/api/identities/') and '/habits/' in path:
+            try:
+                parts = path.strip('/').split('/')
+                # api / identities / <id> / habits / <instance_id>
+                if len(parts) != 5:
+                    raise ValueError
+                identity_id = int(parts[2])
+                instance_id = urllib.parse.unquote(parts[4])
+            except (TypeError, ValueError):
+                self.send_error_json(400, "Invalid habit module.")
+                return
+            self.delete_habit_logs(identity_id, instance_id)
             return
         if path.startswith('/api/identities/') and '/module-data/' in path:
             try:
@@ -4061,6 +4086,67 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error_json(404, str(exc))
             return
         self.send_json(200, payload)
+
+    def put_habit_logs(self, identity_id: int, instance_id: str, data: dict):
+        logs = data.get("logs")
+        if not isinstance(logs, dict):
+            self.send_error_json(400, "Missing habit logs.")
+            return
+        if len(logs) > 730:
+            self.send_error_json(400, "Too many habit log entries.")
+            return
+        clean = []
+        for raw_date, entry in logs.items():
+            try:
+                log_date = date.fromisoformat(str(raw_date))
+            except ValueError:
+                self.send_error_json(400, "Invalid habit log date.")
+                return
+            if log_date > date.today():
+                self.send_error_json(400, "Cannot restore a future habit log.")
+                return
+            if isinstance(entry, dict):
+                value = 1 if entry.get("value") else 0
+                note = str(entry.get("note") or "")[:500]
+            else:
+                value = 1 if entry else 0
+                note = ""
+            clean.append((log_date.isoformat(), value, note))
+        try:
+            with db_connect() as conn:
+                self._habit_instance(conn, identity_id, instance_id)
+                now = utc_now()
+                for log_date, value, note in clean:
+                    if value:
+                        conn.execute(
+                            "INSERT INTO habit_logs(identity_id,instance_id,log_date,value,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?) "
+                            "ON CONFLICT(identity_id,instance_id,log_date) DO UPDATE SET value=excluded.value,note=excluded.note,updated_at=excluded.updated_at",
+                            (identity_id, instance_id, log_date, 1, note, now, now),
+                        )
+                    else:
+                        conn.execute(
+                            "DELETE FROM habit_logs WHERE identity_id=? AND instance_id=? AND log_date=?",
+                            (identity_id, instance_id, log_date),
+                        )
+                item = self._habit_instance(conn, identity_id, instance_id)
+                payload = self._habit_payload(conn, identity_id, item, date.today() - timedelta(days=365), date.today())
+        except LookupError as exc:
+            self.send_error_json(404, str(exc))
+            return
+        self.send_json(200, payload)
+
+    def delete_habit_logs(self, identity_id: int, instance_id: str):
+        try:
+            with db_connect() as conn:
+                self._habit_instance(conn, identity_id, instance_id)
+                cursor = conn.execute(
+                    "DELETE FROM habit_logs WHERE identity_id=? AND instance_id=?",
+                    (identity_id, instance_id),
+                )
+        except LookupError as exc:
+            self.send_error_json(404, str(exc))
+            return
+        self.send_json(200, {"ok": True, "deleted": bool(cursor.rowcount)})
 
     def create_task(self, data: dict):
         with db_connect() as conn:

@@ -19,5 +19,6 @@
   "icon": "rolling",
   "placement": [
     "identity"
-  ]
+  ],
+  "data_scope": "none"
 }

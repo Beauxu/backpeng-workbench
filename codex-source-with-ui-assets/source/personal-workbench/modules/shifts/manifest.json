@@ -20,5 +20,6 @@
   "icon": "plans",
   "placement": [
     "identity"
-  ]
+  ],
+  "data_scope": "identity"
 }
