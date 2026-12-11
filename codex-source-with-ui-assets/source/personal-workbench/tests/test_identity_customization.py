@@ -23,10 +23,14 @@ class IdentityOrderHelperTest(unittest.TestCase):
         ordered = workbench_server.order_identity_rows(rows, json.dumps([99, "2", True, 1]))
         self.assertEqual([row["id"] for row in ordered], [2, 1])
 
-    def test_identity_icon_accepts_slug_only(self):
+    def test_identity_icon_accepts_slug_or_processed_image(self):
         self.assertEqual(workbench_server.normalize_identity_icon(" Book "), "book")
+        image = "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJQBOgCHwAP7+4AAAAA=="
+        self.assertEqual(workbench_server.normalize_identity_icon(image), image)
         self.assertIsNone(workbench_server.normalize_identity_icon("book icon"))
         self.assertIsNone(workbench_server.normalize_identity_icon("<svg>"))
+        self.assertIsNone(workbench_server.normalize_identity_icon("data:image/svg+xml;base64,PHN2Zz4="))
+        self.assertIsNone(workbench_server.normalize_identity_icon("data:image/png;base64," + "A" * (512 * 1024)))
 
 
 class IdentityOrderSettingsTest(unittest.TestCase):

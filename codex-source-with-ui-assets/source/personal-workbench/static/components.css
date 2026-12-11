@@ -1169,10 +1169,30 @@ html[data-wb-theme="night"] #mainContent .identity-module small { color: var(--w
   border-color: var(--wb-accent); background: #fcf7f0; color: #d19d50;
   box-shadow: 0 0 0 3px rgb(225 179 109 / 20%);
 }
+.identity-upload-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 9px; }
+.identity-upload-button {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
+  border: 1px dashed #e3cfb3; border-radius: 9px; background: #fffdf9;
+  color: #a87838; font-size: 12px; cursor: pointer; user-select: none;
+  transition: border-color .15s, background .15s;
+}
+.identity-upload-button:hover { border-color: var(--wb-accent); background: #fcf7f0; }
+.identity-upload-button.has-image { border-style: solid; border-color: var(--wb-accent); }
+.identity-upload-button.is-busy { opacity: .65; pointer-events: none; }
+.identity-upload-visual { display: grid; place-items: center; width: 20px; height: 20px; }
+.identity-upload-visual svg { width: 16px; height: 16px; }
+.identity-upload-visual img { width: 20px; height: 20px; border-radius: 6px; object-fit: cover; display: block; }
+.identity-upload-note { color: var(--wb-muted); font-size: 11px; line-height: 1.45; }
+.identity-uploaded-icon { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; display: block; }
+.identity-mini-icon > .identity-uploaded-icon,
+.identity-hero-icon > .identity-uploaded-icon,
+.plan-icon > .identity-uploaded-icon { width: 100%; height: 100%; border-radius: inherit; }
+.identity-tag .identity-uploaded-icon { width: 15px; height: 15px; }
 .identity-nav-item[draggable="true"] { cursor: grab; user-select: none; }
 .identity-nav-item[draggable="true"]:active { cursor: grabbing; }
 .identity-nav-item.is-dragging { opacity: .38; background: #fcf7f0; }
 html[data-wb-theme="night"] .identity-icon-choice { background: #221f1c; color: var(--wb-muted); }
+html[data-wb-theme="night"] .identity-upload-button { background: #221f1c; border-color: #4a4034; color: #e6bd80; }
 html[data-wb-theme="night"] .identity-icon-choice:hover,
 html[data-wb-theme="night"] .identity-icon-choice.selected { background: #2b2622; color: #e6bd80; }
 

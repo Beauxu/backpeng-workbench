@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261211c';
+  const ASSET_VERSION = '20261211f';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -375,6 +375,16 @@
     es: {dragHint:'Arrastra para reordenar las identidades',color:'Color de la identidad',icon:'Icono de la identidad',iconHint:'Elige un icono para la barra lateral, las etiquetas y la página de la identidad.',orderSaved:'Orden de identidades guardado.',orderFailed:'No se pudo guardar el orden. Se ha restaurado.'},
     de: {dragHint:'Ziehen, um Bereiche zu sortieren',color:'Farbe des Bereichs',icon:'Symbol des Bereichs',iconHint:'Wähle ein Symbol für Seitenleiste, Tags und Bereichsseite.',orderSaved:'Reihenfolge gespeichert.',orderFailed:'Reihenfolge konnte nicht gespeichert werden. Wiederhergestellt.'}
   };
+  const IDENTITY_UPLOAD_COPY = {
+    'zh-CN': {uploadIcon:'上传图片',changeIcon:'更换图片',uploadHint:'支持 JPG、PNG、WebP；自动居中裁剪成 128×128 图标。',uploading:'正在处理…',uploadFailed:'图片处理失败，请换一张。'},
+    en: {uploadIcon:'Upload image',changeIcon:'Change image',uploadHint:'JPG, PNG or WebP; automatically centre-cropped to a 128×128 icon.',uploading:'Processing…',uploadFailed:'Could not process the image. Try another one.'},
+    ja: {uploadIcon:'画像をアップロード',changeIcon:'画像を変更',uploadHint:'JPG・PNG・WebP 対応。自動で中央切り抜きして 128×128 にします。',uploading:'処理中…',uploadFailed:'画像を処理できませんでした。別の画像を選んでください。'},
+    ko: {uploadIcon:'이미지 업로드',changeIcon:'이미지 변경',uploadHint:'JPG, PNG, WebP 지원. 자동으로 가운데를 잘라 128×128로 만듭니다.',uploading:'처리 중…',uploadFailed:'이미지를 처리하지 못했어요. 다른 이미지를 선택하세요.'},
+    fr: {uploadIcon:'Importer une image',changeIcon:'Changer d’image',uploadHint:'JPG, PNG ou WebP ; recadrage centré automatique en 128×128.',uploading:'Traitement…',uploadFailed:'Impossible de traiter l’image. Essayez-en une autre.'},
+    es: {uploadIcon:'Subir imagen',changeIcon:'Cambiar imagen',uploadHint:'JPG, PNG o WebP; recorte centrado automático a 128×128.',uploading:'Procesando…',uploadFailed:'No se pudo procesar la imagen. Prueba con otra.'},
+    de: {uploadIcon:'Bild hochladen',changeIcon:'Bild ändern',uploadHint:'JPG, PNG oder WebP; automatisch mittig auf 128×128 zugeschnitten.',uploading:'Wird verarbeitet…',uploadFailed:'Bild konnte nicht verarbeitet werden. Wähle ein anderes.'}
+  };
+  Object.entries(IDENTITY_UPLOAD_COPY).forEach(([lang,copy])=>Object.assign(IDENTITY_UI_COPY[lang],copy));
   const identityUi = key => (IDENTITY_UI_COPY[state.data?.language] || IDENTITY_UI_COPY['zh-CN'])[key] || IDENTITY_UI_COPY['zh-CN'][key];
   const identityTerm = (item,key) => IDENTITY_TERMS[state.data?.language || 'zh-CN']?.[item?.module_id]?.[key] || t(key);
   const IDENTITY_DELETE_COPY = {
@@ -394,6 +404,8 @@
   };
   const identityAction = (item,action,fallback) => IDENTITY_ACTION_COPY[state.data?.language || 'zh-CN']?.[item?.module_id]?.[action] || fallback;
   const icon = (name, extra='') => `<svg ${extra} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.ai}</svg>`;
+  const IDENTITY_ICON_DATA_RE = /^data:image\/(?:png|jpeg|webp);base64,/i;
+  const isUploadedIdentityIcon = value => IDENTITY_ICON_DATA_RE.test(String(value||''));
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const locale = () => ({'zh-CN':'zh-CN',en:'en-US',ja:'ja-JP',ko:'ko-KR',fr:'fr-FR',es:'es-ES',de:'de-DE'}[state.data?.language || 'zh-CN']);
   const identity = id => state.data?.identities.find(x => Number(x.id) === Number(id));
@@ -605,8 +617,48 @@
     }
   }
   function iconName(identityRow) {
-    const name=String(identityRow?.icon||'spark').trim().toLowerCase();
+    const raw=String(identityRow?.icon||'spark').trim();
+    if(isUploadedIdentityIcon(raw)) return raw;
+    const name=raw.toLowerCase();
     return name==='spark' || Object.prototype.hasOwnProperty.call(ICONS,name) ? name : 'spark';
+  }
+  function identityIconMarkup(identityRow) {
+    const value=iconName(identityRow);
+    return isUploadedIdentityIcon(value) ? `<img class="identity-uploaded-icon" src="${esc(value)}" alt="">` : icon(value);
+  }
+  const IDENTITY_ICON_SIZE=128;
+  function loadIdentityImage(file) {
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>{
+        const image=new Image();
+        image.onload=()=>resolve(image);
+        image.onerror=()=>reject(new Error('image load failed'));
+        image.src=String(reader.result||'');
+      };
+      reader.onerror=()=>reject(new Error('image read failed'));
+      reader.readAsDataURL(file);
+    });
+  }
+  async function makeIdentityIcon(file) {
+    if(!['image/png','image/jpeg','image/webp','image/gif','image/avif'].includes(file.type))throw new Error('unsupported image');
+    if(file.size>15*1024*1024)throw new Error('image too large');
+    const image=await loadIdentityImage(file);
+    const size=IDENTITY_ICON_SIZE;
+    const canvas=document.createElement('canvas'); canvas.width=size; canvas.height=size;
+    const context=canvas.getContext('2d');
+    if(!context){image.close?.();throw new Error('canvas unavailable');}
+    const scale=Math.max(size/image.width,size/image.height);
+    const width=Math.max(1,Math.round(image.width*scale));
+    const height=Math.max(1,Math.round(image.height*scale));
+    context.imageSmoothingEnabled=true; context.imageSmoothingQuality='high';
+    context.drawImage(image,Math.round((size-width)/2),Math.round((size-height)/2),width,height);
+    image.close?.();
+    let data=canvas.toDataURL('image/webp',0.86);
+    if(!data.startsWith('data:image/webp'))data=canvas.toDataURL('image/png');
+    if(data.length>500*1024)data=canvas.toDataURL('image/jpeg',0.78);
+    if(data.length>512*1024)throw new Error('processed image too large');
+    return data;
   }
   // Preset palette names keep their hand-tuned CSS pairs; anything else is a
   // user-picked #rrggbb carried on --identity-accent and toned via color-mix.
@@ -650,7 +702,7 @@
   }
   function identityTag(id) {
     const item=identity(id); if (!item) return '';
-    const color=colorOf(item); return `<span class="identity-tag ${color}${colorClass(item)}">${icon(iconName(item))}<span>${esc(item.name)}</span></span>`;
+    const color=colorOf(item); return `<span class="identity-tag ${color}${colorClass(item)}">${identityIconMarkup(item)}<span>${esc(item.name)}</span></span>`;
   }
   function dueLabel(value) {
     if (!value) return '';
@@ -679,7 +731,7 @@
     holder.innerHTML=state.data.identities.map(item=>{
       const active=state.route.kind==='identity'&&Number(state.route.id)===Number(item.id);
       const color=colorOf(item); const pending=state.data.tasks.filter(x=>Number(x.identity_id)===Number(item.id)&&!x.done).length;
-      return `<button class="nav-item identity-nav-item ${active?'active':''}" draggable="true" title="${esc(identityUi('dragHint'))}" data-identity-route="${Number(item.id)}"><span class="identity-mini-icon ${color}${colorClass(item)}">${icon(iconName(item))}</span><span class="identity-nav-name">${esc(item.name)}</span>${pending?`<span class="nav-count">${pending}</span>`:''}</button>`;
+      return `<button class="nav-item identity-nav-item ${active?'active':''}" draggable="true" title="${esc(identityUi('dragHint'))}" data-identity-route="${Number(item.id)}"><span class="identity-mini-icon ${color}${colorClass(item)}">${identityIconMarkup(item)}</span><span class="identity-nav-name">${esc(item.name)}</span>${pending?`<span class="nav-count">${pending}</span>`:''}</button>`;
     }).join('');
     const overview=$('#overviewNav'); overview.classList.toggle('active',state.route.kind==='overview');
     $('#hermesNav').classList.toggle('active',state.route.kind==='hermes');
@@ -892,7 +944,7 @@
   function planCard(item) {
     const s=getStats(item); const color=colorOf(item);
     return `<article class="plan-card" data-open-identity="${item.id}" tabindex="0" role="button" aria-label="${esc(t('openIdentity'))}: ${esc(item.name)}">
-      <div class="plan-top"><span class="plan-icon ${color}${colorClass(item)}">${icon(iconName(item))}</span><div><div class="plan-name">${esc(item.name)}</div><div class="plan-desc">${esc(item.description||t('noDescription'))}</div></div><span class="plan-arrow">${icon('chevron')}</span></div>
+      <div class="plan-top"><span class="plan-icon ${color}${colorClass(item)}">${identityIconMarkup(item)}</span><div><div class="plan-name">${esc(item.name)}</div><div class="plan-desc">${esc(item.description||t('noDescription'))}</div></div><span class="plan-arrow">${icon('chevron')}</span></div>
       <div class="plan-metrics"><div class="plan-metric"><span>${esc(t('weekPlan'))}</span><strong>${s.weekly.length||0}</strong></div><div class="plan-metric"><span>${esc(t('completed'))}</span><strong>${s.completed}</strong></div><div class="plan-metric"><span>${esc(t('remaining'))}</span><strong>${s.open}</strong></div></div>
       <div class="plan-progress"><div class="progress-line"><progress class="native-progress" max="100" value="${s.progress}">${s.progress}%</progress></div><span class="plan-percent">${s.progress}%</span></div>
     </article>`;
@@ -960,7 +1012,7 @@
     else if(state.identityFilter==='done') tasks=tasks.filter(x=>x.done);
     const color=colorOf(item); const visible=state.identityShowAll?tasks:tasks.slice(0,3);
     const terms=key=>identityTerm(item,key);
-    return `<div class="identity-page-head learner-page-head"><span class="identity-hero-icon ${color}${colorClass(item)}">${icon(iconName(item))}</span><div><h1>${esc(item.name)}</h1>${item.description?`<p>${esc(item.description)}</p>`:''}</div><div class="page-actions"><button class="button" id="editIdentityBtn">${icon('edit')}${esc(t('edit'))}</button><button class="button primary" id="identityAddTask">${icon('plus')}${esc(terms('addTask'))}</button></div></div>
+    return `<div class="identity-page-head learner-page-head"><span class="identity-hero-icon ${color}${colorClass(item)}">${identityIconMarkup(item)}</span><div><h1>${esc(item.name)}</h1>${item.description?`<p>${esc(item.description)}</p>`:''}</div><div class="page-actions"><button class="button" id="editIdentityBtn">${icon('edit')}${esc(t('edit'))}</button><button class="button primary" id="identityAddTask">${icon('plus')}${esc(terms('addTask'))}</button></div></div>
       <section class="card learner-progress-card"><div class="section-heading"><span class="section-heading-icon">${icon('chart')}</span><h2>${esc(terms('weekPlan'))}</h2><span class="heading-spacer"></span><span class="learner-progress-summary">${s.progress}% ${esc(terms('progress'))}</span></div><div class="learner-plan-metrics"><div class="learner-plan-metric"><span>${esc(terms('weeklyGoal'))}</span><strong>${s.goal}</strong></div><div class="learner-plan-metric"><span>${esc(t('completed'))}</span><strong>${s.completed}</strong></div><div class="learner-plan-metric"><span>${esc(terms('remaining'))}</span><strong>${s.open}</strong></div></div><div class="plan-progress"><div class="progress-line"><progress class="native-progress" max="100" value="${s.progress}">${s.progress}%</progress></div><span class="plan-percent">${s.progress}%</span></div><p class="learner-goal-hint">${esc(terms('weeklyGoalHint'))}</p></section>
       <section class="card identity-tasks-card learner-arrangements-card"><div class="section-heading"><span class="section-heading-icon">${icon('doc')}</span><h2>${esc(terms('allTasks'))}</h2><span class="section-count">${tasks.length}</span><div class="filter-pills"><button class="filter-pill ${state.identityFilter==='open'?'active':''}" data-identity-filter="open">${esc(terms('openTasks'))}</button><button class="filter-pill ${state.identityFilter==='done'?'active':''}" data-identity-filter="done">${esc(terms('completedTasks'))}</button><button class="filter-pill ${state.identityFilter==='all'?'active':''}" data-identity-filter="all">${esc(t('all'))}</button></div></div><div class="task-list">${taskRows(visible,{empty:terms('noTasks')})}</div>${tasks.length>3?`<button class="tasks-more learner-tasks-more" id="learnerExpandTasks">${esc(state.identityShowAll?terms('showLess'):terms('showMore'))} ${icon(state.identityShowAll?'arrow':'chevron')}</button>`:''}</section>`;
   }
@@ -970,7 +1022,7 @@
     if(state.identityFilter==='open') tasks=tasks.filter(x=>!x.done);
     else if(state.identityFilter==='done') tasks=tasks.filter(x=>x.done);
     const color=colorOf(item); const terms=key=>identityTerm(item,key);
-    return `<div class="identity-page-head"><span class="identity-hero-icon ${color}${colorClass(item)}">${icon(iconName(item))}</span><div><h1>${esc(item.name)}</h1>${item.description?`<p>${esc(item.description)}</p>`:''}</div><div class="page-actions"><button class="button" id="editIdentityBtn">${icon('edit')}${esc(t('edit'))}</button><button class="button primary" id="identityAddTask">${icon('plus')}${esc(terms('addTask'))}</button></div></div>
+    return `<div class="identity-page-head"><span class="identity-hero-icon ${color}${colorClass(item)}">${identityIconMarkup(item)}</span><div><h1>${esc(item.name)}</h1>${item.description?`<p>${esc(item.description)}</p>`:''}</div><div class="page-actions"><button class="button" id="editIdentityBtn">${icon('edit')}${esc(t('edit'))}</button><button class="button primary" id="identityAddTask">${icon('plus')}${esc(terms('addTask'))}</button></div></div>
       <div class="identity-stats"><div class="stat-card"><div class="stat-label">${esc(terms('weekPlan'))}</div><div class="stat-number">${s.weekly.length}</div><div class="stat-caption">${esc(terms('weeklyGoal'))}: ${s.goal}</div></div><div class="stat-card"><div class="stat-label">${esc(t('completed'))}</div><div class="stat-number">${s.completed}</div><div class="stat-caption">${s.progress}% ${esc(terms('progress'))}</div></div><div class="stat-card"><div class="stat-label">${esc(terms('remaining'))}</div><div class="stat-number">${s.open}</div><div class="stat-caption">${esc(terms('taskCount'))}</div></div></div>
       <div class="identity-detail-grid"><section class="card identity-tasks-card"><div class="section-heading"><span class="section-heading-icon">${icon('doc')}</span><h2>${esc(terms('allTasks'))}</h2><div class="filter-pills"><button class="filter-pill ${state.identityFilter==='open'?'active':''}" data-identity-filter="open">${esc(terms('openTasks'))}</button><button class="filter-pill ${state.identityFilter==='done'?'active':''}" data-identity-filter="done">${esc(terms('completedTasks'))}</button><button class="filter-pill ${state.identityFilter==='all'?'active':''}" data-identity-filter="all">${esc(t('all'))}</button></div></div><div class="task-list">${taskRows(tasks,{empty:terms('noTasks')})}</div></section><aside class="card identity-side-card"><h3>${esc(terms('weekPlan'))}</h3><div class="plan-metrics"><div class="plan-metric"><span>${esc(terms('weeklyGoal'))}</span><strong>${s.goal}</strong></div><div class="plan-metric"><span>${esc(t('completed'))}</span><strong>${s.completed}</strong></div><div class="plan-metric"><span>${esc(terms('remaining'))}</span><strong>${s.open}</strong></div></div><div class="plan-progress"><div class="progress-line"><progress class="native-progress" max="100" value="${s.progress}">${s.progress}%</progress></div><span class="plan-percent">${s.progress}%</span></div><div class="focus-empty progress-note">${s.open?`${esc(terms('remaining'))}: ${s.open} · ${esc(terms('progress'))}: ${s.progress}%`:esc(t('summaryClear'))}</div></aside></div>`;
   }
@@ -1339,7 +1391,7 @@
     const editing=Boolean(item);
     let selectedColor=identityColorValue(item);
     let selectedIcon=iconName(item);
-    openModal(`<div class="modal-header"><div><h2>${esc(editing?t('editIdentity'):t('newIdentity'))}</h2><p>${esc(t('identityDetails'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="identityForm"><div class="form-field"><label class="field-label" for="identityNameInput">${esc(t('identityName'))}</label><input id="identityNameInput" name="name" class="text-input" maxlength="40" required value="${esc(item?.name||'')}" placeholder="${esc(t('identityRequired'))}"></div><div class="form-field"><label class="field-label">${esc(identityUi('color'))}</label><div class="identity-color-picker" id="identityColorPicker"><div class="identity-swatches">${IDENTITY_PRESETS.map(name=>`<button type="button" class="identity-swatch identity-swatch-${name}${selectedColor===name?' selected':''}" data-swatch="${name}" aria-label="${name}" ${selectedColor===name?'aria-pressed="true"':''}></button>`).join('')}<label class="identity-swatch identity-swatch-custom${selectedColor.startsWith('#')?' selected':''}" title="${esc(t('customColor'))}"><input type="color" id="identityColorInput" value="${selectedColor.startsWith('#')?selectedColor:'#e1b36d'}"></label></div><div class="field-hint">${esc(t('identityColorHint'))}</div></div></div><div class="form-field"><label class="field-label">${esc(identityUi('icon'))}</label><div class="identity-icon-picker" id="identityIconPicker" role="group" aria-label="${esc(identityUi('icon'))}">${IDENTITY_ICON_CHOICES.map(name=>`<button type="button" class="identity-icon-choice${selectedIcon===name?' selected':''}" data-icon="${name}" title="${esc(identityIconLabel(name))}" aria-label="${esc(identityIconLabel(name))}" aria-pressed="${selectedIcon===name?'true':'false'}">${icon(name)}</button>`).join('')}</div><div class="field-hint">${esc(identityUi('iconHint'))}</div></div><div class="form-field"><label class="field-label" for="identityDescInput">${esc(t('description'))}</label><textarea id="identityDescInput" name="description" class="textarea-input" maxlength="160">${esc(item?.description||'')}</textarea></div><p class="form-error" id="identityFormError"></p><div class="modal-footer split">${editing?`<button type="button" class="button danger" id="deleteIdentityBtn">${icon('trash')}${esc(t('delete'))}</button>`:''}<div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></div></form>`,true);
+    openModal(`<div class="modal-header"><div><h2>${esc(editing?t('editIdentity'):t('newIdentity'))}</h2><p>${esc(t('identityDetails'))}</p></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><form id="identityForm"><div class="form-field"><label class="field-label" for="identityNameInput">${esc(t('identityName'))}</label><input id="identityNameInput" name="name" class="text-input" maxlength="40" required value="${esc(item?.name||'')}" placeholder="${esc(t('identityRequired'))}"></div><div class="form-field"><label class="field-label">${esc(identityUi('color'))}</label><div class="identity-color-picker" id="identityColorPicker"><div class="identity-swatches">${IDENTITY_PRESETS.map(name=>`<button type="button" class="identity-swatch identity-swatch-${name}${selectedColor===name?' selected':''}" data-swatch="${name}" aria-label="${name}" ${selectedColor===name?'aria-pressed="true"':''}></button>`).join('')}<label class="identity-swatch identity-swatch-custom${selectedColor.startsWith('#')?' selected':''}" title="${esc(t('customColor'))}"><input type="color" id="identityColorInput" value="${selectedColor.startsWith('#')?selectedColor:'#e1b36d'}"></label></div><div class="field-hint">${esc(t('identityColorHint'))}</div></div></div><div class="form-field"><label class="field-label">${esc(identityUi('icon'))}</label><div class="identity-icon-picker" id="identityIconPicker" role="group" aria-label="${esc(identityUi('icon'))}">${IDENTITY_ICON_CHOICES.map(name=>`<button type="button" class="identity-icon-choice${selectedIcon===name?' selected':''}" data-icon="${name}" title="${esc(identityIconLabel(name))}" aria-label="${esc(identityIconLabel(name))}" aria-pressed="${selectedIcon===name?'true':'false'}">${icon(name)}</button>`).join('')}</div><div class="identity-upload-row"><label class="identity-upload-button${isUploadedIdentityIcon(selectedIcon)?' has-image':''}" aria-label="${esc(isUploadedIdentityIcon(selectedIcon)?identityUi('changeIcon'):identityUi('uploadIcon'))}"><span class="identity-upload-visual">${isUploadedIdentityIcon(selectedIcon)?`<img src="${esc(selectedIcon)}" alt="">`:icon('plus')}</span><span class="identity-upload-label">${esc(isUploadedIdentityIcon(selectedIcon)?identityUi('changeIcon'):identityUi('uploadIcon'))}</span><input type="file" id="identityIconUpload" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden></label><span class="identity-upload-note">${esc(identityUi('uploadHint'))}</span></div><div class="field-hint">${esc(identityUi('iconHint'))}</div></div><div class="form-field"><label class="field-label" for="identityDescInput">${esc(t('description'))}</label><textarea id="identityDescInput" name="description" class="textarea-input" maxlength="160">${esc(item?.description||'')}</textarea></div><p class="form-error" id="identityFormError"></p><div class="modal-footer split">${editing?`<button type="button" class="button danger" id="deleteIdentityBtn">${icon('trash')}${esc(t('delete'))}</button>`:''}<div class="modal-footer"><button type="button" class="button" data-modal-close>${esc(t('cancel'))}</button><button type="submit" class="button primary">${esc(t('save'))}</button></div></div></form>`,true);
     $('#identityColorPicker').addEventListener('click',e=>{
       const swatch=e.target.closest('[data-swatch]'); if(!swatch)return;
       selectedColor=swatch.dataset.swatch;
@@ -1367,6 +1419,35 @@
         el.classList.toggle('selected',on);
         el.setAttribute('aria-pressed',on?'true':'false');
       });
+      const upload=$('.identity-upload-button');
+      if(upload){
+        upload.classList.remove('has-image');
+        upload.setAttribute('aria-label',identityUi('uploadIcon'));
+        $('.identity-upload-visual',upload).innerHTML=icon('plus');
+        $('.identity-upload-label',upload).textContent=identityUi('uploadIcon');
+      }
+    });
+    $('#identityIconUpload').addEventListener('change',async event=>{
+      const file=event.target.files?.[0]; if(!file)return;
+      event.target.value='';
+      const button=$('.identity-upload-button'); if(!button)return;
+      const label=$('.identity-upload-label',button); const visual=$('.identity-upload-visual',button);
+      button.classList.add('is-busy'); button.setAttribute('aria-busy','true');
+      event.target.disabled=true;
+      if(label)label.textContent=identityUi('uploading');
+      try {
+        selectedIcon=await makeIdentityIcon(file);
+        $$('#identityIconPicker .identity-icon-choice').forEach(el=>{el.classList.remove('selected');el.setAttribute('aria-pressed','false');});
+        button.classList.add('has-image'); button.setAttribute('aria-label',identityUi('changeIcon'));
+        if(visual)visual.innerHTML=`<img src="${esc(selectedIcon)}" alt="">`;
+        if(label)label.textContent=identityUi('changeIcon');
+      } catch(error) {
+        toast(identityUi('uploadFailed'),'error');
+        if(label)label.textContent=isUploadedIdentityIcon(selectedIcon)?identityUi('changeIcon'):identityUi('uploadIcon');
+      } finally {
+        button.classList.remove('is-busy'); button.removeAttribute('aria-busy');
+        event.target.disabled=false;
+      }
     });
     $('#identityNameInput').focus();
     $('#identityForm').addEventListener('submit',async e=>{
@@ -1867,7 +1948,7 @@
   function openMobileIdentityPicker() {
     if(!state.data?.identities.length)return;
     const selected=state.route.kind==='identity'?Number(state.route.id):null;
-    openModal(`<div class="modal-header"><div><h2>${esc(t('selectIdentity'))}</h2></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><div class="mobile-identity-list">${state.data.identities.map(item=>`<button type="button" class="mobile-identity-option ${Number(item.id)===selected?'selected':''}" data-mobile-identity="${Number(item.id)}"><span class="identity-mini-icon ${colorOf(item)}${colorClass(item)}">${icon(iconName(item))}</span><span class="mobile-identity-copy"><strong>${esc(item.name)}</strong><small>${esc(item.description||t('noDescription'))}</small></span>${Number(item.id)===selected?icon('check'):icon('chevron')}</button>`).join('')}</div>`);
+    openModal(`<div class="modal-header"><div><h2>${esc(t('selectIdentity'))}</h2></div><button class="modal-close" data-modal-close aria-label="${esc(t('close'))}">×</button></div><div class="mobile-identity-list">${state.data.identities.map(item=>`<button type="button" class="mobile-identity-option ${Number(item.id)===selected?'selected':''}" data-mobile-identity="${Number(item.id)}"><span class="identity-mini-icon ${colorOf(item)}${colorClass(item)}">${identityIconMarkup(item)}</span><span class="mobile-identity-copy"><strong>${esc(item.name)}</strong><small>${esc(item.description||t('noDescription'))}</small></span>${Number(item.id)===selected?icon('check'):icon('chevron')}</button>`).join('')}</div>`);
   }
   async function reloadData() {
     state.data=await api('/api/data'); updateStaticCopy(); render();

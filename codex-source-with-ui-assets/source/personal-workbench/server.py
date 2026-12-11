@@ -357,7 +357,12 @@ def normalize_identity_color(value) -> str | None:
 
 
 def normalize_identity_icon(value) -> str | None:
-    text = str(value or "").strip().lower()
+    text = str(value or "").strip()
+    if text.startswith("data:image/"):
+        if len(text) > 512 * 1024:
+            return None
+        return text if re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}", text) else None
+    text = text.lower()
     return text if re.fullmatch(r"[a-z0-9-]{1,32}", text) else None
 
 

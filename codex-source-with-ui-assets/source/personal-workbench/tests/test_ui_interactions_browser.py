@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 import sqlite3
@@ -498,6 +499,47 @@ class UIInteractionsBrowserTest(unittest.TestCase):
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector(".identity-nav-item")
         self.assertEqual(page.locator('.identity-nav-item').first.get_attribute("data-identity-route"), str(second_id))
+        page.close()
+
+    def test_identity_uploaded_icon_is_cropped_and_saved(self):
+        page = self._page()
+        target = self._data(page)["identities"][0]
+        page.locator(f'[data-identity-route="{target["id"]}"]').click()
+        page.locator("#editIdentityBtn").click()
+        fixture_png = page.evaluate(
+            """() => {
+              const canvas = document.createElement('canvas');
+              canvas.width = 400; canvas.height = 200;
+              const context = canvas.getContext('2d');
+              context.fillStyle = '#e1b36d'; context.fillRect(0, 0, 400, 200);
+              context.fillStyle = '#171a29'; context.fillRect(170, 50, 60, 100);
+              return canvas.toDataURL('image/png');
+            }"""
+        )
+        png_bytes = base64.b64decode(fixture_png.split(",", 1)[1])
+        page.locator("#identityIconUpload").set_input_files(
+            {"name": "downloaded-too-large.png", "mimeType": "image/png", "buffer": png_bytes}
+        )
+        preview = page.locator(".identity-upload-visual img")
+        preview.wait_for(state="visible")
+        data_url = preview.get_attribute("src")
+        self.assertTrue(data_url.startswith("data:image/"))
+        dimensions = page.evaluate(
+            """async (src) => {
+              const image = new Image(); image.src = src; await image.decode();
+              return [image.naturalWidth, image.naturalHeight];
+            }""",
+            data_url,
+        )
+        self.assertEqual(dimensions, [128, 128])
+        self.assertLess(len(data_url), 512 * 1024)
+        page.locator("#identityForm button[type=submit]").click()
+        page.locator("#identityForm").wait_for(state="detached")
+        updated = next(item for item in self._data(page)["identities"] if item["id"] == target["id"])
+        self.assertEqual(updated["icon"], data_url)
+        self.assertEqual(
+            page.locator(f'[data-identity-route="{target["id"]}"] img.identity-uploaded-icon').count(), 1
+        )
         page.close()
 
 
