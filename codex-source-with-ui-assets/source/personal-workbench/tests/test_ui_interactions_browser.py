@@ -542,6 +542,54 @@ class UIInteractionsBrowserTest(unittest.TestCase):
         )
         page.close()
 
+    def test_trading_brief_uses_live_quote_feed(self):
+        page = self._page()
+        result = page.evaluate(
+            """async () => {
+              const mod = (await import('/modules/trading-brief/module.js?v=live-test')).default;
+              document.body.innerHTML = '<div id="tbTest"></div>';
+              let quoteCalls = 0;
+              const ctx = {
+                settings: { refreshSec: 30 },
+                escape: (value) => String(value ?? '').replace(/[&<>\"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[char])),
+                api: async (path) => {
+                  if (path.startsWith('/api/trading/quotes')) {
+                    quoteCalls += 1;
+                    return { items: [
+                      { symbol: 'BTC', price: quoteCalls === 1 ? 100 : 120, d1: 1.5 },
+                      { symbol: 'ETH', price: quoteCalls === 1 ? 10 : 12, d1: 2.5 },
+                    ] };
+                  }
+                  return {
+                    market: { data: [
+                      { symbol: 'BTC', price: 90, d1: 1 },
+                      { symbol: 'ETH', price: 9, d1: 2 },
+                    ], age: 5 },
+                    pulse: { data: { total_cap: 1000000000, total_d1: 1.2, btc_dominance: 50, fng: { value: 50, label: 'Neutral' } } },
+                    rotation: { data: [] },
+                  };
+                },
+              };
+              const host = document.getElementById('tbTest');
+              host.appendChild(mod.render(ctx));
+              mod.mount(host, ctx);
+              await new Promise((resolve) => setTimeout(resolve, 150));
+              const price = host.querySelector('[data-tb-btc-price]');
+              const first = price.dataset.text || price.textContent;
+              const sub = host.querySelector('[data-tb-sub]').textContent;
+              host.querySelector('[data-tb-refresh]').click();
+              await new Promise((resolve) => setTimeout(resolve, 150));
+              const second = price.dataset.text || price.textContent;
+              mod.destroy();
+              return { first, second, sub, quoteCalls };
+            }"""
+        )
+        self.assertEqual(result["first"], "100.00")
+        self.assertEqual(result["second"], "120.00")
+        self.assertIn("实时", result["sub"])
+        self.assertGreaterEqual(result["quoteCalls"], 2)
+        page.close()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

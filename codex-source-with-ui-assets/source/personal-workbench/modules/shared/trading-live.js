@@ -181,6 +181,9 @@ export function createQuoteFeed({ api, market = 'spot', getSymbols, onQuotes }) 
         quoteHubs.delete(market);
       }
     },
+    refresh() {
+      return stopped ? Promise.resolve() : tickQuotes(hub);
+    },
   };
 }
 

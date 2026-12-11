@@ -1,6 +1,6 @@
 /* 交易概览：BTC/ETH、总市值、占比、恐贪、领涨板块，一张卡。 */
 
-import { setNumber, seedNumber, subscribeSnapshot } from '/modules/shared/trading-live.js?v=2.0.1';
+import { setNumber, seedNumber, createQuoteFeed, subscribeSnapshot } from '/modules/shared/trading-live.js?v=2.0.2';
 
 const FNG_CN = {
   'Extreme Fear': '极度恐惧', Fear: '恐惧', Neutral: '中性', Greed: '贪婪', 'Extreme Greed': '极度贪婪',
@@ -84,17 +84,46 @@ export default {
     const refresh = element.querySelector('[data-tb-refresh]');
     let built = false;
     let disposed = false;
+    let latest = {};
+    const live = new Map();
 
     function values(payload) {
       const pulse = payload.pulse?.data || {};
       const rotation = (payload.rotation?.data || []).filter((row) => row && Number.isFinite(Number(row.rs)));
       return {
-        btc: coinRow(payload, 'BTC'),
-        eth: coinRow(payload, 'ETH'),
+        btc: { ...coinRow(payload, 'BTC'), ...(live.get('BTC') || {}) },
+        eth: { ...coinRow(payload, 'ETH'), ...(live.get('ETH') || {}) },
         pulse,
         fng: pulse.fng || {},
         top: rotation[0],
       };
+    }
+
+    function stampLine() {
+      const age = Number(latest.market?.age);
+      const stamp = Number.isFinite(age) ? (age < 60 ? `${age} 秒前` : `${Math.round(age / 60)} 分钟前`) : '刚刚';
+      sub.textContent = live.size ? `BTC/ETH 实时 · 大盘 ${stamp}` : `BTC/ETH 连接中 · 大盘 ${stamp}`;
+    }
+
+    function paintQuotes(items) {
+      let changed = false;
+      for (const item of items || []) {
+        const symbol = String(item?.symbol || '').toUpperCase();
+        if (symbol !== 'BTC' && symbol !== 'ETH') continue;
+        if (!Number.isFinite(Number(item.price))) continue;
+        live.set(symbol, item);
+        changed = true;
+        if (!built) continue;
+        const key = symbol.toLowerCase();
+        const priceEl = grid.querySelector(`[data-tb-${key}-price]`);
+        const d1El = grid.querySelector(`[data-tb-${key}-d1]`);
+        setNumber(priceEl, item.price, fmtPrice);
+        if (Number.isFinite(Number(item.d1))) {
+          setNumber(d1El, item.d1, fmtPct);
+          tone(d1El, item.d1);
+        }
+      }
+      if (changed) stampLine();
     }
 
     function build(payload) {
@@ -169,24 +198,30 @@ export default {
     }
 
     function paint(payload) {
-      if (!built) build(payload);
-      else updateValues(payload);
-      const age = Number(payload.market?.age);
-      const stamp = Number.isFinite(age) ? (age < 60 ? `${age} 秒前` : `${Math.round(age / 60)} 分钟前`) : '刚刚';
-      sub.textContent = `一句话总览 · 快照 ${stamp}`;
+      latest = payload || {};
+      if (!built) build(latest);
+      else updateValues(latest);
+      stampLine();
     }
+
+    const feed = createQuoteFeed({
+      api: ctx.api,
+      market: 'spot',
+      getSymbols: () => ['BTC', 'ETH'],
+      onQuotes: (items) => { if (!disposed) paintQuotes(items); },
+    });
 
     const snap = subscribeSnapshot({
       api: ctx.api,
       interval: refreshMs,
       onData: (payload) => { if (!disposed) paint(payload || {}); },
-      onError: () => { if (!disposed) sub.textContent = '刷新失败，稍后重试'; },
+      onError: () => { if (!disposed) sub.textContent = live.size ? 'BTC/ETH 实时 · 大盘刷新失败' : '刷新失败，稍后重试'; },
     });
 
     function reload() {
       if (disposed) return;
       refresh.classList.add('is-busy');
-      Promise.resolve(snap.refresh()).finally(() => {
+      Promise.allSettled([snap.refresh(), feed.refresh()]).finally(() => {
         if (!disposed) refresh.classList.remove('is-busy');
       });
     }
@@ -194,7 +229,8 @@ export default {
     refresh.addEventListener('click', reload);
     this._paint = paint;
     snap.start();
-    this._cleanup = () => { disposed = true; snap.stop(); };
+    feed.start();
+    this._cleanup = () => { disposed = true; feed.stop(); snap.stop(); };
   },
 
   destroy() {

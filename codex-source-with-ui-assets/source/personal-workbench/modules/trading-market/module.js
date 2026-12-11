@@ -1,6 +1,6 @@
 /* 行情：自选币种网格 + 选中币种详情，底部保留大盘状态。 */
 
-import { setNumber, seedNumber, createQuoteFeed, subscribeSnapshot } from '/modules/shared/trading-live.js?v=2.0.1';
+import { setNumber, seedNumber, createQuoteFeed, subscribeSnapshot } from '/modules/shared/trading-live.js?v=2.0.2';
 
 const MAX_SYMBOLS = 20;
 const FNG_CN = {
