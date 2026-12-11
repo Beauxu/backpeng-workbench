@@ -2615,7 +2615,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 self.send_error_json(400, str(exc))
                 return
             except Exception as exc:
-                self.send_error_json(502, f"读取 X 失败：{exc}")
+                self.send_error_json(502, f"读取灵感源失败：{exc}")
                 return
             self.send_json(200, result)
             return

@@ -1,11 +1,38 @@
 const REFRESH_MS = 5 * 60 * 1000;
-const MAX_SOURCES = 30;
-const MAX_CACHED_ITEMS = 80;
+const MAX_SOURCES = 50;
+const MAX_CACHED_ITEMS = 120;
+const MAX_SAVED_ITEMS = 60;
+
+const PLATFORMS = {
+  x: {label: 'X', badge: 'X', hint: '粘贴 X 主页链接或 @用户名', placeholder: 'https://x.com/OpenAI 或 @OpenAI'},
+  rss: {label: 'RSS', badge: 'RSS', hint: 'RSS / Atom 链接，也可以粘贴博客首页', placeholder: 'https://example.com/feed.xml'},
+  youtube: {label: 'YouTube', badge: 'YT', hint: '频道链接、@handle 或 UC 频道 ID', placeholder: 'https://youtube.com/@OpenAI'},
+  bilibili: {label: 'B站', badge: 'B', hint: 'UP 主空间链接或 UID', placeholder: 'https://space.bilibili.com/2'},
+  github: {label: 'GitHub', badge: 'GH', hint: '仓库 releases 或用户动态', placeholder: 'https://github.com/openai/openai-python'},
+  telegram: {label: 'Telegram', badge: 'TG', hint: '公开频道 @username 或 t.me 链接', placeholder: 'https://t.me/durov'},
+  instagram: {label: 'Instagram', badge: 'IG', hint: '公开主页 @username 或链接', placeholder: 'https://instagram.com/openai'},
+};
+
 const RESERVED = new Set([
   'about', 'account', 'compose', 'download', 'explore', 'home', 'i',
   'intent', 'login', 'logout', 'messages', 'notifications', 'privacy',
   'search', 'settings', 'share', 'signup', 'tos', 'hashtag', 'help',
 ]);
+
+function escAttr(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[char]));
+}
+
+function platformLabel(platform) {
+  return PLATFORMS[platform]?.label || '来源';
+}
+
+function platformBadge(platform) {
+  const meta = PLATFORMS[platform] || PLATFORMS.rss;
+  return `<span class="xf-platform xf-platform-${escAttr(platform)}" title="${escAttr(meta.label)}">${escAttr(meta.badge)}</span>`;
+}
 
 function parseHandle(raw) {
   let value = String(raw ?? '').trim().replace(/^@+/, '');
@@ -32,14 +59,166 @@ function parseHandle(raw) {
   return value;
 }
 
-function safeTweetUrl(value, handle) {
+function parseYoutube(raw) {
+  let value = String(raw ?? '').trim();
+  if (!value) return null;
+  if (/youtube\.com|youtu\.be/i.test(value)) {
+    if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+    let url;
+    try {
+      url = new URL(value);
+    } catch (_) {
+      return null;
+    }
+    const host = String(url.hostname || '').toLowerCase().replace(/^www\./, '');
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (host === 'youtu.be' || !parts.length) return null;
+    if (parts[0] === 'channel' && parts[1]) value = parts[1];
+    else if (parts[0].startsWith('@')) value = parts[0];
+    else if (parts[0] === 'user' && parts[1]) value = `user:${parts[1]}`;
+    else if (parts[0] === 'c' && parts[1]) value = parts[1];
+    else return null;
+  }
+  value = value.replace(/^@+/, '');
+  if (/^UC[A-Za-z0-9_-]{22}$/.test(value)) return value;
+  if (/^user:[A-Za-z0-9._-]{1,80}$/.test(value)) return value;
+  if (/^[A-Za-z0-9._-]{1,80}$/.test(value)) return `@${value}`;
+  return null;
+}
+
+function parseBilibili(raw) {
+  let value = String(raw ?? '').trim();
+  if (!value) return null;
+  if (/bilibili\.com|b23\.tv/i.test(value)) {
+    if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+    let url;
+    try {
+      url = new URL(value);
+    } catch (_) {
+      return null;
+    }
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (!parts.length) return null;
+    if (parts[0] === 'space' && parts[1]) value = parts[1];
+    else if (/^\d+$/.test(parts[0])) value = parts[0];
+    else return null;
+  }
+  return /^\d{1,20}$/.test(value) ? value : null;
+}
+
+function parseGithub(raw) {
+  let value = String(raw ?? '').trim();
+  if (!value) return null;
+  if (/github\.com/i.test(value)) {
+    if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+    let url;
+    try {
+      url = new URL(value);
+    } catch (_) {
+      return null;
+    }
+    const host = String(url.hostname || '').toLowerCase().replace(/^www\./, '');
+    if (host !== 'github.com') return null;
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (!parts.length) return null;
+    value = parts.slice(0, 2).join('/');
+  }
+  value = value.replace(/^\/+|\/+$/g, '');
+  return /^[A-Za-z0-9_.-]{1,39}(?:\/[A-Za-z0-9_.-]{1,100})?$/.test(value) ? value : null;
+}
+
+function parseTelegram(raw) {
+  let value = String(raw ?? '').trim();
+  if (!value) return null;
+  if (/t\.me|telegram\.me/i.test(value)) {
+    if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+    let url;
+    try {
+      url = new URL(value);
+    } catch (_) {
+      return null;
+    }
+    const parts = url.pathname.split('/').filter((part) => part && part !== 's');
+    if (!parts.length) return null;
+    value = parts[0];
+  }
+  value = value.replace(/^@+/, '');
+  return /^[A-Za-z0-9_]{4,64}$/.test(value) ? value : null;
+}
+
+function parseInstagram(raw) {
+  let value = String(raw ?? '').trim();
+  if (!value) return null;
+  if (/instagram\.com/i.test(value)) {
+    if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+    let url;
+    try {
+      url = new URL(value);
+    } catch (_) {
+      return null;
+    }
+    const host = String(url.hostname || '').toLowerCase().replace(/^www\./, '');
+    if (!['instagram.com', 'm.instagram.com'].includes(host)) return null;
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (!parts.length || ['p', 'reel', 'stories', 'explore', 'accounts'].includes(parts[0])) return null;
+    value = parts[0];
+  }
+  value = value.replace(/^@+/, '');
+  return /^[A-Za-z0-9._]{1,30}$/.test(value) ? value : null;
+}
+
+function parseRss(raw) {
+  const value = String(raw ?? '').trim();
+  if (!/^https?:\/\//i.test(value)) return null;
   try {
-    const url = new URL(String(value || ''));
-    if (url.protocol !== 'https:') throw new Error('bad protocol');
-    if (!['x.com', 'twitter.com'].includes(url.hostname.toLowerCase())) throw new Error('bad host');
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol)) return null;
     return url.toString();
   } catch (_) {
-    return `https://x.com/${encodeURIComponent(handle)}`;
+    return null;
+  }
+}
+
+function detectPlatform(raw) {
+  const value = String(raw ?? '').trim();
+  if (!value) return '';
+  if (/(?:^|\.)(?:x|twitter)\.com\//i.test(value)) return 'x';
+  if (/youtube\.com|youtu\.be/i.test(value)) return 'youtube';
+  if (/bilibili\.com|b23\.tv/i.test(value)) return 'bilibili';
+  if (/github\.com/i.test(value)) return 'github';
+  if (/t\.me|telegram\.me/i.test(value)) return 'telegram';
+  if (/instagram\.com/i.test(value)) return 'instagram';
+  if (/^https?:\/\//i.test(value)) return 'rss';
+  return 'x';
+}
+
+function sourceId(platform, key) {
+  return platform === 'rss' ? `rss:${key}` : `${platform}:${String(key).toLowerCase()}`;
+}
+
+function parseSourceValue(raw, platform = 'auto') {
+  const value = String(raw ?? '').trim();
+  if (!value) return null;
+  const target = platform === 'auto' || !PLATFORMS[platform] ? detectPlatform(value) : platform;
+  let key = null;
+  if (target === 'x') key = parseHandle(value);
+  else if (target === 'rss') key = parseRss(value);
+  else if (target === 'youtube') key = parseYoutube(value);
+  else if (target === 'bilibili') key = parseBilibili(value);
+  else if (target === 'github') key = parseGithub(value);
+  else if (target === 'telegram') key = parseTelegram(value);
+  else if (target === 'instagram') key = parseInstagram(value);
+  if (!key) return null;
+  return {platform: target, key, id: sourceId(target, key)};
+}
+
+function safeAnyUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('bad protocol');
+    return url.toString();
+  } catch (_) {
+    return '';
   }
 }
 
@@ -51,19 +230,18 @@ function safeMedia(rows) {
     if (!row || typeof row !== 'object') continue;
     const type = row.type === 'video' ? 'video' : row.type === 'image' ? 'image' : '';
     if (!type) continue;
+    let href = '';
     try {
       const url = new URL(String(row.url || ''));
       if (url.protocol !== 'https:') continue;
-      const host = url.hostname.toLowerCase();
-      if (host !== 'twimg.com' && !host.endsWith('.twimg.com')) continue;
-      const href = url.toString();
-      if (seen.has(href)) continue;
-      seen.add(href);
-      out.push({type, url: href});
-      if (out.length >= 4) break;
+      href = url.toString();
     } catch (_) {
-      // Ignore malformed media URLs supplied by a third-party feed.
+      continue;
     }
+    if (seen.has(href)) continue;
+    seen.add(href);
+    out.push({type, url: href});
+    if (out.length >= 4) break;
   }
   return out;
 }
@@ -74,17 +252,30 @@ function normalizeItems(rows) {
   const seen = new Set();
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue;
-    const handle = parseHandle(row.handle);
-    const text = String(row.text ?? '').trim();
-    if (!handle || !text) continue;
-    const id = String(row.id ?? '').trim() || `${handle}:${text.slice(0, 40)}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
+    const platform = PLATFORMS[row.platform] ? row.platform : (row.handle ? 'x' : '');
+    if (!platform) continue;
+    const key = String(row.source_key || (platform === 'x' ? row.handle : '') || '').trim();
+    const sid = String(row.source_id || (key ? sourceId(platform, key) : '')).trim();
+    const text = String(row.text ?? row.summary ?? row.title ?? '').trim();
+    if (!text) continue;
+    const title = String(row.title ?? '').trim();
+    const id = String(row.id ?? '').trim() || `${sid}:${text.slice(0, 40)}`;
+    const uid = id.includes(':') ? id : `${sid}:${id}`;
+    if (seen.has(uid)) continue;
+    seen.add(uid);
+    const handle = platform === 'x' ? parseHandle(row.handle || key) : null;
     out.push({
-      id: id.slice(0, 180),
+      id: uid.slice(0, 220),
+      platform,
+      source_id: sid,
+      source_key: key,
+      source_label: String(row.source_label || row.author || key || '').trim(),
       handle,
+      author: String(row.author || row.source_label || key || '').trim(),
+      author_handle: String(row.author_handle || key || '').trim(),
+      title: title.slice(0, 300),
       text: text.slice(0, 4000),
-      url: safeTweetUrl(row.url, handle),
+      url: safeAnyUrl(row.url) || (platform === 'x' && handle ? `https://x.com/${handle}` : ''),
       published_at: typeof row.published_at === 'string' ? row.published_at : '',
       media: safeMedia(row.media),
     });
@@ -118,15 +309,20 @@ function fullTime(value) {
   }
 }
 
-
 function normalizeSource(row) {
-  const handle = parseHandle(row?.handle ?? row);
-  if (!handle) return null;
+  if (typeof row === 'string') {
+    const parsed = parseSourceValue(row, 'x');
+    if (!parsed) return null;
+    return {...parsed, alias: '', note: '', enabled: true, remoteLabel: ''};
+  }
+  const parsed = parseSourceValue(row?.key ?? row?.handle ?? row?.url ?? '', row?.platform || (row?.handle ? 'x' : 'auto'));
+  if (!parsed) return null;
   return {
-    handle,
+    ...parsed,
     alias: String(row?.alias ?? '').trim().slice(0, 40),
     note: String(row?.note ?? '').trim().slice(0, 200),
     enabled: row?.enabled !== false,
+    remoteLabel: String(row?.label ?? row?.source_label ?? '').trim().slice(0, 120),
   };
 }
 
@@ -142,22 +338,22 @@ export default {
       <header class="xf-head">
         <div class="xf-head-copy">
           <h2 class="module-card-title">${ctx.escape(title)}</h2>
-          <p class="module-card-sub">关注 X 上的教育博主 · 只读最新原创推文</p>
+          <p class="module-card-sub">X、RSS、视频与代码灵感 · 只读公开内容</p>
         </div>
         <div class="xf-head-actions">
-          <span class="xf-count" data-xf-count>未关注</span>
-          <button class="xf-icon-btn" type="button" data-xf-refresh aria-label="刷新推文" title="刷新推文">
+          <span class="xf-count" data-xf-count>未添加</span>
+          <button class="xf-icon-btn" type="button" data-xf-refresh aria-label="刷新灵感" title="刷新灵感">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.36-6.36L21 9"/><path d="M21 3v6h-6"/><path d="M21 12a9 9 0 0 1-15.36 6.36L3 15"/><path d="M9 21H3v-6"/></svg>
           </button>
-          <button class="xf-icon-btn" type="button" data-xf-manage aria-label="管理关注" title="管理关注">
+          <button class="xf-icon-btn" type="button" data-xf-manage aria-label="管理来源" title="管理来源">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.36.35.7.6 1 .3.3.7.45 1.1.4H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.6Z"/></svg>
           </button>
         </div>
       </header>
       <div class="xf-body">
-        <aside class="xf-side" aria-label="关注的博主">
+        <aside class="xf-side" aria-label="灵感来源">
           <div class="xf-side-head">
-            <span>关注</span>
+            <span>来源</span>
             <button class="xf-side-manage" type="button" data-xf-manage>管理</button>
           </div>
           <div class="xf-side-scroll">
@@ -165,13 +361,13 @@ export default {
               <span>全部</span><span class="xf-side-count" data-xf-all-count>0</span>
             </button>
             <div class="xf-side-list" data-xf-side-list></div>
-            <button class="xf-side-add" type="button" data-xf-manage>＋ 添加博主</button>
+            <button class="xf-side-add" type="button" data-xf-manage>＋ 添加来源</button>
           </div>
         </aside>
-        <section class="xf-main" aria-label="聚合推文">
+        <section class="xf-main" aria-label="聚合灵感">
           <div class="xf-main-head">
             <div class="xf-main-copy">
-              <strong data-xf-view-title>全部动态</strong>
+              <strong data-xf-view-title>全部灵感</strong>
               <span data-xf-view-sub>按时间倒序</span>
             </div>
             <span class="xf-main-count" data-xf-main-count></span>
@@ -180,8 +376,8 @@ export default {
         </section>
       </div>
       <footer class="xf-foot">
-        <span data-xf-status>正在加载关注列表…</span>
-        <span>公开内容 · RSSHub</span>
+        <span data-xf-status>正在加载来源…</span>
+        <span>公开内容 · RSSHub / RSS</span>
       </footer>`;
     return article;
   },
@@ -200,6 +396,14 @@ export default {
       mainCount: root.querySelector('[data-xf-main-count]'),
     };
     if (Object.values(nodes).some((node) => !node)) return;
+
+    root.addEventListener('error', (event) => {
+      const image = event.target;
+      if (!(image instanceof HTMLImageElement)) return;
+      const box = image.closest('.xf-media-link, .xf-reader-image');
+      if (box) box.remove();
+      else image.remove();
+    }, true);
 
     const instanceId = ctx.instance?.instance_id || '';
     const endpoint = ctx.dataUrl || (instanceId
@@ -231,31 +435,52 @@ export default {
     let autoTimer = null;
     const openDialogs = new Set();
 
-    function sourceFor(handle) {
-      const key = String(handle || '').toLowerCase();
-      return state.sources.find((source) => source.handle.toLowerCase() === key) || null;
+    function sourceFor(id) {
+      const key = String(id || '');
+      return state.sources.find((source) => source.id === key) || null;
+    }
+
+    function sourceForItem(item) {
+      return sourceFor(item.source_id)
+        || state.sources.find((source) => source.platform === item.platform && source.key.toLowerCase() === String(item.source_key).toLowerCase())
+        || (item.platform === 'x' && item.handle ? state.sources.find((source) => source.platform === 'x' && source.key.toLowerCase() === item.handle.toLowerCase()) : null);
     }
 
     function enabledSources() {
       return state.sources.filter((source) => source.enabled !== false);
     }
 
-    function displayName(source) {
-      return source?.alias || (source ? `@${source.handle}` : '博主');
+    function fallbackLabel(source) {
+      if (!source) return '来源';
+      if (['x', 'youtube', 'telegram', 'instagram'].includes(source.platform)) return `@${source.key.replace(/^user:/, '').replace(/^@+/, '')}`;
+      if (source.platform === 'rss') {
+        try { return new URL(source.key).hostname.replace(/^www\./, ''); } catch (_) { return source.key; }
+      }
+      if (source.platform === 'bilibili') return `UID ${source.key}`;
+      return source.key;
     }
 
-    function toneFor(handle) {
+    function displayName(source) {
+      return source?.alias || source?.remoteLabel || fallbackLabel(source);
+    }
+
+    function sourceSub(source) {
+      if (source?.note) return source.note;
+      return `${platformLabel(source?.platform)} · ${source?.platform === 'rss' ? fallbackLabel(source) : source?.key || ''}`;
+    }
+
+    function toneFor(seed) {
       let total = 0;
-      for (const char of String(handle || '')) total = (total * 31 + char.charCodeAt(0)) % 9973;
+      for (const char of String(seed || '')) total = (total * 31 + char.charCodeAt(0)) % 9973;
       return total % 6;
     }
 
-    function avatarHtml(handle, extra = '') {
-      return `<span class="xf-avatar xf-tone-${toneFor(handle)} ${extra}" aria-hidden="true">${esc(String(handle || '?').slice(0, 1).toUpperCase())}</span>`;
+    function avatarHtml(label, seed = '', extra = '') {
+      return `<span class="xf-avatar xf-tone-${toneFor(seed || label)} ${extra}" aria-hidden="true">${esc(String(label || '?').trim().slice(0, 1).toUpperCase() || '?')}</span>`;
     }
 
     function sourceStat(source) {
-      return state.stats.get(source.handle.toLowerCase());
+      return state.stats.get(source.id);
     }
 
     function syncFilter() {
@@ -269,17 +494,18 @@ export default {
       nodes.allCount.textContent = String(enabled.length);
       nodes.all.classList.toggle('is-active', state.filter === 'all');
       if (!enabled.length) {
-        nodes.sideList.innerHTML = '<span class="xf-side-empty">还没有关注博主</span>';
+        nodes.sideList.innerHTML = '<span class="xf-side-empty">还没有添加来源</span>';
         return;
       }
       nodes.sideList.innerHTML = enabled.map((source) => {
         const stat = sourceStat(source);
         const failed = stat && stat.ok === false;
         const count = stat && stat.ok ? Number(stat.count) || 0 : null;
-        const active = state.filter === source.handle;
-        const sub = source.alias ? `@${source.handle}` : (source.note || (failed ? '读取失败' : ''));
-        return `<button class="xf-side-item${active ? ' is-active' : ''}${failed ? ' is-error' : ''}" type="button" data-xf-filter-source="${esc(source.handle)}" title="${esc(source.note || `@${source.handle}`)}">
-          ${avatarHtml(source.handle)}
+        const active = state.filter === source.id;
+        const sub = source.note || fallbackLabel(source);
+        return `<button class="xf-side-item${active ? ' is-active' : ''}${failed ? ' is-error' : ''}" type="button" data-xf-filter-source="${escAttr(source.id)}" title="${escAttr(sourceSub(source))}">
+          ${avatarHtml(displayName(source), source.id)}
+          ${platformBadge(source.platform)}
           <span class="xf-side-copy"><strong>${esc(displayName(source))}</strong><small>${esc(sub || (count === null ? '等待读取' : `${count} 条`))}</small></span>
           ${count === null ? '' : `<span class="xf-side-count">${esc(failed ? '!' : String(count))}</span>`}
         </button>`;
@@ -288,22 +514,22 @@ export default {
 
     function renderHeader() {
       const enabled = enabledSources();
-      nodes.count.textContent = enabled.length ? `${enabled.length} 位` : '未关注';
+      nodes.count.textContent = enabled.length ? `${enabled.length} 个` : '未添加';
       nodes.refresh.disabled = state.loading || !enabled.length;
       nodes.refresh.classList.toggle('is-spinning', state.loading);
       if (state.filter === 'all') {
-        nodes.viewTitle.textContent = '全部动态';
-        nodes.viewSub.textContent = enabled.length ? `${enabled.length} 位博主的聚合时间线` : '按时间倒序';
+        nodes.viewTitle.textContent = '全部灵感';
+        nodes.viewSub.textContent = enabled.length ? `${enabled.length} 个来源 · 按时间倒序` : '按时间倒序';
       } else {
         const source = sourceFor(state.filter);
-        nodes.viewTitle.textContent = source ? displayName(source) : '全部动态';
-        nodes.viewSub.textContent = source ? `@${source.handle}${source.note ? ` · ${source.note}` : ''}` : '按时间倒序';
+        nodes.viewTitle.textContent = source ? displayName(source) : '全部灵感';
+        nodes.viewSub.textContent = source ? `${platformLabel(source.platform)} · ${source.note || fallbackLabel(source)}` : '按时间倒序';
       }
-      if (state.loading) nodes.status.textContent = state.items.length ? '正在更新…' : '正在读取推文…';
+      if (state.loading) nodes.status.textContent = state.items.length ? '正在更新…' : '正在读取灵感…';
       else if (state.error) nodes.status.textContent = '读取失败';
       else if (state.lastFetch) nodes.status.textContent = `更新于 ${relativeTime(state.lastFetch) || '刚刚'}${state.saveError ? ' · 保存失败' : ''}`;
       else if (enabled.length) nodes.status.textContent = '等待读取…';
-      else nodes.status.textContent = '添加博主后自动读取';
+      else nodes.status.textContent = '添加来源后自动读取';
     }
 
     function linkify(value) {
@@ -322,10 +548,10 @@ export default {
       const images = item.media.filter((row) => row.type === 'image').slice(0, 2);
       const hasVideo = item.media.some((row) => row.type === 'video');
       const imageHtml = images.length
-        ? `<div class="xf-media${images.length > 1 ? ' is-grid' : ''}">${images.map((row) => `<button class="xf-media-link" type="button" data-xf-image="${esc(row.url)}" data-xf-post-id="${esc(item.id)}" aria-label="查看推文图片"><img src="${esc(`/api/x-feed/image?url=${encodeURIComponent(row.url)}`)}" alt="推文图片" loading="lazy" referrerpolicy="no-referrer" /></button>`).join('')}</div>`
+        ? `<div class="xf-media${images.length > 1 ? ' is-grid' : ''}">${images.map((row) => `<button class="xf-media-link" type="button" data-xf-image="${escAttr(row.url)}" data-xf-post-id="${escAttr(item.id)}" aria-label="查看图片"><img src="${escAttr(`/api/x-feed/image?url=${encodeURIComponent(row.url)}`)}" alt="配图" loading="lazy" referrerpolicy="no-referrer" /></button>`).join('')}</div>`
         : '';
       const videoHtml = hasVideo
-        ? `<span class="xf-video-link">▶ 含视频，打开详情查看</span>`
+        ? `<span class="xf-video-link">▶ 含视频，打开原帖查看</span>`
         : '';
       return `${imageHtml}${videoHtml}`;
     }
@@ -334,41 +560,44 @@ export default {
       const enabled = enabledSources();
       const focus = state.filter === 'all' ? null : sourceFor(state.filter);
       const visibleSources = focus ? [focus] : enabled;
-      const handles = new Set(visibleSources.map((source) => source.handle.toLowerCase()));
-      const items = state.items.filter((item) => handles.has(item.handle.toLowerCase()));
+      const visibleIds = new Set(visibleSources.map((source) => source.id));
+      const items = state.items.filter((item) => {
+        const source = sourceForItem(item);
+        return source ? visibleIds.has(source.id) : visibleIds.has(item.source_id);
+      });
       nodes.mainCount.textContent = items.length ? `${items.length} 条` : '';
 
       if (!state.sources.length) {
         nodes.feed.innerHTML = `<div class="xf-empty xf-empty-action">
           <div class="xf-empty-icon" aria-hidden="true">✦</div>
-          <strong>先添加你想关注的博主</strong>
-          <p>把 X 主页链接粘贴到管理页，添加后会读取最近几条原创推文。</p>
-          <button class="xf-empty-btn" type="button" data-xf-manage>添加博主</button>
+          <strong>先添加几个灵感来源</strong>
+          <p>X 博主、RSS 博客、YouTube 频道、B站 UP 主、GitHub 仓库、Telegram 频道和 Instagram 主页都可以。</p>
+          <button class="xf-empty-btn" type="button" data-xf-manage>添加来源</button>
         </div>`;
         return;
       }
       if (!enabled.length) {
         nodes.feed.innerHTML = `<div class="xf-empty xf-empty-action">
           <div class="xf-empty-icon" aria-hidden="true">◌</div>
-          <strong>所有博主都已隐藏</strong>
-          <p>在管理页重新打开显示，就能继续看到聚合推文。</p>
+          <strong>所有来源都已隐藏</strong>
+          <p>在管理页重新打开显示，就能继续看到聚合内容。</p>
           <button class="xf-empty-btn" type="button" data-xf-manage>打开管理</button>
         </div>`;
         return;
       }
       if (!state.loaded && state.loading && !items.length) {
-        nodes.feed.innerHTML = `<div class="xf-empty"><div class="xf-loading">正在读取推文…</div></div>`;
+        nodes.feed.innerHTML = `<div class="xf-empty"><div class="xf-loading">正在读取灵感…</div></div>`;
         return;
       }
       const failed = visibleSources.filter((source) => sourceStat(source)?.ok === false);
       const notice = state.error
         ? `<div class="xf-alert"><span>${esc(state.error)}</span><button type="button" class="xf-retry" data-xf-retry>重试</button></div>`
         : failed.length
-          ? `<div class="xf-note">${failed.map((source) => `@${esc(source.handle)}`).join('、')} 暂时读取失败，稍后会重试。</div>`
+          ? `<div class="xf-note">${failed.map((source) => esc(displayName(source))).join('、')} 暂时读取失败，稍后会重试。</div>`
           : '';
       if (!items.length) {
-        const title = focus ? `@${esc(focus.handle)} 还没有读到推文` : (state.loading ? '正在读取推文…' : '还没有读到原创推文');
-        const copy = focus ? '这位博主近期可能没有原创推文，或公开主页暂时不可用。' : '博主近期可能没有原创推文，或公开主页暂时不可用，稍后再刷新。';
+        const title = focus ? `${esc(displayName(focus))} 还没有读到内容` : (state.loading ? '正在读取灵感…' : '还没有读到公开内容');
+        const copy = focus ? '这个来源近期可能没有新内容，或公开页面暂时不可用。' : '来源近期可能没有新内容，或公开页面暂时不可用，稍后再刷新。';
         nodes.feed.innerHTML = `${notice}<div class="xf-empty">
           <div class="xf-empty-icon" aria-hidden="true">◌</div>
           <strong>${title}</strong><p>${copy}</p>
@@ -376,21 +605,25 @@ export default {
         return;
       }
       const posts = items.slice(0, MAX_CACHED_ITEMS).map((item) => {
-        const source = sourceFor(item.handle);
+        const source = sourceForItem(item);
         const when = relativeTime(item.published_at);
         const full = fullTime(item.published_at);
-        const name = source ? displayName(source) : `@${item.handle}`;
-        const showHandle = source?.alias ? `<span class="xf-post-handle">@${esc(item.handle)}</span>` : '';
-        return `<article class="xf-post" data-xf-post-id="${esc(item.id)}" tabindex="0" role="button" aria-label="打开 ${esc(name)} 的推文">
+        const name = source ? displayName(source) : (item.author || item.source_label || fallbackLabel({platform: item.platform, key: item.source_key}));
+        const keyLabel = item.platform === 'x' ? `@${item.source_key}` : (source?.alias ? fallbackLabel(source) : '');
+        const showHandle = keyLabel ? `<span class="xf-post-handle">${esc(keyLabel)}</span>` : '';
+        const title = item.title && item.title !== item.text ? `<h3 class="xf-post-title">${esc(item.title)}</h3>` : '';
+        const showText = item.text && item.text !== item.title;
+        return `<article class="xf-post" data-xf-post-id="${escAttr(item.id)}" tabindex="0" role="button" aria-label="打开 ${escAttr(name)} 的内容">
           <header class="xf-post-head">
-            ${avatarHtml(item.handle)}
+            ${avatarHtml(name, item.source_id || item.id)}
             <div class="xf-post-meta">
-              <span class="xf-post-author">${esc(name)}</span>${showHandle}
-              ${when ? `<time datetime="${esc(item.published_at)}" title="${esc(full)}">${esc(when)}</time>` : ''}
+              <span class="xf-post-author">${esc(name)}</span>${platformBadge(item.platform)}${showHandle}
+              ${when ? `<time datetime="${escAttr(item.published_at)}" title="${escAttr(full)}">${esc(when)}</time>` : ''}
             </div>
             <span class="xf-post-open" aria-hidden="true">↗</span>
           </header>
-          <p class="xf-post-text">${esc(item.text)}</p>
+          ${title}
+          ${showText ? `<p class="xf-post-text">${esc(item.text)}</p>` : ''}
           ${renderMedia(item)}
         </article>`;
       }).join('');
@@ -407,19 +640,27 @@ export default {
     function saveNow() {
       if (!endpoint || !state.dirty) return;
       state.dirty = false;
-      const handles = new Set(state.sources.map((source) => source.handle.toLowerCase()));
+      const ids = new Set(state.sources.map((source) => source.id));
       const payload = {
-        version: 2,
+        version: 3,
         sources: state.sources.map((source) => ({
-          handle: source.handle,
+          platform: source.platform,
+          key: source.key,
+          label: source.remoteLabel || '',
           alias: source.alias,
           note: source.note,
           enabled: source.enabled !== false,
         })),
-        items: state.items.filter((item) => handles.has(item.handle.toLowerCase())).slice(0, MAX_CACHED_ITEMS).map((item) => ({
+        items: state.items.filter((item) => ids.has(item.source_id)).slice(0, MAX_SAVED_ITEMS).map((item) => ({
           id: item.id,
-          handle: item.handle,
-          text: item.text.slice(0, 2000),
+          platform: item.platform,
+          source_id: item.source_id,
+          source_key: item.source_key,
+          source_label: item.source_label,
+          author: item.author,
+          author_handle: item.author_handle,
+          title: item.title,
+          text: item.text.slice(0, 1000),
           url: item.url,
           published_at: item.published_at,
           media: item.media,
@@ -447,8 +688,8 @@ export default {
       state.sources = [];
       for (const row of Array.isArray(next) ? next : []) {
         const source = normalizeSource(row);
-        if (!source || seen.has(source.handle.toLowerCase())) continue;
-        seen.add(source.handle.toLowerCase());
+        if (!source || seen.has(source.id)) continue;
+        seen.add(source.id);
         state.sources.push(source);
       }
     }
@@ -472,25 +713,25 @@ export default {
       render();
       try {
         const result = await ctx.api('/api/x-feed/feed', 'POST', {
-          sources: enabled.map((source) => source.handle),
+          sources: enabled.map((source) => ({platform: source.platform, key: source.key})),
           force,
         });
         if (state.disposed) return;
-        const current = new Set(enabledSources().map((source) => source.handle.toLowerCase()));
-        state.items = normalizeItems(result?.items).filter((item) => current.has(item.handle.toLowerCase()));
+        const current = new Set(enabledSources().map((source) => source.id));
+        state.items = normalizeItems(result?.items).filter((item) => current.has(item.source_id));
         state.stats.clear();
         for (const row of Array.isArray(result?.sources) ? result.sources : []) {
-          const handle = parseHandle(row?.handle);
-          if (!handle) continue;
-          const key = handle.toLowerCase();
-          if (!current.has(key)) continue;
-          state.stats.set(key, { ok: row.ok !== false, count: Number(row.count) || 0 });
+          const id = String(row?.id || '').trim();
+          if (!id || !current.has(id)) continue;
+          const source = sourceFor(id);
+          if (source && row.label) source.remoteLabel = String(row.label).slice(0, 120);
+          state.stats.set(id, { ok: row.ok !== false, count: Number(row.count) || 0 });
         }
         const invalid = Array.isArray(result?.errors) ? result.errors.filter((row) => row && row.error) : [];
         if (invalid.length && !state.items.length) state.error = invalid[0].error;
         const failed = [...state.stats.values()].filter((row) => row.ok === false);
         if (failed.length && failed.length === enabledSources().length && !state.items.length) {
-          state.error = '暂时无法读取这些博主的主页，稍后再试。';
+          state.error = '暂时无法读取这些来源，稍后再试。';
         }
         state.lastFetch = result?.fetched_at || new Date().toISOString();
         scheduleSave();
@@ -526,10 +767,10 @@ export default {
           state.items = normalizeItems(saved.items);
           state.stats.clear();
           for (const item of state.items) {
-            const key = item.handle.toLowerCase();
-            const stat = state.stats.get(key) || {ok: true, count: 0};
+            const id = item.source_id;
+            const stat = state.stats.get(id) || {ok: true, count: 0};
             stat.count += 1;
-            state.stats.set(key, stat);
+            state.stats.set(id, stat);
           }
           state.lastFetch = typeof saved.updated_at === 'string' ? saved.updated_at : '';
         }
@@ -540,6 +781,7 @@ export default {
       render();
       if (enabledSources().length) refresh(false);
     }
+
 
     function closeDialog(dialog) {
       if (dialog?.open) dialog.close();
@@ -609,11 +851,11 @@ export default {
         </header>
         <div class="xf-lightbox-stage">
           <button class="xf-lightbox-nav is-prev" type="button" data-xf-prev aria-label="上一张">‹</button>
-          <img data-xf-lb-image alt="推文图片" referrerpolicy="no-referrer" />
+          <img data-xf-lb-image alt="配图" referrerpolicy="no-referrer" />
           <button class="xf-lightbox-nav is-next" type="button" data-xf-next aria-label="下一张">›</button>
         </div>
         <footer class="xf-lightbox-foot">
-          <button class="xf-btn xf-btn-ghost" type="button" data-xf-open>在 X 查看 ↗</button>
+          <button class="xf-btn xf-btn-ghost" type="button" data-xf-open>在原平台查看 ↗</button>
         </footer>
       </div>`;
       const image = dialog.querySelector('[data-xf-lb-image]');
@@ -645,8 +887,9 @@ export default {
     }
 
     function openReader(item) {
-      const source = sourceFor(item.handle);
-      const name = source ? displayName(source) : `@${item.handle}`;
+      const source = sourceForItem(item);
+      const name = source ? displayName(source) : (item.author || item.source_label || fallbackLabel({platform: item.platform, key: item.source_key}));
+      const keyLabel = fallbackLabel(source || {platform: item.platform, key: item.source_key});
       const images = item.media.filter((row) => row.type === 'image').map((row) => row.url);
       const hasVideo = item.media.some((row) => row.type === 'video');
       const when = fullTime(item.published_at);
@@ -654,19 +897,20 @@ export default {
       dialog.innerHTML = `<div class="xf-dialog-shell">
         <header class="xf-dialog-head xf-reader-head">
           <div class="xf-reader-author">
-            ${avatarHtml(item.handle)}
-            <div><strong>${esc(name)}</strong><small>@${esc(item.handle)}${when ? ` · ${esc(when)}` : ''}</small></div>
+            ${avatarHtml(name, item.source_id || item.id)}
+            <div><strong>${esc(name)}</strong><small>${platformBadge(item.platform)} ${esc(keyLabel)}${when ? ` · ${esc(when)}` : ''}</small></div>
           </div>
           <button class="xf-dialog-close" type="button" data-xf-close aria-label="关闭">×</button>
         </header>
         <div class="xf-reader-body">
+          ${item.title && item.title !== item.text ? `<h3 class="xf-reader-title">${esc(item.title)}</h3>` : ''}
           <p class="xf-reader-text">${linkify(item.text)}</p>
-          ${images.length ? `<div class="xf-reader-media${images.length > 1 ? ' is-grid' : ''}">${images.map((url, i) => `<button type="button" class="xf-reader-image" data-xf-reader-image="${i}" aria-label="查看第 ${i + 1} 张图片"><img src="/api/x-feed/image?url=${encodeURIComponent(url)}" alt="推文图片" referrerpolicy="no-referrer" /></button>`).join('')}</div>` : ''}
-          ${hasVideo ? '<p class="xf-reader-video">这条推文包含视频，视频请在原帖查看。</p>' : ''}
+          ${images.length ? `<div class="xf-reader-media${images.length > 1 ? ' is-grid' : ''}">${images.map((url, i) => `<button type="button" class="xf-reader-image" data-xf-reader-image="${i}" aria-label="查看第 ${i + 1} 张图片"><img src="/api/x-feed/image?url=${encodeURIComponent(url)}" alt="配图" referrerpolicy="no-referrer" /></button>`).join('')}</div>` : ''}
+          ${hasVideo ? '<p class="xf-reader-video">这条内容包含视频，请在原帖查看。</p>' : ''}
         </div>
         <footer class="xf-dialog-foot">
           <button class="xf-btn xf-btn-ghost" type="button" data-xf-copy>复制链接</button>
-          <button class="xf-btn xf-btn-primary" type="button" data-xf-open>在 X 查看 ↗</button>
+          <button class="xf-btn xf-btn-primary" type="button" data-xf-open>在原平台查看 ↗</button>
         </footer>
       </div>`;
       dialog.querySelector('[data-xf-close]').addEventListener('click', () => closeDialog(dialog));
@@ -688,16 +932,21 @@ export default {
     function openSettings() {
       const draft = state.sources.map((source) => ({ ...source }));
       const dialog = makeDialog('xf-settings-dialog');
+      const options = Object.entries(PLATFORMS).map(([value, meta]) => `<option value="${value}">${escAttr(meta.label)}</option>`).join('');
       dialog.innerHTML = `<div class="xf-dialog-shell">
         <header class="xf-dialog-head">
-          <div><span class="xf-dialog-kicker">关注管理</span><h2>管理博主</h2><p>自定义名字和备注只保存在工作台，不会发给 X。</p></div>
+          <div><span class="xf-dialog-kicker">来源管理</span><h2>管理灵感来源</h2><p>支持 X、RSS、YouTube、B站、GitHub、Telegram、Instagram。名字和备注只保存在工作台。</p></div>
           <button class="xf-dialog-close" type="button" data-xf-close aria-label="关闭">×</button>
         </header>
         <div class="xf-settings-body">
           <form class="xf-settings-add" data-xf-settings-add autocomplete="off">
-            <input class="xf-input" data-xf-settings-input type="text" maxlength="240" placeholder="粘贴 X 主页链接或 @用户名" aria-label="添加博主" />
+            <select class="xf-select" data-xf-platform aria-label="来源平台">
+              <option value="auto">自动识别</option>${options}
+            </select>
+            <input class="xf-input" data-xf-settings-input type="text" maxlength="500" placeholder="粘贴链接，或选择平台后输入账号" aria-label="添加来源" />
             <button class="xf-btn xf-btn-primary" type="submit">添加</button>
           </form>
+          <p class="xf-add-hint" data-xf-add-hint>粘贴网址会自动识别平台；只输入账号时请选择平台。</p>
           <p class="xf-form-error" data-xf-settings-error hidden></p>
           <div class="xf-settings-list" data-xf-settings-list></div>
         </div>
@@ -709,6 +958,8 @@ export default {
       </div>`;
       const list = dialog.querySelector('[data-xf-settings-list]');
       const input = dialog.querySelector('[data-xf-settings-input]');
+      const platformSelect = dialog.querySelector('[data-xf-platform]');
+      const hint = dialog.querySelector('[data-xf-add-hint]');
       const form = dialog.querySelector('[data-xf-settings-add]');
       const error = dialog.querySelector('[data-xf-settings-error]');
       const setError = (message) => {
@@ -725,27 +976,36 @@ export default {
           source.enabled = Boolean(row.querySelector('[data-field="enabled"]')?.checked);
         }
       };
+      const syncHint = () => {
+        const platform = platformSelect.value;
+        const meta = PLATFORMS[platform];
+        hint.textContent = meta ? `${meta.hint}。` : '粘贴网址会自动识别平台；只输入账号时请选择平台。';
+        input.placeholder = meta?.placeholder || '粘贴链接，或选择平台后输入账号';
+      };
       const renderList = () => {
         if (!draft.length) {
-          list.innerHTML = '<div class="xf-settings-empty">还没有关注任何博主，先在上方添加一个。</div>';
+          list.innerHTML = '<div class="xf-settings-empty">还没有添加任何来源，先在上方添加一个。</div>';
           return;
         }
         list.innerHTML = draft.map((source, index) => {
           const stat = sourceStat(source);
           const count = stat?.ok ? Number(stat.count) || 0 : 0;
           const stateLabel = source.enabled === false ? '已隐藏' : (stat?.ok === false ? '读取失败' : `${count} 条`);
+          const name = displayName(source);
+          const key = fallbackLabel(source);
           return `<div class="xf-manage-row" data-row-index="${index}">
-            ${avatarHtml(source.handle)}
+            ${avatarHtml(name, source.id)}
+            ${platformBadge(source.platform)}
             <div class="xf-manage-fields">
-              <div class="xf-manage-top"><strong>@${esc(source.handle)}</strong><span class="xf-manage-state${source.enabled === false ? ' is-off' : ''}">${esc(stateLabel)}</span></div>
-              <input class="xf-input" data-field="alias" type="text" maxlength="40" value="${esc(source.alias || '')}" placeholder="自定义名字（可选）" aria-label="@${esc(source.handle)} 的自定义名字" />
-              <input class="xf-input" data-field="note" type="text" maxlength="200" value="${esc(source.note || '')}" placeholder="备注（可选，仅自己可见）" aria-label="@${esc(source.handle)} 的备注" />
+              <div class="xf-manage-top"><strong>${esc(name)}</strong><span class="xf-manage-key">${esc(key)}</span><span class="xf-manage-state${source.enabled === false ? ' is-off' : ''}">${esc(stateLabel)}</span></div>
+              <input class="xf-input" data-field="alias" type="text" maxlength="40" value="${escAttr(source.alias || '')}" placeholder="自定义名字（可选）" aria-label="${escAttr(name)} 的自定义名字" />
+              <input class="xf-input" data-field="note" type="text" maxlength="200" value="${escAttr(source.note || '')}" placeholder="备注（可选，仅自己可见）" aria-label="${escAttr(name)} 的备注" />
             </div>
             <div class="xf-manage-actions">
               <label class="xf-switch"><input type="checkbox" data-field="enabled" ${source.enabled !== false ? 'checked' : ''} /> <span>显示</span></label>
               <button class="xf-icon-btn xf-manage-btn" type="button" data-xf-move="up" aria-label="上移" ${index === 0 ? 'disabled' : ''}>↑</button>
               <button class="xf-icon-btn xf-manage-btn" type="button" data-xf-move="down" aria-label="下移" ${index === draft.length - 1 ? 'disabled' : ''}>↓</button>
-              <button class="xf-manage-delete" type="button" data-xf-delete aria-label="删除 @${esc(source.handle)}">删除</button>
+              <button class="xf-manage-delete" type="button" data-xf-delete aria-label="删除 ${escAttr(name)}">删除</button>
             </div>
           </div>`;
         }).join('');
@@ -754,6 +1014,7 @@ export default {
       dialog.querySelector('[data-xf-close]').addEventListener('click', close);
       dialog.querySelector('[data-xf-cancel]').addEventListener('click', close);
       dialog.addEventListener('click', (event) => { if (event.target === dialog) close(); });
+      platformSelect.addEventListener('change', syncHint);
       list.addEventListener('change', (event) => {
         if (!event.target.matches('[data-field="enabled"]')) return;
         collect();
@@ -779,44 +1040,48 @@ export default {
       });
       form.addEventListener('submit', (event) => {
         event.preventDefault();
-        const handle = parseHandle(input.value);
-        if (!handle) {
-          setError('请粘贴 X 主页链接，或输入 @用户名。');
+        const raw = input.value.trim();
+        const platform = platformSelect.value;
+        const source = parseSourceValue(raw, platform);
+        if (!source) {
+          const meta = PLATFORMS[platform];
+          setError(meta ? `这不是有效的 ${meta.label} 地址或账号。` : '无法识别这个地址，请选择具体的来源平台。');
           input.focus();
           return;
         }
-        if (draft.some((source) => source.handle.toLowerCase() === handle.toLowerCase())) {
-          setError(`@${handle} 已经在关注列表里。`);
+        if (draft.some((row) => row.id === source.id)) {
+          setError(`${displayName({...source, remoteLabel: ''})} 已经添加过了。`);
           return;
         }
         if (draft.length >= MAX_SOURCES) {
-          setError(`一次最多关注 ${MAX_SOURCES} 位博主。`);
+          setError(`一次最多添加 ${MAX_SOURCES} 个来源。`);
           return;
         }
         setError('');
-        draft.push({ handle, alias: '', note: '', enabled: true });
+        draft.push({...source, alias: '', note: '', enabled: true, remoteLabel: ''});
         input.value = '';
         renderList();
         input.focus();
       });
       dialog.querySelector('[data-xf-save]').addEventListener('click', () => {
         collect();
-        const previousEnabled = new Set(enabledSources().map((source) => source.handle.toLowerCase()));
+        const previousEnabled = new Set(enabledSources().map((source) => source.id));
         const next = draft.map((source) => ({ ...source }));
-        const nextEnabled = new Set(next.filter((source) => source.enabled !== false).map((source) => source.handle.toLowerCase()));
+        const nextEnabled = new Set(next.filter((source) => source.enabled !== false).map((source) => source.id));
         state.sources = next;
-        const handles = new Set(next.map((source) => source.handle.toLowerCase()));
-        state.items = state.items.filter((item) => handles.has(item.handle.toLowerCase()));
-        for (const key of [...state.stats.keys()]) if (!handles.has(key)) state.stats.delete(key);
-        if (state.filter !== 'all' && !handles.has(state.filter.toLowerCase())) state.filter = 'all';
+        const ids = new Set(next.map((source) => source.id));
+        state.items = state.items.filter((item) => ids.has(item.source_id));
+        for (const key of [...state.stats.keys()]) if (!ids.has(key)) state.stats.delete(key);
+        if (state.filter !== 'all' && !ids.has(state.filter)) state.filter = 'all';
         scheduleSave();
         saveNow();
         close();
         render();
-        const changed = previousEnabled.size !== nextEnabled.size || [...previousEnabled].some((handle) => !nextEnabled.has(handle));
+        const changed = previousEnabled.size !== nextEnabled.size || [...previousEnabled].some((id) => !nextEnabled.has(id));
         if (changed) refresh(true);
-        notify('关注设置已保存');
+        notify('来源设置已保存');
       });
+      syncHint();
       renderList();
       dialog.showModal();
       input.focus();
