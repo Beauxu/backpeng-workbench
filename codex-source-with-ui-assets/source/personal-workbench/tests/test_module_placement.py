@@ -1,0 +1,77 @@
+import json
+import pathlib
+import sqlite3
+import unittest
+
+import canvas_store as cs
+
+MODULES = pathlib.Path(__file__).resolve().parents[1] / 'modules'
+EXPECTED = {
+    'customers': ['identity'],
+    'finance-assets': ['identity'],
+    'habits': ['identity'],
+    'mail': ['identity'],
+    'materials': ['identity'],
+    'notes': ['overview', 'identity'],
+    'options-builder': ['identity'],
+    'plans': ['overview'],
+    'progress': ['identity'],
+    'remittance': ['toolbox'],
+    'shifts': ['identity'],
+    'shortcuts': ['identity'],
+    'tasks': ['identity'],
+    'trading-brief': ['overview'],
+    'trading-market': ['identity'],
+    'trading-position': ['identity'],
+    'trading-rolling': ['identity'],
+    'x-feed': ['identity'],
+}
+
+
+class PlacementTests(unittest.TestCase):
+    def test_overview_rejects_new_operation(self):
+        db = sqlite3.connect(':memory:')
+        db.executescript("CREATE TABLE app_settings(key TEXT PRIMARY KEY,value TEXT);"
+                         "CREATE TABLE identities(id INTEGER,module_id TEXT,weekly_goal INTEGER);")
+        layout, _ = cs.load(db, 'overview', 'admin')
+        layout['instances'].append({
+            'instance_id': 'w_new_mail', 'type_id': 'overview.mail', 'config': {},
+            'desktop': {'x': 1, 'y': 30, 'w': 12, 'h': 20, 'z': 2},
+            'mobile': {'x': 1, 'y': 30, 'w': 24, 'h': 20, 'z': 2},
+        })
+        with self.assertRaises(ValueError):
+            cs.save(db, 'overview', layout, 'admin')
+        db.close()
+
+    def test_every_card_declares_one_strict_placement(self):
+        actual = {}
+        for path in sorted(MODULES.glob('*/manifest.json')):
+            spec = json.loads(path.read_text(encoding='utf-8'))
+            if spec.get('kind') != 'card':
+                continue
+            self.assertIn('placement', spec, path)
+            self.assertIsInstance(spec['placement'], list, path)
+            self.assertTrue(spec['placement'], path)
+            self.assertTrue(set(spec['placement']) <= set(spec['surface']), path)
+            actual[spec['id']] = spec['placement']
+        self.assertEqual(actual, EXPECTED)
+
+    def test_overview_keeps_legacy_but_hides_operations_from_picker(self):
+        cards = {item['key']: item for item in cs.registered_cards('overview', 'admin')}
+        self.assertEqual(cards['notes']['placement'], ['overview', 'identity'])
+        self.assertEqual(cards['mail']['placement'], ['identity'])
+        self.assertEqual(cards['tasks']['placement'], ['identity'])
+        self.assertEqual(cards['options-builder']['placement'], ['identity'])
+        self.assertNotIn('x-feed', cards)
+        self.assertNotIn('remittance', cards)
+
+    def test_toolbox_contains_only_tools(self):
+        cards = {item['key']: item for item in cs.registered_cards('toolbox', 'admin')}
+        self.assertIn('remittance', cards)
+        self.assertNotIn('x-feed', cards)
+        self.assertNotIn('notes', cards)
+        self.assertNotIn('mail', cards)
+
+
+if __name__ == '__main__':
+    unittest.main()

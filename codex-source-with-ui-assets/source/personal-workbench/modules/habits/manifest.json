@@ -86,5 +86,8 @@
       "name": "热力图"
     }
   ],
-  "icon": "habits"
+  "icon": "habits",
+  "placement": [
+    "identity"
+  ]
 }

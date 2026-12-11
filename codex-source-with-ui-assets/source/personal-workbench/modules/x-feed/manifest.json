@@ -7,8 +7,7 @@
   "kind": "card",
   "api_version": 2,
   "surface": [
-    "identity",
-    "toolbox"
+    "identity"
   ],
   "multiple": false,
   "default_size": {
@@ -21,5 +20,8 @@
   },
   "entry": "module.js",
   "style": "module.css",
-  "icon": "sparkles"
+  "icon": "sparkles",
+  "placement": [
+    "identity"
+  ]
 }

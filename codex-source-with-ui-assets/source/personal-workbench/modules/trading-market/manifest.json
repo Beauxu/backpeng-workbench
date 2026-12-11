@@ -42,5 +42,8 @@
       "placeholder": "BTC,ETH,SOL"
     }
   ],
-  "icon": "market"
+  "icon": "market",
+  "placement": [
+    "identity"
+  ]
 }

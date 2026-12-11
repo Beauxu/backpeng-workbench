@@ -26,5 +26,8 @@
       "default": 60
     }
   ],
-  "icon": "pulse"
+  "icon": "pulse",
+  "placement": [
+    "overview"
+  ]
 }

@@ -17,5 +17,8 @@
   "entry": "module.js",
   "style": "module.css",
   "settings": [],
-  "icon": "identity"
+  "icon": "identity",
+  "placement": [
+    "identity"
+  ]
 }

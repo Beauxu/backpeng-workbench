@@ -17,5 +17,8 @@
   "entry": "module.js",
   "style": "module.css",
   "settings": [],
-  "icon": "plans"
+  "icon": "plans",
+  "placement": [
+    "identity"
+  ]
 }

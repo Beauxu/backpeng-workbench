@@ -25,5 +25,8 @@
       "default": "身份计划"
     }
   ],
-  "icon": "plans"
+  "icon": "plans",
+  "placement": [
+    "overview"
+  ]
 }

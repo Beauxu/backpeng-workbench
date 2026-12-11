@@ -36,7 +36,9 @@ class CanvasTests(unittest.TestCase):
         self.assertEqual(again['instances'][0]['config']['settings']['weeklyGoal'],3)
 
     def test_overlap_and_mobile_validation(self):
-        a,_=cs.load(self.db,'overview','admin');a['instances'][1]['mobile']=copy.deepcopy(a['instances'][0]['mobile'])
+        a,_=cs.load(self.db,'overview','admin')
+        second=copy.deepcopy(a['instances'][0]);second['instance_id']='w_ov_notes';second['type_id']='overview.notes';second['config']={'settings':{}}
+        a['instances'].append(second);a['instances'][1]['mobile']=copy.deepcopy(a['instances'][0]['mobile'])
         with self.assertRaises(ValueError):cs.save(self.db,'overview',a,'admin')
         a['canvas']['allow_overlap']=True;cs.save(self.db,'overview',a,'admin')
         a['instances'][0]['desktop']['w']=True

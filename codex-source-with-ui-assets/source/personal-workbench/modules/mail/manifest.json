@@ -32,5 +32,8 @@
       "default": 15
     }
   ],
-  "icon": "mail"
+  "icon": "mail",
+  "placement": [
+    "identity"
+  ]
 }

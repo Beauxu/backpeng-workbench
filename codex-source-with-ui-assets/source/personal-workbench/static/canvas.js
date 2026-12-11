@@ -1,7 +1,7 @@
 // Shared module canvas. State belongs to this mount, never to another account.
 import {normalizeModuleConfig, applyModuleConfigStyles} from '/layout.js';
 import {openModuleSettingsDialog} from '/module-settings.js';
-const ASSET_VERSION='20261208g';
+const ASSET_VERSION='20261211a';
 const withVersion=url=>url.includes('?v=')?url:`${url}${url.includes('?')?'&':'?'}v=${ASSET_VERSION}`;
 const MODULE_STYLE_CACHE=new Set();
 async function ensureModuleStyle(definition){
@@ -164,7 +164,7 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
   }
   function picker(){
     const overlay=document.createElement('div');overlay.className='mcp-overlay';
-    const cards=widgets.filter(def=>def.entry||nodes.has(def.key));
+    const cards=widgets.filter(def=>(def.entry||nodes.has(def.key))&&(!Array.isArray(def.placement)||def.placement.includes('toolbox')));
     overlay.innerHTML=`<div class="mcp-card">
       <header class="mcp-head">
         <span class="mcp-head-icon">${canvasIcon('plus')}</span>

@@ -200,6 +200,14 @@ def registered_cards(surface, role):
                 surfaces = [surfaces]
             if not isinstance(surfaces, list) or surface not in surfaces:
                 continue
+            placement = spec.get('placement', surfaces)
+            if isinstance(placement, str):
+                placement = [placement]
+            if not isinstance(placement, list):
+                placement = surfaces
+            placement = [value for value in placement if value in ALLOWED_SURFACES]
+            if not placement or any(value not in surfaces for value in placement):
+                continue
             if spec.get('admin_only') and role != 'admin':
                 continue
             size = spec.get('default_size') or {}
@@ -225,6 +233,7 @@ def registered_cards(surface, role):
                 'settings': schema,
                 'settings_defaults': _defaults_for(schema),
                 'views': spec.get('views') if isinstance(spec.get('views'), list) else [],
+                'placement': placement,
                 'legacy': False,
             })
         except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError):
@@ -289,6 +298,7 @@ GRID_GENERATION = 2
 GRID_COLUMNS = 24
 GRID_ROWS = 360
 GRID_MAX_HEIGHT = 80
+ALLOWED_SURFACES = {'overview', 'identity', 'toolbox'}
 GRID_MAX_START_ROW = 300
 
 
@@ -377,7 +387,7 @@ def _half_step(value):
     return type(value) in (int, float) and abs(value * 2 - round(value * 2)) < 1e-9
 
 
-def validate(value, canvas_id, surface, role, strict=True):
+def validate(value, canvas_id, surface, role, strict=True, allowed_legacy=None):
     if not isinstance(value, dict) or value.get('version') != 3 or isinstance(value.get('version'), bool):
         raise ValueError('需要 v3 画布。')
     canvas = value.get('canvas', {})
@@ -411,6 +421,9 @@ def validate(value, canvas_id, surface, role, strict=True):
             if strict:
                 raise ValueError('模块不可用、无权访问或不允许重复。')
             continue
+        placement = definition.get('placement')
+        if strict and isinstance(placement, list) and surface not in placement and tid not in (allowed_legacy or set()):
+            raise ValueError('该模块不属于当前页面。')
         config = item.get('config', {})
         if not isinstance(config, dict) or len(config) > 40 or len(json.dumps(config, ensure_ascii=False)) > 16384:
             raise ValueError('模块配置无效。')
@@ -529,20 +542,16 @@ def default_for_canvas(db, canvas_id, surface, role):
 def default_layout(canvas_id, surface, role):
     """A brand-new identity starts with one removable tasks card, not a template."""
     if canvas_id == 'overview':
-        # Overview is fully modular: the dashboard is just the tasks+plans
-        # modules placed on the canvas; users can move/remove/add freely.
+        # Overview is fully modular: the dashboard starts with the plans
+        # view; operations live on identity canvases. Users can still add
+        # overview-scoped data/views, and legacy operations keep rendering.
         cards = {item['key']: item for item in registered_cards('overview', role)}
         instances = []
-        if 'tasks' in cards:
-            instances.append({'instance_id': 'w_ov_tasks', 'type_id': 'overview.tasks',
-                              'config': {'settings': copy.deepcopy(cards['tasks'].get('settings_defaults') or {})},
-                              'desktop': {'x': 1, 'y': 1, 'w': 14, 'h': 24, 'z': 1},
-                              'mobile': {'x': 1, 'y': 1, 'w': GRID_COLUMNS, 'h': 24, 'z': 1}})
         if 'plans' in cards:
             instances.append({'instance_id': 'w_ov_plans', 'type_id': 'overview.plans',
                               'config': {'settings': copy.deepcopy(cards['plans'].get('settings_defaults') or {})},
-                              'desktop': {'x': 15, 'y': 1, 'w': 10, 'h': 24, 'z': 2},
-                              'mobile': {'x': 1, 'y': 25, 'w': GRID_COLUMNS, 'h': 24, 'z': 2}})
+                              'desktop': {'x': 1, 'y': 1, 'w': GRID_COLUMNS, 'h': 24, 'z': 1},
+                              'mobile': {'x': 1, 'y': 1, 'w': GRID_COLUMNS, 'h': 24, 'z': 1}})
         return {'version': 3, 'grid': GRID_GENERATION, 'canvas': {'id': canvas_id, 'allow_overlap': False}, 'instances': instances}
     if canvas_id.startswith('identity:'):
         cards = registered_cards('identity', role)
@@ -630,6 +639,23 @@ def load(db, canvas_id, role):
             key = item['type_id'].split('.', 1)[1]
             if key in scaled:
                 item['desktop'] = {**scaled[key], 'y': scaled[key]['y'] + shift, 'z': item['desktop']['z']}
+        # The new default is plans-only, but old overviews may still carry
+        # legacy operations. Keep those instances renderable on read; the
+        # picker hides them and new layouts never create them.
+        definitions = {item['type_id']: item for item in catalog(surface, role)}
+        current_types = {item['type_id'] for item in result['instances']}
+        for key, geometry in scaled.items():
+            type_id = f'{surface}.{key}'
+            if type_id in current_types or type_id not in definitions:
+                continue
+            result['instances'].append({
+                'instance_id': f'w_legacy_{key}',
+                'type_id': type_id,
+                'config': {'settings': copy.deepcopy(definitions[type_id].get('settings_defaults') or {})},
+                'desktop': {**geometry, 'y': geometry['y'] + shift, 'z': len(result['instances']) + 1},
+                'mobile': {'x': 1, 'y': 1, 'w': GRID_COLUMNS, 'h': max(6, min(GRID_MAX_HEIGHT, round(geometry['h'] / 2))), 'z': 1},
+            })
+            current_types.add(type_id)
         bottom = max((g['y'] * 2 + g['h'] * 2 + shift for g in desktop.values()), default=1)
         for item in result['instances']:
             key = item['type_id'].split('.', 1)[1]
@@ -646,7 +672,7 @@ def load(db, canvas_id, role):
                 item['mobile']['h'] = max(6, min(GRID_MAX_HEIGHT, round(height / 22)))
             item['mobile']['y'] = y
             y += item['mobile']['h']
-        result = validate(result, canvas_id, surface, role)
+        result = validate(result, canvas_id, surface, role, strict=False)
     return result, False
 
 
@@ -672,7 +698,16 @@ def save(db, canvas_id, value, role):
             value = {**value, 'grid': GRID_GENERATION}
         else:
             value, _ = _upgrade_grid(value)
-    result = validate(value, canvas_id, surface, role)
+    allowed_legacy = set()
+    saved = _read(db, 'canvas:' + canvas_id)
+    if saved:
+        allowed_legacy = {item.get('type_id') for item in saved.get('instances', []) if isinstance(item, dict)}
+    else:
+        legacy = _read(db, 'learner_layout' if surface == 'learner' else 'module_layout:' + surface)
+        desktop = legacy.get('desktop', legacy).get('widgets', {}) if isinstance(legacy, dict) else {}
+        if isinstance(desktop, dict):
+            allowed_legacy = {f'{surface}.{key}' for key in desktop}
+    result = validate(value, canvas_id, surface, role, allowed_legacy=allowed_legacy)
     db.execute('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                ('canvas:' + canvas_id, json.dumps(result, separators=(',', ':'))))
     return result

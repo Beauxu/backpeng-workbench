@@ -12,5 +12,8 @@
   "min_size": { "w": 12, "h": 24 },
   "entry": "module.js",
   "style": "module.css",
-  "icon": "progress"
+  "icon": "progress",
+  "placement": [
+    "identity"
+  ]
 }

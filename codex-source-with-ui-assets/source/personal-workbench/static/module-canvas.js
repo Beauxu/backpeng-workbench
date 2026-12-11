@@ -4,7 +4,7 @@ import { openModuleSettingsDialog } from '/module-settings.js';
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261210c';
+const ASSET_VERSION = '20261211a';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -855,7 +855,9 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
   }
 
   function picker() {
-    const cards = [...defs.values()].filter((definition) => definition.entry && !definition.legacy);
+    const placement = context.identity ? 'identity' : 'overview';
+    const cards = [...defs.values()].filter((definition) => definition.entry && !definition.legacy
+      && (Array.isArray(definition.placement) ? definition.placement.includes(placement) : definition.type_id.startsWith(`${placement}.`)));
     const CATEGORY_ORDER = ['交易', '效率', '资料', '工具', '其他'];
     const categoryOf = (definition) => String(definition?.category || '其他').trim() || '其他';
     const usedCategories = [...new Set(cards.map(categoryOf))];
@@ -874,7 +876,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     dialog.innerHTML = `<div class="mcp-card" role="dialog" aria-modal="true" aria-label="添加模块">
       <header class="mcp-head">
         <span class="mcp-head-icon">${mcIcon('plus')}</span>
-        <div class="mcp-head-copy"><h3>添加模块</h3><p>把需要的能力放进这个身份，同一模块可以加多个。</p></div>
+        <div class="mcp-head-copy"><h3>添加模块</h3><p>${placement === 'identity' ? '把需要的能力放进这个身份，同一模块可以加多个。' : '把需要的数据与视图放进个人总览，操作留在各身份里。'}</p></div>
         <button type="button" class="mcp-close" data-picker-close aria-label="关闭">${mcIcon('close')}</button>
       </header>
       <div class="mcp-tools">

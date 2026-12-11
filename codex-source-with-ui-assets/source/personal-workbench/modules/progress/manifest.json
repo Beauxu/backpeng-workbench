@@ -40,5 +40,8 @@
     }
   ],
   "views": [],
-  "icon": "progress"
+  "icon": "progress",
+  "placement": [
+    "identity"
+  ]
 }

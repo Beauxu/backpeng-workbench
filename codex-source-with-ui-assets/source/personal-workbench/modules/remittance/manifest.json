@@ -17,5 +17,8 @@
   "entry": "module.js",
   "style": "module.css",
   "icon": "contracts",
-  "launcher": true
+  "launcher": true,
+  "placement": [
+    "toolbox"
+  ]
 }

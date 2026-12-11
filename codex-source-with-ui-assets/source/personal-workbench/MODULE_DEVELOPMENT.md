@@ -80,13 +80,16 @@ export default {
 | `description` | ✅ | 添加模块弹窗里的简介 |
 | `kind` | ✅ | 目前用 `"card"` |
 | `api_version` | ✅ | 写 `2` |
-| `surface` | ✅ | `["identity"]`（挂在哪种页面） |
+| `surface` | ✅ | `["identity"]`（技术上的可渲染范围，旧布局兼容用） |
+| `placement` | ✅ | 严格归属：新模块只能从这些页面添加。除便签外只写一个；必须是 `surface` 的子集。 |
 | `multiple` | ✅ | 同一身份能否加多个实例 |
 | `default_size` | ✅ | `{"w":6,"h":8}`，网格单位 |
 | `entry` | ✅ | `"module.js"` |
 | `style` | | `"module.css"` |
 | `settings` | | 设置项数组，见下节 |
 | `icon` | | 图标名，见第 7 节 |
+
+`surface` 与 `placement` 分开：`surface` 决定旧存档还能不能渲染，`placement` 决定“添加模块”里出不出现。新模块两者保持一致；只有历史兼容模块才让 `surface` 多留一个页面、`placement` 只留真正的归属。
 
 ## 5. 设置项类型（settings）
 

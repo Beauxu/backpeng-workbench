@@ -26,5 +26,8 @@
     }
   ],
   "views": [],
-  "icon": "shortcuts"
+  "icon": "shortcuts",
+  "placement": [
+    "identity"
+  ]
 }

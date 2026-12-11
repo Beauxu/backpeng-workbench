@@ -16,5 +16,8 @@
   },
   "entry": "module.js",
   "style": "module.css",
-  "icon": "calculator"
+  "icon": "calculator",
+  "placement": [
+    "identity"
+  ]
 }

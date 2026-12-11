@@ -49,5 +49,8 @@
       "name": "任务清单"
     }
   ],
-  "icon": "tasks"
+  "icon": "tasks",
+  "placement": [
+    "identity"
+  ]
 }

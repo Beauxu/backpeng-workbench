@@ -26,5 +26,8 @@
     }
   ],
   "views": [],
-  "icon": "materials"
+  "icon": "materials",
+  "placement": [
+    "identity"
+  ]
 }
