@@ -133,7 +133,10 @@ export default {
 
     /* 让 data URL 里的颜色落到 CSS 变量上；CSP 不允许 HTML 里的 style=""。 */
     function paintColors(scope) {
-      scope.querySelectorAll('[data-shift-color]').forEach((el) => {
+      const nodes = [];
+      if (scope.matches?.('[data-shift-color]')) nodes.push(scope);
+      nodes.push(...scope.querySelectorAll('[data-shift-color]'));
+      nodes.forEach((el) => {
         const color = el.getAttribute('data-shift-color');
         if (!color) return;
         el.style.setProperty('--shift-color', color);

@@ -119,6 +119,10 @@ class ShiftsBrowserTests(unittest.TestCase):
             arg=day,
         )
         page.wait_for_selector("[data-shift-undo-bar]:not([hidden])")
+        self.assertEqual(
+            cell.evaluate("el => getComputedStyle(el).getPropertyValue('--shift-color').trim()"),
+            "#f99732",
+        )
         self.assertEqual(month_requests, [])
         self.assertEqual(len(batch_puts), 1)
 
@@ -142,6 +146,12 @@ class ShiftsBrowserTests(unittest.TestCase):
         page.mouse.up()
         page.wait_for_function(
             "() => [...document.querySelectorAll('.shift-day.marked')].length >= 3"
+        )
+        self.assertTrue(
+            page.evaluate(
+                "() => [...document.querySelectorAll('.shift-day.marked')]"
+                ".every(el => getComputedStyle(el).getPropertyValue('--shift-color').trim() !== '')"
+            )
         )
         page.wait_for_selector("[data-shift-undo-bar]:not([hidden])")
         self.assertEqual(len(batch_puts), 1)
