@@ -1,4 +1,4 @@
-.shift-card { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0;
+.shift-card { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; position: relative;
   container-type: size; container-name: shift; }
 
 .shift-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; flex: none; }
@@ -6,10 +6,12 @@
 
 /* 行高由容器分配：模块拉高拉矮，日历都铺满可用空间，不再固定正方形格子。
    --shift-rows 由 module.js 按当月实际周数写入（4/5/6）。 */
+.shift-calendar { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
 .shift-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
   grid-template-rows: repeat(var(--shift-rows, 6), minmax(0, 1fr));
-  gap: 4px; flex: 1 1 auto; min-height: 0; align-content: stretch; overflow-y: auto; }
+  gap: 4px; flex: 1 1 auto; min-height: 0; width: 100%; align-content: stretch; overflow-y: auto; }
 .shift-day {
+  position: relative;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -27,17 +29,127 @@
   color: var(--text, inherit);
   padding: 2px;
   font-family: inherit;
+  transition: background .12s ease, border-color .12s ease, box-shadow .12s ease;
 }
 .shift-day:hover { border-color: var(--accent, #f99732); }
+.shift-day:focus-visible { outline: 2px solid var(--accent, #f99732); outline-offset: 2px; z-index: 1; }
 .shift-day.empty { border: none; background: transparent; cursor: default; }
+.shift-day.weekend:not(.marked) { background: color-mix(in srgb, var(--surface, #fff) 86%, #b78b5d); }
 .shift-day.today { outline: 2px solid var(--accent, #f99732); outline-offset: -2px; }
-.shift-day.marked { background: var(--shift-color, #f99732); border-color: var(--shift-color, #f99732); color: #fff; }
+.shift-day.today::after {
+  content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px;
+  margin-left: -2px; border-radius: 50%; background: var(--accent, #f99732);
+  box-shadow: 0 0 0 1px var(--surface, #fff); pointer-events: none;
+}
+.shift-day.today.marked { outline-color: var(--shift-ink, #fff); }
+.shift-day.today.marked::after { background: var(--shift-ink, #fff); box-shadow: none; }
+.shift-day.is-selected { box-shadow: 0 0 0 2px var(--surface, #fff), 0 0 0 4px var(--accent, #f99732); z-index: 1; }
+.shift-day.is-picker-open { border-color: var(--accent, #f99732); }
+.shift-day.marked { background: var(--shift-color, #f99732); border-color: var(--shift-color, #f99732); color: var(--shift-ink, #fff); }
 .shift-day.marked .shift-tag { font-size: 11px; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shift-num { font-weight: 600; }
+.shift-tag { font-weight: 600; }
 
-.shift-legend { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
-.shift-legend-item { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted, #8b7e6d); }
-.shift-legend-item i, .shift-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--shift-color, #f99732); }
+.shift-card.is-batching .shift-grid { cursor: crosshair; touch-action: none; }
+.shift-card.is-batching .shift-day { cursor: crosshair; }
+.shift-card.is-batching .shift-day:hover { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .35); }
+
+.shift-legend { display: flex; flex-wrap: wrap; gap: 8px; flex: none; min-height: 17px; }
+.shift-legend-item {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent;
+  font-family: inherit; font-size: 11px; color: var(--muted, #8b7e6d); cursor: pointer;
+}
+.shift-legend-item:hover { color: var(--text, inherit); }
+.shift-legend-item i, .shift-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--shift-color, #f99732); flex: none; }
+.shift-legend-empty { font-size: 11px; color: var(--muted, #8b7e6d); }
+.shift-card.is-batching .shift-legend { display: none; }
+
+.shift-brushbar {
+  display: flex; align-items: center; gap: 6px; flex: none; min-width: 0;
+  padding: 5px 6px; border: 1px solid var(--line, #e6dccb); border-radius: 9px;
+  background: var(--surface, #fff);
+}
+.shift-brush-label { flex: none; font-size: 11px; font-weight: 700; color: var(--muted, #8b7e6d); }
+.shift-brush-types { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+.shift-brush-type {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 3px 7px;
+  border: 1px solid var(--line, #e6dccb); border-radius: 999px; background: transparent;
+  color: var(--text, inherit); font-family: inherit; font-size: 11px; cursor: pointer;
+}
+.shift-brush-type i { width: 7px; height: 7px; border-radius: 50%; background: var(--shift-color, #f99732); flex: none; }
+.shift-brush-type.active { border-color: var(--shift-color, var(--accent, #f99732)); background: color-mix(in srgb, var(--shift-color, #f99732) 14%, transparent); }
+.shift-brush-type.is-clear.active { border-color: var(--accent, #f99732); background: rgba(0, 0, 0, .05); }
+.shift-brush-empty { font-size: 11px; color: var(--muted, #8b7e6d); }
+.shift-brush-done {
+  flex: none; border: 0; background: transparent; color: var(--accent, #f99732);
+  font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer; padding: 3px 2px;
+}
+
+.shift-state {
+  position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 8px; background: color-mix(in srgb, var(--surface, #fff) 82%, transparent);
+  color: var(--muted, #8b7e6d); font-size: 12px; backdrop-filter: blur(1px);
+}
+.shift-state[hidden] { display: none; }
+.shift-state.is-loading { pointer-events: none; }
+.shift-state.is-error { flex-direction: column; pointer-events: auto; }
+.shift-spinner { width: 13px; height: 13px; border: 2px solid var(--line, #e6dccb); border-top-color: var(--accent, #f99732); border-radius: 50%; animation: shift-spin .8s linear infinite; }
+@keyframes shift-spin { to { transform: rotate(360deg); } }
+
+.shift-undo {
+  position: absolute; left: 50%; bottom: 10px; z-index: 8; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 10px; max-width: calc(100% - 20px);
+  padding: 6px 9px 6px 12px; border: 1px solid var(--line, #e6dccb); border-radius: 999px;
+  background: var(--surface, #fff); box-shadow: 0 4px 18px rgba(40, 28, 15, .14);
+  color: var(--text, inherit); font-size: 12px; white-space: nowrap;
+}
+.shift-undo[hidden] { display: none; }
+.shift-undo button {
+  border: 0; border-radius: 999px; background: rgba(0, 0, 0, .05); color: var(--accent, #f99732);
+  font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; padding: 3px 8px;
+}
+.shift-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* 日期选择器：桌面锚定在日期旁，窄屏变成底部抽屉。追加到 body，避免被卡片裁切。 */
+.shift-popover {
+  position: fixed; z-index: 1200; width: 224px; max-height: min(420px, calc(100vh - 24px)); overflow: auto;
+  padding: 10px; border: 1px solid var(--line, #e6dccb); border-radius: 14px;
+  background: var(--surface, #fff); box-shadow: 0 14px 40px rgba(40, 28, 15, .2);
+  color: var(--text, inherit); font-family: inherit;
+}
+.shift-popover-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 1px 2px 8px; }
+.shift-popover-head b { display: block; font-size: 13px; color: var(--wb-ink, #2a2119); }
+.shift-popover-head small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted, #8b7e6d); }
+.shift-popover-close {
+  flex: none; width: 24px; height: 24px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .05);
+  color: var(--muted, #8b7e6d); font-size: 16px; line-height: 1; cursor: pointer;
+}
+.shift-popover-list { display: flex; flex-direction: column; gap: 4px; }
+.shift-pop-option {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 9px;
+  border: 1px solid transparent; border-radius: 9px; background: transparent;
+  color: var(--text, inherit); font-family: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.shift-pop-option:hover { background: rgba(0, 0, 0, .04); }
+.shift-pop-option.active { border-color: var(--shift-color, var(--accent)); background: color-mix(in srgb, var(--shift-color, #f99732) 12%, transparent); }
+.shift-pop-option i { width: 10px; height: 10px; border-radius: 50%; background: var(--shift-color, #f99732); flex: none; }
+.shift-pop-option span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shift-pop-option small { flex: none; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted, #8b7e6d); font-size: 11px; }
+.shift-pop-empty { margin: 4px 2px 8px; font-size: 12px; color: var(--muted, #8b7e6d); }
+.shift-popover-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 8px 2px 1px; border-top: 1px solid var(--line, #e6dccb); }
+.shift-pop-clear, .shift-pop-manage {
+  border: 0; background: transparent; color: var(--muted, #8b7e6d); font-family: inherit; font-size: 11px; cursor: pointer; padding: 2px 0;
+}
+.shift-pop-manage { color: var(--accent, #f99732); }
+.shift-popover-backdrop { position: fixed; inset: 0; z-index: 1190; background: rgba(30, 22, 13, .32); }
+@media (max-width: 640px) {
+  .shift-popover.is-sheet {
+    left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 72vh;
+    border-radius: 18px 18px 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+    box-shadow: 0 -12px 40px rgba(40, 28, 15, .24);
+  }
+  .shift-popover.is-sheet .shift-pop-option { padding: 10px; font-size: 14px; }
+}
 
 .shift-picker { flex: none; border: 1px solid var(--line, #e6dccb); border-radius: 10px; padding: 8px 10px; background: var(--surface, #f5efe6); }
 .shift-picker-head { font-size: 12px; color: var(--muted, #8b7e6d); margin-bottom: 6px; }
@@ -77,6 +189,9 @@
 .shift-card.is-managing .shift-week,
 .shift-card.is-managing .shift-legend,
 .shift-card.is-managing .shift-today-btn,
+.shift-card.is-managing .shift-batch-btn,
+.shift-card.is-managing .shift-brushbar,
+.shift-card.is-managing .shift-undo,
 .shift-card.is-managing [data-shift-prev],
 .shift-card.is-managing [data-shift-next] { display: none; }
 
@@ -113,6 +228,13 @@
 .shift-set-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 7px; overflow: hidden; }
 .shift-set-name b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shift-set-name small { font-size: 11px; color: var(--muted, #8b7e6d); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shift-set-name small.shift-set-usage { color: #a38f77; }
+.shift-del-confirm { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 11px; color: #a94b32; }
+.shift-del-confirm button {
+  border: 1px solid var(--line, #e6dccb); border-radius: 7px; background: transparent;
+  color: var(--wb-ink, #2a2119); font-family: inherit; font-size: 11px; cursor: pointer; padding: 3px 6px;
+}
+.shift-del-confirm button[data-shift-delconfirm] { border-color: #c65a3d; background: #c65a3d; color: #fff; }
 
 .shift-set-ops { display: flex; gap: 2px; flex: none; opacity: .45; transition: opacity .15s; }
 .shift-set-row:hover .shift-set-ops,
@@ -192,3 +314,24 @@
   .shift-card .shift-day { border-radius: 5px; padding: 1px; }
 }
 
+
+
+/* 批量条的窄/矮变体：不抢日历高度 */
+@container shift (max-height: 300px) {
+  .shift-card .shift-brushbar { padding: 3px 4px; gap: 4px; }
+  .shift-card .shift-brush-label { display: none; }
+  .shift-card .shift-brush-type { padding: 2px 6px; }
+}
+@container shift (max-width: 360px) {
+  .shift-card .shift-sub-tail { display: none; }
+}
+@container shift (max-width: 280px) {
+  .shift-card .shift-brushbar { gap: 4px; }
+  .shift-card .shift-brush-done { font-size: 10px; }
+  .shift-card .shift-brush-type { padding: 2px 5px; font-size: 10px; }
+  .shift-card .shift-del-confirm span { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shift-day, .shift-spinner { transition: none; animation: none; }
+}

@@ -2941,6 +2941,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             with db_connect() as conn:
                 cursor = conn.execute("UPDATE notifications SET read_at=? WHERE id=?", (read_at, notification_id))
             self.send_json(200 if cursor.rowcount else 404, {"ok": bool(cursor.rowcount)})
+        elif path == "/api/shifts/days":
+            self.shift_days_set(data)
+            return
         elif path == "/api/shifts/day":
             self.shift_day_set(data)
             return
@@ -5179,6 +5182,48 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         with db_connect() as conn:
             shifts_service.set_day(conn, identity_id, day, type_id)
         self.send_json(200, {"ok": True})
+
+    def shift_days_set(self, data: dict):
+        identity_id = int(data.get("identity_id") or 0)
+        raw_entries = data.get("entries")
+        if not identity_id or not isinstance(raw_entries, list) or not raw_entries:
+            self.send_error_json(400, "参数无效。")
+            return
+        if len(raw_entries) > 366:
+            self.send_error_json(400, "一次最多保存 366 天。")
+            return
+        entries = []
+        seen = set()
+        for item in raw_entries:
+            if not isinstance(item, dict):
+                self.send_error_json(400, "日期条目无效。")
+                return
+            day = str(item.get("day") or "").strip()
+            try:
+                date.fromisoformat(day)
+            except ValueError:
+                self.send_error_json(400, "日期格式无效。")
+                return
+            if day in seen:
+                continue
+            seen.add(day)
+            type_id = item.get("type_id")
+            if type_id is not None:
+                try:
+                    type_id = int(type_id)
+                except (TypeError, ValueError):
+                    self.send_error_json(400, "班种无效。")
+                    return
+                if type_id <= 0:
+                    self.send_error_json(400, "班种无效。")
+                    return
+            entries.append({"day": day, "type_id": type_id})
+        if not entries:
+            self.send_error_json(400, "没有可保存的日期。")
+            return
+        with db_connect() as conn:
+            shifts_service.set_days(conn, identity_id, entries)
+        self.send_json(200, {"ok": True, "count": len(entries)})
 
     def generate_ai_summary(self):
         with db_connect() as conn:

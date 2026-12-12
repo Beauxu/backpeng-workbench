@@ -332,6 +332,36 @@
       "match": "eq",
       "path": "/api/x-feed/link",
       "service": "xfeed.fetch_link_preview"
+    },
+    {
+      "method": "DELETE",
+      "match": "prefix",
+      "path": "/api/shifts/types/",
+      "service": "shifts.delete_type"
+    },
+    {
+      "method": "POST",
+      "match": "eq",
+      "path": "/api/shifts/types",
+      "service": "shifts.add_type"
+    },
+    {
+      "method": "PUT",
+      "match": "eq",
+      "path": "/api/shifts/day",
+      "service": "shifts.set_day"
+    },
+    {
+      "method": "PUT",
+      "match": "eq",
+      "path": "/api/shifts/days",
+      "service": "shifts.set_days"
+    },
+    {
+      "method": "PUT",
+      "match": "prefix",
+      "path": "/api/shifts/types/",
+      "service": "shifts.update_type"
     }
   ]
 }

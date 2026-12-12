@@ -24,7 +24,11 @@ def clean_work_kind(value) -> str:
 
 def list_types(conn, identity_id: int) -> list[dict]:
     rows = conn.execute(
-        "SELECT id, name, color, note, sort, work_kind FROM shift_types WHERE identity_id=? ORDER BY sort, id",
+        "SELECT t.id, t.name, t.color, t.note, t.sort, t.work_kind, "
+        "COUNT(d.id) AS usage_count "
+        "FROM shift_types t "
+        "LEFT JOIN shift_days d ON d.type_id=t.id AND d.identity_id=t.identity_id "
+        "WHERE t.identity_id=? GROUP BY t.id ORDER BY t.sort, t.id",
         (identity_id,),
     ).fetchall()
     return [dict(r) for r in rows]
@@ -70,6 +74,12 @@ def set_day(conn, identity_id: int, day: str, type_id) -> None:
         "ON CONFLICT(identity_id,day) DO UPDATE SET type_id=excluded.type_id",
         (identity_id, day, int(type_id)),
     )
+
+
+def set_days(conn, identity_id: int, entries: list[dict]) -> None:
+    """批量写多天；每项 {day, type_id}，None 表示清除。"""
+    for entry in entries:
+        set_day(conn, identity_id, entry["day"], entry.get("type_id"))
 
 
 def is_workday(conn, identity_id: int, day) -> bool:
