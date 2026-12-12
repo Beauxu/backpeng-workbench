@@ -1,0 +1,152 @@
+import sqlite3
+import unittest
+
+from services import procedures
+
+
+def conn():
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    procedures.ensure_schema(db)
+    return db
+
+
+def guide_payload(category_id, title="测试事项"):
+    return {
+        "category_id": category_id,
+        "title": title,
+        "summary": "一句话说明",
+        "source_url": "https://example.com/guide",
+        "steps": [
+            {
+                "id": "step-1",
+                "title": "第一步",
+                "description": "带身份证",
+                "materials": ["身份证", "照片"],
+                "tips": ["提前预约"],
+                "duration_minutes": 15,
+            },
+            {
+                "id": "step-2",
+                "title": "第二步",
+                "description": "现场办理",
+                "materials": ["身份证"],
+                "tips": [],
+                "duration_minutes": 30,
+            },
+        ],
+        "attachments": [
+            {"step_id": "step-1", "url": "https://example.com/a.jpg", "caption": "材料样例"},
+            {"step_id": "", "url": "https://example.com/b.jpg", "caption": "整体示意"},
+        ],
+        "change_note": "初稿",
+    }
+
+
+class ProcedureServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.db = conn()
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_category_guide_version_and_run_snapshot(self):
+        category = procedures.create_category(self.db, {"name": "民政"})["category"]
+        created = procedures.create_guide(self.db, guide_payload(category["id"]))
+        guide_id = created["guide"]["id"]
+        self.assertEqual(created["guide"]["current_version_no"], 1)
+        self.assertEqual(created["current"]["step_count"], 2)
+        self.assertEqual(created["current"]["attachment_count"], 2)
+
+        started = procedures.start_run(self.db, guide_id, {})
+        run_id = started["run"]["id"]
+        self.assertFalse(started["existing"])
+        self.assertEqual(started["run"]["total_steps"], 2)
+        self.assertEqual(started["run"]["version_no"], 1)
+
+        updated_payload = guide_payload(category["id"], title="测试事项（新版）")
+        updated_payload["steps"][0]["title"] = "新版第一步"
+        updated_payload["base_version"] = 1
+        updated = procedures.update_guide(self.db, guide_id, updated_payload)
+        self.assertEqual(updated["guide"]["current_version_no"], 2)
+        self.assertEqual(updated["current"]["title"], "测试事项（新版）")
+        self.assertEqual(updated["current"]["steps"][0]["title"], "新版第一步")
+
+        run = procedures.get_run(self.db, run_id)["run"]
+        self.assertEqual(run["version_no"], 1)
+        self.assertEqual(run["version"]["title"], "测试事项")
+        self.assertEqual(run["version"]["steps"][0]["title"], "第一步")
+
+        result = procedures.update_run(self.db, run_id, {
+            "steps": [
+                {"step_id": "step-1", "done": True, "note": "已带齐"},
+                {"step_id": "step-2", "done": True},
+            ],
+            "status": "completed",
+            "note": "一次办完",
+        })["run"]
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["progress"], 100)
+        self.assertEqual(result["steps"][0]["note"], "已带齐")
+
+    def test_start_run_returns_existing_active(self):
+        category = procedures.create_category(self.db, {"name": "出入境"})["category"]
+        guide_id = procedures.create_guide(self.db, guide_payload(category["id"]))["guide"]["id"]
+        first = procedures.start_run(self.db, guide_id, {})
+        second = procedures.start_run(self.db, guide_id, {})
+        self.assertFalse(first["existing"])
+        self.assertTrue(second["existing"])
+        self.assertEqual(first["run"]["id"], second["run"]["id"])
+
+    def test_base_version_conflict(self):
+        category = procedures.create_category(self.db, {"name": "冲突"})["category"]
+        guide_id = procedures.create_guide(self.db, guide_payload(category["id"]))["guide"]["id"]
+        payload = guide_payload(category["id"])
+        payload["base_version"] = 99
+        with self.assertRaises(procedures.ProcedureConflict):
+            procedures.update_guide(self.db, guide_id, payload)
+
+    def test_only_https_attachment_urls(self):
+        category = procedures.create_category(self.db, {"name": "地址"})["category"]
+        payload = guide_payload(category["id"])
+        payload["attachments"] = [{"step_id": "", "url": "http://example.com/a.jpg", "caption": ""}]
+        with self.assertRaises(procedures.ProcedureValidationError):
+            procedures.create_guide(self.db, payload)
+
+        for bad in ("javascript:alert(1)", "https://user:pass@example.com/a.jpg", "https://"):
+            payload = guide_payload(category["id"])
+            payload["source_url"] = bad
+            with self.assertRaises(procedures.ProcedureValidationError):
+                procedures.create_guide(self.db, payload)
+
+    def test_attachment_requires_existing_step(self):
+        category = procedures.create_category(self.db, {"name": "附件"})["category"]
+        payload = guide_payload(category["id"])
+        payload["attachments"] = [{"step_id": "missing", "url": "https://example.com/a.jpg", "caption": ""}]
+        with self.assertRaises(procedures.ProcedureValidationError):
+            procedures.create_guide(self.db, payload)
+
+    def test_category_delete_and_guide_archive(self):
+        category = procedures.create_category(self.db, {"name": "可删"})["category"]
+        guide_id = procedures.create_guide(self.db, guide_payload(category["id"]))["guide"]["id"]
+        with self.assertRaises(procedures.ProcedureConflict):
+            procedures.delete_category(self.db, category["id"])
+        self.assertTrue(procedures.archive_guide(self.db, guide_id)["ok"])
+        with self.assertRaises(procedures.ProcedureConflict):
+            procedures.delete_category(self.db, category["id"])
+
+    def test_seed_samples_is_idempotent(self):
+        first = procedures.seed_samples(self.db)
+        second = procedures.seed_samples(self.db)
+        self.assertEqual(first["created"], 2)
+        self.assertEqual(second["created"], 0)
+        library = procedures.list_library(self.db)
+        titles = {item["title"] for item in library["guides"]}
+        self.assertIn("结婚登记（内地居民）", titles)
+        self.assertIn("普通护照首次申请", titles)
+        self.assertEqual(library["stats"]["guides"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

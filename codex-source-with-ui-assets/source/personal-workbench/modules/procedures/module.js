@@ -1,0 +1,1475 @@
+/* 事项程序指引：分类库、版本化流程、图片附件和办理记录。
+ *
+ * 数据不在画布实例的 KV 里，而是工作台全局的事项库：
+ * - 每次保存都会给事项追加一个完整版本；
+ * - 办理记录固定引用当时的 version_id，后续改流程不会改旧记录；
+ * - 图片只接受手动粘贴的 https 地址，服务端只存 URL，不抓取、不转存。
+ */
+
+const MODULE_NAME = '事项程序指引';
+const MODULE_HINT = '办理事项、准备材料、步骤和提醒，集中成一份能照着做的清单。';
+const SVG = {
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  back: '<path d="M19 12H5M11 18l-6-6 6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  pin: '<path d="M12 21s6-5.2 6-11a6 6 0 1 0-12 0c0 5.8 6 11 6 11z"/><circle cx="12" cy="10" r="2"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 14h10l1-14M9 7V4h6v3"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.2 1.2"/><path d="M14 11a5 5 0 0 0-7.1-.1l-2 2A5 5 0 0 0 12 20l1.2-1.2"/>',
+  spark: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+  play: '<path d="M8 5v14l11-7z"/>',
+  checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.6 2.6L16 9"/>',
+  alert: '<path d="M12 3 2.8 20h18.4z"/><path d="M12 9v4M12 17h.01"/>',
+};
+
+let ctx = null;
+let root = null;
+let disposed = false;
+let modal = null;
+let confirmModal = null;
+
+const state = {
+  view: 'library',
+  categories: [],
+  guides: [],
+  stats: {},
+  filter: 'all',
+  query: '',
+  detail: null,
+  run: null,
+  draft: null,
+  runSaveChain: Promise.resolve(),
+  runSaveTimer: 0,
+};
+
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[ch]));
+
+function icon(name, size = 18) {
+  const path = SVG[name] || SVG.file;
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value ?? null));
+}
+
+function fmtDate(iso, withTime = false) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return String(iso).slice(0, 10);
+  const pad = (n) => String(n).padStart(2, '0');
+  const base = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return withTime ? `${base} ${pad(date.getHours())}:${pad(date.getMinutes())}` : base;
+}
+
+function statusLabel(status) {
+  return ({ active: '办理中', completed: '已完成', cancelled: '已取消' })[status] || status;
+}
+
+function categoryName(id) {
+  return state.categories.find((item) => Number(item.id) === Number(id))?.name || '未分类';
+}
+
+function newStep() {
+  return {
+    id: 's_' + (globalThis.crypto?.randomUUID?.().replace(/-/g, '').slice(0, 16) || Math.random().toString(36).slice(2, 14)),
+    title: '',
+    description: '',
+    materials: [],
+    tips: [],
+    duration_minutes: 0,
+  };
+}
+
+function isValidHttps(value) {
+  try {
+    return new URL(String(value)).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function toast(message, type = '') {
+  if (typeof ctx?.toast === 'function') {
+    ctx.toast(message, type);
+    return;
+  }
+  const host = document.getElementById('toast-root');
+  if (!host) return;
+  const node = document.createElement('div');
+  node.className = `toast ${type || ''}`.trim();
+  node.textContent = message;
+  host.append(node);
+  setTimeout(() => node.remove(), 3600);
+}
+
+function api(path, options = {}) {
+  const headers = { Accept: 'application/json', ...(options.headers || {}) };
+  if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  return fetch(path, { credentials: 'same-origin', ...options, headers }).then(async (response) => {
+    let payload = {};
+    try { payload = await response.json(); } catch (_) {}
+    if (!response.ok) {
+      const error = new Error(payload.error || `HTTP ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
+    return payload;
+  });
+}
+
+/* ---------- launcher / mount ---------- */
+
+function launcher(ctxIn) {
+  const element = document.createElement('article');
+  element.className = 'proc-launcher';
+  element.innerHTML = `
+    <button type="button" class="toolbox-tool-card proc-launcher-card">
+      <span class="toolbox-tool-icon">${icon('file', 21)}</span>
+      <span class="toolbox-tool-copy">
+        <strong>${esc(MODULE_NAME)}</strong>
+        <small>${esc(MODULE_HINT)}</small>
+      </span>
+      <span class="toolbox-open-link">打开工具${icon('arrow', 16)}</span>
+    </button>`;
+  element.addEventListener('click', () => ctxIn.openDetail?.());
+  return element;
+}
+
+export default {
+  id: 'procedures',
+  apiVersion: 2,
+
+  render(context) {
+    ctx = context;
+    return launcher(context);
+  },
+
+  renderDetail(context) {
+    ctx = context;
+    const element = document.createElement('article');
+    element.className = 'proc-page';
+    element.innerHTML = `<div class="proc-root" data-proc-root>${loadingMarkup()}</div>`;
+    return element;
+  },
+
+  mount(element, context) {
+    ctx = context;
+    disposed = false;
+    root = element.querySelector('[data-proc-root]');
+    if (!root) return;
+    bindRoot();
+    loadLibrary().catch((error) => showFatal(error));
+    return () => {
+      disposed = true;
+      closeModal();
+      closeConfirm(false);
+      clearTimeout(state.runSaveTimer);
+    };
+  },
+};
+
+function bindRoot() {
+  root.addEventListener('click', onClick);
+  root.addEventListener('input', onInput);
+  root.addEventListener('change', onChange);
+  root.addEventListener('submit', onSubmit);
+  root.addEventListener('keydown', onKeydown);
+  root.addEventListener('error', (event) => {
+    if (event.target instanceof HTMLImageElement) {
+      event.target.closest('.proc-shot')?.classList.add('is-broken');
+    }
+  }, true);
+}
+
+/* ---------- library ---------- */
+
+async function loadLibrary() {
+  const data = await api('/api/procedures');
+  state.categories = data.categories || [];
+  state.guides = data.guides || [];
+  state.stats = data.stats || {};
+  state.view = 'library';
+  renderLibrary();
+}
+
+function render() {
+  if (disposed) return;
+  if (state.view === 'detail') renderDetail();
+  else if (state.view === 'editor') renderEditor();
+  else if (state.view === 'run') renderRun();
+  else renderLibrary();
+}
+
+function loadingMarkup() {
+  return `<div class="proc-loading">
+    <div class="proc-skeleton proc-skeleton-title"></div>
+    <div class="proc-skeleton proc-skeleton-line"></div>
+    <div class="proc-skeleton-grid"><div class="proc-skeleton-card"></div><div class="proc-skeleton-card"></div><div class="proc-skeleton-card"></div></div>
+  </div>`;
+}
+
+function showFatal(error) {
+  if (!root) return;
+  root.innerHTML = `<div class="proc-fatal">
+    <div class="proc-fatal-icon">${icon('alert', 26)}</div>
+    <h2>事项库没有加载出来</h2>
+    <p>${esc(error?.message || '请稍后重试。')}</p>
+    <button type="button" class="proc-btn primary" data-proc-action="retry">重新加载</button>
+  </div>`;
+}
+
+function filteredGuides() {
+  const query = state.query.trim().toLowerCase();
+  return state.guides.filter((guide) => {
+    if (state.filter !== 'all' && Number(guide.category_id) !== Number(state.filter)) return false;
+    if (!query) return true;
+    return `${guide.title} ${guide.summary} ${guide.category_name}`.toLowerCase().includes(query);
+  });
+}
+
+function renderLibrary() {
+  const filtered = filteredGuides();
+  const actions = `<button type="button" class="proc-btn ghost" data-proc-action="open-runs">${icon('history', 16)} 办理记录</button>
+          <button type="button" class="proc-btn primary" data-proc-action="new-guide">${icon('plus', 16)} 新增事项</button>`;
+  const heading = ctx?.mode === 'detail'
+    ? `<div class="proc-library-actions">${actions}</div>`
+    : `<header class="proc-head">
+        <div class="proc-head-copy">
+          <span class="proc-eyebrow">${icon('spark', 14)} 工作台工具</span>
+          <h1>${esc(MODULE_NAME)}</h1>
+          <p>先把流程整理清楚，真到办理那天就照着清单走。每次保存都会留一个版本。</p>
+        </div>
+        <div class="proc-head-actions">${actions}</div>
+      </header>`;
+  root.innerHTML = `
+    <div class="proc-shell">
+      ${heading}
+
+      <div class="proc-statline">
+        ${statBlock(state.stats.guides || 0, '个事项')}
+        ${statBlock(state.categories.length, '个分类')}
+        ${statBlock(state.stats.active_runs || 0, '次办理中')}
+        ${statBlock(state.stats.completed_runs || 0, '次已完成')}
+      </div>
+
+      <div class="proc-layout">
+        <aside class="proc-side">
+          <label class="proc-search">
+            ${icon('search', 17)}
+            <input type="search" data-proc-search value="${esc(state.query)}" placeholder="搜索事项、材料或分类" autocomplete="off">
+          </label>
+          <div class="proc-side-label">分类</div>
+          <nav class="proc-cats" aria-label="事项分类">
+            <button type="button" class="proc-cat ${state.filter === 'all' ? 'active' : ''}" data-category-filter="all">
+              <span>${icon('folder', 16)} 全部事项</span><b>${state.guides.length}</b>
+            </button>
+            ${state.categories.map((category) => `
+              <button type="button" class="proc-cat ${Number(state.filter) === Number(category.id) ? 'active' : ''}" data-category-filter="${category.id}">
+                <span>${icon('folder', 16)} ${esc(category.name)}</span><b>${category.count || 0}</b>
+              </button>`).join('')}
+          </nav>
+          <button type="button" class="proc-side-manage" data-proc-action="manage-categories">${icon('edit', 15)} 管理分类</button>
+        </aside>
+
+        <main class="proc-main">
+          <div class="proc-list-head">
+            <div>
+              <h2 data-proc-list-title>${state.filter === 'all' ? '全部事项' : esc(categoryName(state.filter))}</h2>
+              <p data-proc-list-count>${listCountText(filtered.length)}</p>
+            </div>
+            ${state.guides.length ? `<button type="button" class="proc-text-btn" data-proc-action="new-guide">${icon('plus', 15)} 新增</button>` : ''}
+          </div>
+          <div data-proc-list>${guideListMarkup(filtered)}</div>
+        </main>
+      </div>
+    </div>`;
+}
+
+function statBlock(value, label) {
+  return `<div class="proc-stat"><strong>${value}</strong><span>${esc(label)}</span></div>`;
+}
+
+function listCountText(count) {
+  return count ? `共 ${count} 个事项` : '还没有事项';
+}
+
+function guideListMarkup(guides) {
+  if (!guides.length) {
+    if (state.guides.length) {
+      return `<div class="proc-empty">
+        <div class="proc-empty-icon">${icon('search', 28)}</div>
+        <h3>没有匹配的事项</h3>
+        <p>换个关键词，或者切回全部事项。</p>
+        <button type="button" class="proc-btn ghost" data-proc-action="clear-filter">清除筛选</button>
+      </div>`;
+    }
+    return `<div class="proc-empty proc-empty-first">
+      <div class="proc-empty-icon">${icon('file', 30)}</div>
+      <h3>先放一份能照着做的流程</h3>
+      <p>可以先用两个公开流程示例熟悉结构，再整理你自己的真实办理流程。</p>
+      <div class="proc-empty-actions">
+        <button type="button" class="proc-btn primary" data-proc-action="seed-samples">${icon('spark', 16)} 载入两个示例</button>
+        <button type="button" class="proc-btn ghost" data-proc-action="new-guide">${icon('plus', 16)} 从空白开始</button>
+      </div>
+      <small>示例只作结构参考，正式办理前请以官方最新要求为准。</small>
+    </div>`;
+  }
+  return `<div class="proc-grid">${guides.map(guideCardMarkup).join('')}</div>`;
+}
+
+function guideCardMarkup(guide) {
+  return `<button type="button" class="proc-guide-card" data-guide-id="${guide.id}">
+    <div class="proc-guide-top">
+      <span class="proc-chip">${esc(guide.category_name)}</span>
+      <span class="proc-version">v${guide.current_version_no}</span>
+    </div>
+    <h3>${esc(guide.title)}</h3>
+    <p>${esc(guide.summary || '还没有写一句话说明。')}</p>
+    <div class="proc-guide-meta">
+      <span>${icon('file', 14)} ${guide.step_count} 步</span>
+      <span>${icon('image', 14)} ${guide.attachment_count} 图</span>
+      <span class="proc-guide-date">${fmtDate(guide.updated_at)} 更新</span>
+    </div>
+  </button>`;
+}
+
+function renderList() {
+  const list = root.querySelector('[data-proc-list]');
+  if (!list) return;
+  const filtered = filteredGuides();
+  list.innerHTML = guideListMarkup(filtered);
+  const count = root.querySelector('[data-proc-list-count]');
+  if (count) count.textContent = listCountText(filtered.length);
+  const title = root.querySelector('[data-proc-list-title]');
+  if (title) title.textContent = state.filter === 'all' ? '全部事项' : categoryName(state.filter);
+}
+
+/* ---------- detail ---------- */
+
+async function openGuide(id) {
+  root.innerHTML = loadingMarkup();
+  try {
+    state.detail = await api(`/api/procedures/${encodeURIComponent(id)}`);
+    state.view = 'detail';
+    renderDetail();
+  } catch (error) {
+    toast(error.message, 'error');
+    await loadLibrary();
+  }
+}
+
+function renderDetail() {
+  const detail = state.detail;
+  if (!detail?.guide) {
+    state.view = 'library';
+    renderLibrary();
+    return;
+  }
+  const guide = detail.guide;
+  const current = detail.current || { steps: [], attachments: [] };
+  const attachments = current.attachments || [];
+  const activeRun = detail.active_run;
+  const guideShots = attachments.filter((item) => !item.step_id);
+  const totalMinutes = (current.steps || []).reduce((sum, step) => sum + (Number(step.duration_minutes) || 0), 0);
+  root.innerHTML = `
+    <div class="proc-detail-page">
+      <div class="proc-detail-top">
+        <button type="button" class="proc-back" data-proc-action="back-library">${icon('back', 16)} 全部事项</button>
+        <div class="proc-detail-actions">
+          <button type="button" class="proc-btn ghost small" data-proc-action="open-versions">${icon('history', 15)} 版本记录</button>
+          <button type="button" class="proc-btn ghost small" data-proc-action="edit-guide">${icon('edit', 15)} 编辑</button>
+          ${activeRun
+            ? `<button type="button" class="proc-btn primary small" data-proc-action="continue-run">${icon('play', 15)} 继续办理 ${activeRun.done_steps}/${activeRun.total_steps}</button>`
+            : `<button type="button" class="proc-btn primary small" data-proc-action="start-run">${icon('play', 15)} 开始办理</button>`}
+        </div>
+      </div>
+
+      <section class="proc-hero">
+        <div class="proc-hero-main">
+          <div class="proc-hero-top">
+            <span class="proc-chip">${esc(guide.category_name)}</span>
+            <span class="proc-version">第 ${guide.current_version_no} 版</span>
+            ${activeRun ? `<span class="proc-status-dot">办理中</span>` : ''}
+          </div>
+          <h1>${esc(guide.title)}</h1>
+          <p class="proc-hero-summary">${esc(current.summary || guide.summary || '还没有写一句话说明。')}</p>
+          <div class="proc-hero-meta">
+            <span>${icon('file', 15)} ${current.steps.length} 个步骤</span>
+            <span>${icon('clock', 15)} 约 ${formatMinutes(totalMinutes)}</span>
+            <span>${icon('image', 15)} ${attachments.length} 张附件</span>
+            <span>${fmtDate(guide.updated_at, true)} 更新</span>
+          </div>
+        </div>
+        ${activeRun ? `<div class="proc-hero-run">
+          <div class="proc-progress-ring" style="--proc-progress:${activeRun.progress}%">
+            <strong>${activeRun.progress}%</strong><span>完成</span>
+          </div>
+          <small>上次停在：${fmtDate(activeRun.updated_at, true)}</small>
+        </div>` : ''}
+      </section>
+
+      <div class="proc-detail-grid">
+        <main class="proc-steps">
+          <div class="proc-section-head">
+            <h2>办理步骤</h2>
+            <span>照顺序做，不赶时间</span>
+          </div>
+          ${current.steps.length ? current.steps.map((step, index) => stepMarkup(step, index, attachments)).join('') : `<div class="proc-empty">还没有步骤，点右上角编辑补上。</div>`}
+        </main>
+
+        <aside class="proc-aside">
+          ${activeRun ? `<section class="proc-aside-card proc-aside-run">
+            <div class="proc-aside-run-head"><span>本次办理</span><b>${activeRun.done_steps}/${activeRun.total_steps}</b></div>
+            <div class="proc-progress"><i style="width:${activeRun.progress}%"></i></div>
+            <p>当前版本：第 ${activeRun.version_no} 版<br>开始于 ${fmtDate(activeRun.started_at, true)}</p>
+            <button type="button" class="proc-btn primary wide" data-proc-action="continue-run">${icon('play', 15)} 继续办理</button>
+          </section>` : `<section class="proc-aside-card proc-aside-start">
+            <h3>准备开始？</h3>
+            <p>勾选步骤、写办理备注；流程以后改了，这次记录仍会保留现在这一版。</p>
+            <button type="button" class="proc-btn primary wide" data-proc-action="start-run">${icon('play', 15)} 开始办理</button>
+          </section>`}
+
+          ${guideShots.length ? `<section class="proc-aside-card">
+            <h3>整体参考图</h3>
+            <div class="proc-shot-grid proc-shot-grid-aside">${guideShots.map(shotMarkup).join('')}</div>
+          </section>` : ''}
+
+          <section class="proc-aside-card">
+            <h3>官方来源</h3>
+            ${guide.source_url ? `<a class="proc-source-link" href="${esc(guide.source_url)}" target="_blank" rel="noopener noreferrer">${icon('link', 15)} 打开官方说明</a>` : `<p class="proc-muted">还没有填官方来源。</p>`}
+            <p class="proc-muted">办理前以官方最新要求为准。</p>
+          </section>
+
+          <section class="proc-aside-card">
+            <div class="proc-aside-title-row"><h3>最近办理</h3><button type="button" class="proc-text-btn" data-proc-action="open-runs">全部</button></div>
+            ${(detail.runs || []).length ? `<div class="proc-run-list">${detail.runs.slice(0, 5).map(runRowMarkup).join('')}</div>` : `<p class="proc-muted">还没有办理记录。</p>`}
+          </section>
+        </aside>
+      </div>
+    </div>`;
+}
+
+function formatMinutes(minutes) {
+  if (!minutes) return '时间未填';
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`;
+}
+
+function stepMarkup(step, index, attachments) {
+  const shots = (attachments || []).filter((item) => item.step_id === step.id);
+  return `<article class="proc-step">
+    <div class="proc-step-rail"><span>${String(index + 1).padStart(2, '0')}</span><i></i></div>
+    <div class="proc-step-card">
+      <div class="proc-step-head">
+        <h3>${esc(step.title)}</h3>
+        ${step.duration_minutes ? `<span class="proc-duration">${icon('clock', 14)} ${formatMinutes(step.duration_minutes)}</span>` : ''}
+      </div>
+      ${step.description ? `<p class="proc-step-desc">${esc(step.description)}</p>` : ''}
+      ${step.materials?.length ? `<div class="proc-info-block">
+        <strong>${icon('checkCircle', 15)} 准备材料</strong>
+        <ul class="proc-material-list">${step.materials.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
+      </div>` : ''}
+      ${step.tips?.length ? `<div class="proc-tip-block">
+        <strong>${icon('alert', 15)} 提醒</strong>
+        <ul>${step.tips.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
+      </div>` : ''}
+      ${shots.length ? `<div class="proc-shot-grid">${shots.map(shotMarkup).join('')}</div>` : ''}
+    </div>
+  </article>`;
+}
+
+function shotMarkup(shot) {
+  return `<figure class="proc-shot">
+    <button type="button" class="proc-shot-btn" data-image-url="${esc(shot.url)}" data-image-caption="${esc(shot.caption || '')}" aria-label="查看附件大图">
+      <img src="${esc(shot.url)}" alt="${esc(shot.caption || '办理附件')}" loading="lazy" referrerpolicy="no-referrer">
+      <span class="proc-shot-fallback">${icon('image', 22)} 图片无法加载<br><small>点此打开原图</small></span>
+    </button>
+    ${shot.caption ? `<figcaption>${esc(shot.caption)}</figcaption>` : ''}
+  </figure>`;
+}
+
+function runRowMarkup(run) {
+  return `<button type="button" class="proc-run-row" data-run-record="${run.id}">
+    <span class="proc-run-dot ${esc(run.status)}"></span>
+    <span class="proc-run-row-main">
+      <b>${esc(statusLabel(run.status))}</b>
+      <small>第 ${run.version_no} 版 · ${fmtDate(run.started_at, true)}</small>
+    </span>
+    <span class="proc-run-row-progress">${run.done_steps}/${run.total_steps}</span>
+  </button>`;
+}
+
+/* ---------- create / edit ---------- */
+
+function startNewGuide() {
+  const preferred = state.filter !== 'all' ? Number(state.filter) : null;
+  const category = state.categories.find((item) => Number(item.id) === preferred) || state.categories[0];
+  state.draft = {
+    id: null,
+    category_id: category?.id || '',
+    title: '',
+    summary: '',
+    source_url: '',
+    steps: [newStep()],
+    attachments: [],
+    base_version: null,
+    change_note: '初稿',
+    isNew: true,
+  };
+  state.view = 'editor';
+  renderEditor();
+  root.querySelector('[data-draft-field="title"]')?.focus();
+}
+
+function startEditGuide() {
+  if (!state.detail?.guide || !state.detail?.current) return;
+  const guide = state.detail.guide;
+  const current = state.detail.current;
+  state.draft = {
+    id: guide.id,
+    category_id: guide.category_id,
+    title: current.title,
+    summary: current.summary,
+    source_url: current.source_url,
+    steps: clone(current.steps || []),
+    attachments: clone(current.attachments || []),
+    base_version: guide.current_version_no,
+    change_note: '',
+    isNew: false,
+  };
+  state.view = 'editor';
+  renderEditor();
+}
+
+function renderEditor() {
+  const draft = state.draft;
+  if (!draft) {
+    state.view = 'library';
+    renderLibrary();
+    return;
+  }
+  root.innerHTML = `
+    <form class="proc-editor" data-edit-form autocomplete="off">
+      <div class="proc-detail-top">
+        <button type="button" class="proc-back" data-proc-action="cancel-edit">${icon('back', 16)} ${draft.isNew ? '全部事项' : '返回事项'}</button>
+        <div class="proc-detail-actions">
+          <span class="proc-save-status" data-edit-status></span>
+          <button type="submit" class="proc-btn primary" data-save-draft>${icon('check', 16)} 保存并发布</button>
+        </div>
+      </div>
+
+      <header class="proc-editor-head">
+        <span class="proc-eyebrow">${draft.isNew ? '新增事项' : `编辑第 ${draft.base_version + 1} 版`}</span>
+        <h1>${draft.isNew ? '把这件事写清楚' : '改完保存，会生成新版本'}</h1>
+        <p>${draft.isNew ? '先写事项和步骤，材料与提醒可以留空。' : '旧版本会保留，正在办理的记录仍引用旧版本。'}</p>
+      </header>
+
+      <section class="proc-form-card">
+        <div class="proc-form-grid">
+          <label class="proc-field">
+            <span>事项名称</span>
+            <input type="text" data-draft-field="title" value="${esc(draft.title)}" maxlength="80" placeholder="例如：社保卡首次申领" required>
+          </label>
+          <label class="proc-field">
+            <span>分类</span>
+            <select data-draft-field="category_id" required>
+              <option value="">选择分类</option>
+              ${state.categories.map((category) => `<option value="${category.id}" ${Number(draft.category_id) === Number(category.id) ? 'selected' : ''}>${esc(category.name)}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+        <label class="proc-field">
+          <span>一句话说明</span>
+          <textarea data-draft-field="summary" rows="2" maxlength="1000" placeholder="谁、带什么、去哪里、大概多久">${esc(draft.summary)}</textarea>
+        </label>
+        <label class="proc-field">
+          <span>官方来源 <small>选填，只支持 https</small></span>
+          <input type="url" data-draft-field="source_url" value="${esc(draft.source_url)}" maxlength="2048" placeholder="https://…">
+        </label>
+      </section>
+
+      <div class="proc-editor-section-head">
+        <div><h2>办理步骤</h2><p>每一步都能单独列材料、提醒和参考图。</p></div>
+        <span class="proc-version">共 ${draft.steps.length} 步</span>
+      </div>
+      <div class="proc-edit-steps" data-edit-steps>
+        ${draft.steps.map((step, index) => editStepMarkup(step, index, draft)).join('')}
+      </div>
+      <button type="button" class="proc-add-step" data-proc-action="add-step">${icon('plus', 17)} 添加一个步骤</button>
+
+      <section class="proc-form-card proc-form-card-attachments">
+        <div class="proc-form-card-head">
+          <div><h2>整体参考图</h2><p>不绑定某一步的示意图、材料清单照片放这里。</p></div>
+          <button type="button" class="proc-btn ghost small" data-proc-action="add-attachment" data-step-id="">${icon('plus', 14)} 添加图片</button>
+        </div>
+        ${draftAttachmentsMarkup(draft, '') || `<p class="proc-muted">还没有整体参考图。</p>`}
+      </section>
+
+      <section class="proc-form-card proc-form-card-note">
+        <label class="proc-field">
+          <span>这次改了什么 <small>选填，写进版本记录</small></span>
+          <input type="text" data-draft-field="change_note" value="${esc(draft.change_note)}" maxlength="200" placeholder="例如：补充居住证材料">
+        </label>
+        <p class="proc-save-note">保存后会生成第 ${draft.isNew ? 1 : draft.base_version + 1} 版，旧版本和办理记录都会保留。</p>
+      </section>
+
+      ${draft.isNew ? '' : `<section class="proc-danger-zone">
+        <div><h3>删除这个事项</h3><p>事项会从列表移除，已有办理记录仍可从后台数据中保留。</p></div>
+        <button type="button" class="proc-btn danger small" data-proc-action="delete-guide">${icon('trash', 15)} 删除事项</button>
+      </section>`}
+    </form>`;
+}
+
+function editStepMarkup(step, index, draft) {
+  const shots = (draft.attachments || []).filter((item) => item.step_id === step.id);
+  return `<section class="proc-edit-step" data-edit-step data-step-id="${esc(step.id)}">
+    <header class="proc-edit-step-head">
+      <div><span class="proc-step-index">${String(index + 1).padStart(2, '0')}</span><strong>步骤 ${index + 1}</strong></div>
+      <div class="proc-step-tools">
+        <button type="button" class="proc-icon-btn" data-proc-action="move-step" data-direction="-1" ${index === 0 ? 'disabled' : ''} aria-label="上移步骤">${icon('up', 15)}</button>
+        <button type="button" class="proc-icon-btn" data-proc-action="move-step" data-direction="1" ${index === draft.steps.length - 1 ? 'disabled' : ''} aria-label="下移步骤">${icon('down', 15)}</button>
+        <button type="button" class="proc-icon-btn danger" data-proc-action="remove-step" aria-label="删除步骤" ${draft.steps.length <= 1 ? 'disabled' : ''}>${icon('trash', 15)}</button>
+      </div>
+    </header>
+    <label class="proc-field">
+      <span>步骤标题</span>
+      <input type="text" data-field="title" value="${esc(step.title)}" maxlength="120" placeholder="例如：到窗口提交材料" required>
+    </label>
+    <label class="proc-field">
+      <span>具体做什么</span>
+      <textarea data-field="description" rows="3" maxlength="4000" placeholder="写清楚地点、窗口、动作和要核对的东西">${esc(step.description)}</textarea>
+    </label>
+    <div class="proc-form-grid">
+      <label class="proc-field">
+        <span>准备材料 <small>每行一项</small></span>
+        <textarea data-field="materials" rows="3" placeholder="身份证&#10;户口簿">${esc((step.materials || []).join('\n'))}</textarea>
+      </label>
+      <label class="proc-field">
+        <span>提醒 <small>每行一项</small></span>
+        <textarea data-field="tips" rows="3" placeholder="提前预约&#10;不要穿浅色上衣">${esc((step.tips || []).join('\n'))}</textarea>
+      </label>
+    </div>
+    <div class="proc-form-grid proc-form-grid-narrow">
+      <label class="proc-field">
+        <span>预计用时（分钟）</span>
+        <input type="number" data-field="duration_minutes" value="${Number(step.duration_minutes) || 0}" min="0" max="10080" step="5">
+      </label>
+      <div class="proc-field proc-field-attach">
+        <span>这一步的参考图</span>
+        <button type="button" class="proc-btn ghost small" data-proc-action="add-attachment" data-step-id="${esc(step.id)}">${icon('plus', 14)} 添加图片</button>
+      </div>
+    </div>
+    ${draftAttachmentsMarkup(draft, step.id)}
+  </section>`;
+}
+
+function draftAttachmentsMarkup(draft, stepId) {
+  const rows = (draft.attachments || []).map((item, index) => ({ item, index })).filter(({ item }) => (item.step_id || '') === stepId);
+  if (!rows.length) return '';
+  return `<div class="proc-att-editor-list">
+    ${rows.map(({ item, index }) => `<div class="proc-att-editor" data-attachment-row data-step-id="${esc(item.step_id || '')}" data-attachment-index="${index}">
+      <div class="proc-att-thumb">${item.url ? `<img src="${esc(item.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : icon('image', 20)}</div>
+      <div class="proc-att-fields">
+        <input type="url" data-att-field="url" value="${esc(item.url)}" maxlength="2048" placeholder="https:// 图片地址">
+        <input type="text" data-att-field="caption" value="${esc(item.caption || '')}" maxlength="160" placeholder="图片说明（选填）">
+      </div>
+      <button type="button" class="proc-icon-btn danger" data-proc-action="remove-attachment" data-attachment-index="${index}" aria-label="移除这张图片">${icon('trash', 15)}</button>
+    </div>`).join('')}
+  </div>`;
+}
+
+function collectDraftFromDOM() {
+  if (!state.draft || state.view !== 'editor') return;
+  const draft = state.draft;
+  for (const field of ['title', 'summary', 'source_url', 'change_note']) {
+    const input = root.querySelector(`[data-draft-field="${field}"]`);
+    if (input) draft[field] = input.value;
+  }
+  const category = root.querySelector('[data-draft-field="category_id"]');
+  if (category) draft.category_id = category.value;
+  const steps = [];
+  const attachments = [];
+  root.querySelectorAll('[data-edit-step]').forEach((section) => {
+    const value = (name) => section.querySelector(`[data-field="${name}"]`)?.value || '';
+    steps.push({
+      id: section.dataset.stepId,
+      title: value('title').trim(),
+      description: value('description').trim(),
+      materials: splitLines(value('materials')),
+      tips: splitLines(value('tips')),
+      duration_minutes: Number(value('duration_minutes')) || 0,
+    });
+  });
+  root.querySelectorAll('[data-attachment-row]').forEach((row) => {
+    attachments.push({
+      step_id: row.dataset.stepId || '',
+      url: row.querySelector('[data-att-field="url"]')?.value.trim() || '',
+      caption: row.querySelector('[data-att-field="caption"]')?.value.trim() || '',
+    });
+  });
+  draft.steps = steps;
+  draft.attachments = attachments.filter((item) => item.url || item.caption);
+}
+
+function splitLines(value) {
+  return String(value || '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+}
+
+function renderEditorWithDraft() {
+  collectDraftFromDOM();
+  renderEditor();
+}
+
+async function saveDraft() {
+  collectDraftFromDOM();
+  const draft = state.draft;
+  const status = root.querySelector('[data-edit-status]');
+  const fail = (message) => {
+    if (status) { status.textContent = message; status.dataset.kind = 'error'; }
+    toast(message, 'error');
+    return false;
+  };
+  if (!draft.title.trim()) return fail('先填事项名称。');
+  if (!draft.category_id) return fail('先选一个分类。');
+  if (!draft.steps.length) return fail('至少保留一个步骤。');
+  for (const [index, step] of draft.steps.entries()) {
+    if (!step.title.trim()) return fail(`第 ${index + 1} 步还没有标题。`);
+  }
+  if (draft.source_url && !isValidHttps(draft.source_url)) return fail('官方来源只支持 https 地址。');
+  for (const attachment of draft.attachments) {
+    if (attachment.url && !isValidHttps(attachment.url)) return fail('图片地址只支持 https 链接。');
+  }
+  const payload = {
+    category_id: Number(draft.category_id),
+    title: draft.title.trim(),
+    summary: draft.summary.trim(),
+    source_url: draft.source_url.trim(),
+    steps: draft.steps.map((step) => ({
+      id: step.id,
+      title: step.title.trim(),
+      description: step.description.trim(),
+      materials: step.materials,
+      tips: step.tips,
+      duration_minutes: Number(step.duration_minutes) || 0,
+    })),
+    attachments: draft.attachments.filter((item) => item.url).map((item) => ({
+      step_id: item.step_id || '',
+      url: item.url.trim(),
+      caption: item.caption || '',
+    })),
+    change_note: draft.change_note.trim(),
+  };
+  const button = root.querySelector('[data-save-draft]');
+  if (button) button.disabled = true;
+  if (status) { status.textContent = '正在保存…'; status.dataset.kind = ''; }
+  try {
+    const data = draft.isNew
+      ? await api('/api/procedures', { method: 'POST', body: JSON.stringify(payload) })
+      : await api(`/api/procedures/${draft.id}`, { method: 'PUT', body: JSON.stringify({ ...payload, base_version: draft.base_version }) });
+    state.detail = data;
+    state.view = 'detail';
+    renderDetail();
+    toast(`已保存第 ${data.guide.current_version_no} 版`, 'success');
+  } catch (error) {
+    if (button) button.disabled = false;
+    if (status) { status.textContent = error.message; status.dataset.kind = 'error'; }
+    toast(error.message, 'error');
+  }
+}
+
+async function deleteGuide() {
+  const draft = state.draft;
+  if (!draft || draft.isNew) return;
+  const yes = await confirmDialog('删除这个事项？事项会从列表移除，已有办理记录仍保留在数据库里。', '删除', true);
+  if (!yes) return;
+  try {
+    await api(`/api/procedures/${draft.id}`, { method: 'DELETE' });
+    state.detail = null;
+    state.view = 'library';
+    await loadLibrary();
+    toast('事项已删除', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+/* ---------- run ---------- */
+
+async function startRun() {
+  if (!state.detail?.guide) return;
+  try {
+    const data = await api(`/api/procedures/${state.detail.guide.id}/runs`, { method: 'POST', body: '{}' });
+    state.run = data.run;
+    state.view = 'run';
+    renderRun();
+    if (data.existing) toast('继续上次没办完的记录', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function continueRun() {
+  const active = state.detail?.active_run;
+  if (active) {
+    await openRunRecord(active.id, true);
+    return;
+  }
+  await startRun();
+}
+
+async function openRunRecord(id, resume = false) {
+  try {
+    const data = await api(`/api/procedure-runs/${encodeURIComponent(id)}`);
+    const run = data.run;
+    if (resume && run.status === 'active') {
+      if (!state.detail || Number(state.detail.guide.id) !== Number(run.guide_id)) {
+        state.detail = await api(`/api/procedures/${run.guide_id}`);
+      }
+      closeModal();
+      state.run = run;
+      state.view = 'run';
+      renderRun();
+      return;
+    }
+    showRunRecord(run);
+    return run;
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+function renderRun() {
+  const run = state.run;
+  if (!run?.version) {
+    state.view = 'detail';
+    renderDetail();
+    return;
+  }
+  const version = run.version;
+  const states = new Map((run.steps || []).map((item) => [item.step_id, item]));
+  const active = run.status === 'active';
+  const shotsByStep = new Map();
+  for (const shot of version.attachments || []) {
+    if (!shotsByStep.has(shot.step_id)) shotsByStep.set(shot.step_id, []);
+    shotsByStep.get(shot.step_id).push(shot);
+  }
+  root.innerHTML = `
+    <div class="proc-run-page">
+      <div class="proc-detail-top">
+        <button type="button" class="proc-back" data-proc-action="back-detail">${icon('back', 16)} ${esc(run.title)}</button>
+        <div class="proc-detail-actions">
+          <span class="proc-save-status" data-run-save></span>
+          ${active ? `<button type="button" class="proc-btn ghost small" data-proc-action="cancel-run">取消本次</button>` : ''}
+        </div>
+      </div>
+
+      <header class="proc-run-head">
+        <div>
+          <span class="proc-eyebrow">${active ? '正在办理' : (run.status === 'completed' ? '本次已完成' : '本次已取消')}</span>
+          <h1>${esc(run.title)}</h1>
+          <p>第 ${run.version_no} 版 · 开始于 ${fmtDate(run.started_at, true)}${run.completed_at ? ` · 结束于 ${fmtDate(run.completed_at, true)}` : ''}</p>
+        </div>
+        <div class="proc-run-progress-card">
+          <strong data-run-percent>${run.progress}%</strong>
+          <div class="proc-progress"><i data-run-progress style="width:${run.progress}%"></i></div>
+          <span data-run-count>${run.done_steps}/${run.total_steps} 步完成</span>
+        </div>
+      </header>
+
+      ${active ? `<div class="proc-run-tip">${icon('spark', 16)} 勾选完成的步骤会立即保存。流程以后更新，也不会影响这次记录。</div>` : run.status === 'completed' ? `<div class="proc-run-done-banner">${icon('checkCircle', 20)} 这次办理已经完成，记录会保留第 ${run.version_no} 版的全部内容。</div>` : `<div class="proc-run-cancel-banner">${icon('alert', 20)} 这次办理已取消。</div>`}
+
+      <div class="proc-run-steps">
+        ${version.steps.map((step, index) => runStepMarkup(step, index, states.get(step.id), shotsByStep.get(step.id) || [], active)).join('')}
+      </div>
+
+      <section class="proc-form-card proc-run-note-card">
+        <label class="proc-field">
+          <span>本次办理备注 <small>选填，会留在记录里</small></span>
+          <textarea data-run-overall rows="3" maxlength="2000" placeholder="例如：窗口只收现金、下次要带复印件" ${active ? '' : 'disabled'}>${esc(run.note || '')}</textarea>
+        </label>
+      </section>
+
+      ${active ? `<div class="proc-run-actions">
+        <button type="button" class="proc-btn primary" data-proc-action="finish-run">${icon('checkCircle', 16)} 完成本次办理</button>
+        <span>还剩 <b data-run-remaining>${run.total_steps - run.done_steps}</b> 步</span>
+      </div>` : `<div class="proc-run-actions">
+        <button type="button" class="proc-btn primary" data-proc-action="back-detail">返回事项</button>
+        <button type="button" class="proc-btn ghost" data-proc-action="open-runs">查看全部办理记录</button>
+      </div>`}
+    </div>`;
+}
+
+function runStepMarkup(step, index, stateInfo, shots, active) {
+  const done = Boolean(stateInfo?.done);
+  return `<article class="proc-run-step ${done ? 'done' : ''}" data-run-card="${esc(step.id)}">
+    <div class="proc-run-check">
+      <input type="checkbox" id="proc-run-${index}" data-run-step="${esc(step.id)}" ${done ? 'checked' : ''} ${active ? '' : 'disabled'}>
+      <label for="proc-run-${index}" aria-label="标记第 ${index + 1} 步完成">${icon('check', 15)}</label>
+    </div>
+    <div class="proc-run-step-body">
+      <div class="proc-run-step-head">
+        <div><span class="proc-step-index">${String(index + 1).padStart(2, '0')}</span><h3>${esc(step.title)}</h3></div>
+        ${step.duration_minutes ? `<span class="proc-duration">${formatMinutes(step.duration_minutes)}</span>` : ''}
+      </div>
+      ${step.description ? `<p class="proc-step-desc">${esc(step.description)}</p>` : ''}
+      ${step.materials?.length ? `<div class="proc-info-block"><strong>${icon('checkCircle', 15)} 材料</strong><ul class="proc-material-list">${step.materials.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>` : ''}
+      ${step.tips?.length ? `<div class="proc-tip-block"><strong>${icon('alert', 15)} 提醒</strong><ul>${step.tips.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></div>` : ''}
+      ${shots.length ? `<div class="proc-shot-grid">${shots.map(shotMarkup).join('')}</div>` : ''}
+      <details class="proc-run-note" ${stateInfo?.note ? 'open' : ''}>
+        <summary>${icon('edit', 14)} 办理备注${stateInfo?.note ? '（已记）' : ''}</summary>
+        <textarea data-run-note="${esc(step.id)}" maxlength="2000" placeholder="这一步的现场情况、窗口电话、下次要补的材料" ${active ? '' : 'disabled'}>${esc(stateInfo?.note || '')}</textarea>
+      </details>
+    </div>
+  </article>`;
+}
+
+function collectRunSteps() {
+  const states = new Map((state.run?.steps || []).map((item) => [item.step_id, item]));
+  return [...root.querySelectorAll('[data-run-card]')].map((card) => {
+    const stepId = card.dataset.runCard;
+    const done = Boolean(card.querySelector('[data-run-step]')?.checked);
+    const note = card.querySelector('[data-run-note]')?.value || states.get(stepId)?.note || '';
+    return { step_id: stepId, done, note };
+  });
+}
+
+function updateRunProgressUI() {
+  if (!state.run || state.view !== 'run') return;
+  const steps = collectRunSteps();
+  const done = steps.filter((item) => item.done).length;
+  const total = steps.length;
+  const progress = total ? Math.round(done * 100 / total) : 0;
+  state.run.steps = steps.map((item) => ({ ...item, updated_at: '' }));
+  state.run.done_steps = done;
+  state.run.total_steps = total;
+  state.run.progress = progress;
+  const percent = root.querySelector('[data-run-percent]');
+  const bar = root.querySelector('[data-run-progress]');
+  const count = root.querySelector('[data-run-count]');
+  const remaining = root.querySelector('[data-run-remaining]');
+  if (percent) percent.textContent = `${progress}%`;
+  if (bar) bar.style.width = `${progress}%`;
+  if (count) count.textContent = `${done}/${total} 步完成`;
+  if (remaining) remaining.textContent = String(total - done);
+}
+
+function setRunSaveState(text, kind = '') {
+  const node = root.querySelector('[data-run-save]');
+  if (!node) return;
+  node.textContent = text;
+  node.dataset.kind = kind;
+}
+
+function queueRunSave(payload) {
+  const runId = state.run?.id;
+  if (!runId) return;
+  setRunSaveState('保存中…');
+  state.runSaveChain = state.runSaveChain.catch(() => {}).then(async () => {
+    const data = await api(`/api/procedure-runs/${runId}`, { method: 'PUT', body: JSON.stringify(payload) });
+    if (state.run?.id === runId) {
+      state.run = { ...state.run, ...data.run };
+      setRunSaveState('已保存', 'ok');
+      if (payload.status === 'completed' || payload.status === 'cancelled') {
+        state.view = 'run';
+        renderRun();
+      }
+    }
+  }).catch((error) => {
+    setRunSaveState('保存失败', 'error');
+    toast(error.message, 'error');
+  });
+}
+
+async function finishRun() {
+  const steps = collectRunSteps();
+  const remaining = steps.filter((item) => !item.done).length;
+  if (remaining) {
+    const yes = await confirmDialog(`还有 ${remaining} 步没有勾选，仍然标记为完成？`, '仍然完成', false);
+    if (!yes) return;
+  }
+  const note = root.querySelector('[data-run-overall]')?.value || '';
+  try {
+    await state.runSaveChain.catch(() => {});
+    setRunSaveState('正在完成…');
+    const data = await api(`/api/procedure-runs/${state.run.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'completed', steps, note }),
+    });
+    state.run = data.run;
+    renderRun();
+    toast('本次办理已完成', 'success');
+  } catch (error) {
+    setRunSaveState('操作失败', 'error');
+    toast(error.message, 'error');
+  }
+}
+
+async function cancelRun() {
+  const yes = await confirmDialog('取消这次办理？已勾选的步骤和备注会保留在记录里。', '取消本次', true);
+  if (!yes) return;
+  try {
+    await state.runSaveChain.catch(() => {});
+    const data = await api(`/api/procedure-runs/${state.run.id}`, { method: 'PUT', body: JSON.stringify({ status: 'cancelled' }) });
+    state.run = data.run;
+    renderRun();
+    toast('本次办理已取消');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+/* ---------- versions ---------- */
+
+function openVersions() {
+  if (!state.detail) return;
+  const detail = state.detail;
+  const currentNo = detail.guide.current_version_no;
+  const content = `
+    ${modalHead('版本记录', `${detail.guide.title} · 当前第 ${currentNo} 版`)}
+    <div class="proc-version-list">
+      ${detail.versions.map((version) => `<button type="button" class="proc-version-row ${version.version_no === currentNo ? 'current' : ''}" data-version-no="${version.version_no}">
+        <span class="proc-version-badge">v${version.version_no}</span>
+        <span class="proc-version-main">
+          <b>${esc(version.note || (version.version_no === 1 ? '初始版本' : '更新内容'))}</b>
+          <small>${fmtDate(version.created_at, true)} · ${version.step_count} 步 · ${version.attachment_count} 图</small>
+        </span>
+        ${version.version_no === currentNo ? '<span class="proc-current-pill">当前</span>' : icon('arrow', 16)}
+      </button>`).join('')}
+    </div>`;
+  const handle = openModal(content, { wide: true });
+  handle.el.querySelectorAll('[data-version-no]').forEach((button) => {
+    button.addEventListener('click', () => showVersion(Number(button.dataset.versionNo)));
+  });
+}
+
+async function showVersion(versionNo) {
+  try {
+    const data = await api(`/api/procedures/${state.detail.guide.id}/versions/${versionNo}`);
+    const version = data.version;
+    const currentNo = state.detail.guide.current_version_no;
+    const content = `
+      ${modalHead(`第 ${version.version_no} 版`, `${fmtDate(version.created_at, true)} · ${version.note || '没有版本说明'}`)}
+      <div class="proc-version-reader">
+        <h2>${esc(version.title)}</h2>
+        <p>${esc(version.summary || '没有一句话说明。')}</p>
+        ${version.source_url ? `<a class="proc-source-link" href="${esc(version.source_url)}" target="_blank" rel="noopener noreferrer">${icon('link', 15)} 官方来源</a>` : ''}
+        ${version.steps.map((step, index) => `<article class="proc-reader-step">
+          <div class="proc-step-index">${String(index + 1).padStart(2, '0')}</div>
+          <div><h3>${esc(step.title)}</h3>${step.description ? `<p>${esc(step.description)}</p>` : ''}
+          ${step.materials?.length ? `<div class="proc-reader-label">材料：${step.materials.map(esc).join('、')}</div>` : ''}
+          ${step.tips?.length ? `<div class="proc-reader-label">提醒：${step.tips.map(esc).join('；')}</div>` : ''}
+          ${(version.attachments || []).filter((item) => item.step_id === step.id).length ? `<div class="proc-shot-grid">${version.attachments.filter((item) => item.step_id === step.id).map(shotMarkup).join('')}</div>` : ''}</div>
+        </article>`).join('')}
+      </div>
+      <div class="proc-modal-footer">
+        <button type="button" class="proc-btn ghost" data-version-back>${icon('back', 15)} 版本列表</button>
+        ${version.version_no === currentNo ? '' : `<button type="button" class="proc-btn primary" data-restore-version="${version.version_no}">${icon('history', 15)} 以此版另存为新版</button>`}
+      </div>`;
+    const handle = openModal(content, { wide: true });
+    handle.el.querySelector('[data-version-back]')?.addEventListener('click', openVersions);
+    handle.el.querySelector('[data-restore-version]')?.addEventListener('click', () => restoreVersion(version));
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+function restoreVersion(version) {
+  closeModal();
+  const guide = state.detail.guide;
+  state.draft = {
+    id: guide.id,
+    category_id: guide.category_id,
+    title: version.title,
+    summary: version.summary,
+    source_url: version.source_url,
+    steps: clone(version.steps || []),
+    attachments: clone(version.attachments || []),
+    base_version: guide.current_version_no,
+    change_note: `从第 ${version.version_no} 版恢复`,
+    isNew: false,
+  };
+  state.view = 'editor';
+  renderEditor();
+  toast(`已把第 ${version.version_no} 版内容放进编辑器，保存后才会生效`);
+}
+
+/* ---------- runs modal ---------- */
+
+async function openAllRuns() {
+  try {
+    const data = await api('/api/procedure-runs');
+    const runs = data.runs || [];
+    const content = `
+      ${modalHead('办理记录', '每次办理都固定引用当时的版本')}
+      ${runs.length ? `<div class="proc-run-list proc-run-list-modal">
+        ${runs.map((run) => `<button type="button" class="proc-run-row" data-run-record="${run.id}">
+          <span class="proc-run-dot ${esc(run.status)}"></span>
+          <span class="proc-run-row-main"><b>${esc(run.guide_title || run.title)}</b><small>${statusLabel(run.status)} · 第 ${run.version_no} 版 · ${fmtDate(run.started_at, true)}</small></span>
+          <span class="proc-run-row-progress">${run.done_steps}/${run.total_steps}</span>
+        </button>`).join('')}
+      </div>` : `<div class="proc-empty"><div class="proc-empty-icon">${icon('history', 28)}</div><h3>还没有办理记录</h3><p>打开一个事项，点“开始办理”就会生成记录。</p></div>`}`;
+    const handle = openModal(content, { wide: true });
+    handle.el.querySelectorAll('[data-run-record]').forEach((button) => {
+      button.addEventListener('click', () => openRunRecord(Number(button.dataset.runRecord)));
+    });
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+function showRunRecord(run) {
+  const version = run.version;
+  if (!version) return;
+  const states = new Map((run.steps || []).map((item) => [item.step_id, item]));
+  const content = `
+    ${modalHead(run.title, `${statusLabel(run.status)} · 第 ${run.version_no} 版 · ${fmtDate(run.started_at, true)}`)}
+    <div class="proc-record-summary">
+      <div><span>进度</span><strong>${run.done_steps}/${run.total_steps}</strong></div>
+      <div><span>版本</span><strong>v${run.version_no}</strong></div>
+      <div><span>状态</span><strong>${esc(statusLabel(run.status))}</strong></div>
+    </div>
+    ${run.note ? `<div class="proc-record-note"><b>本次备注</b><p>${esc(run.note)}</p></div>` : ''}
+    <div class="proc-version-reader">
+      ${version.steps.map((step, index) => {
+        const info = states.get(step.id);
+        return `<article class="proc-reader-step ${info?.done ? 'done' : ''}">
+          <div class="proc-step-index">${info?.done ? icon('check', 15) : String(index + 1).padStart(2, '0')}</div>
+          <div><h3>${esc(step.title)}</h3>${step.description ? `<p>${esc(step.description)}</p>` : ''}
+          ${info?.note ? `<div class="proc-reader-label">备注：${esc(info.note)}</div>` : ''}
+          </div>
+        </article>`;
+      }).join('')}
+    </div>
+    <div class="proc-modal-footer">
+      <button type="button" class="proc-btn ghost" data-modal-close>关闭</button>
+      ${run.status === 'active' ? `<button type="button" class="proc-btn primary" data-resume-run>${icon('play', 15)} 继续办理</button>` : ''}
+    </div>`;
+  const handle = openModal(content, { wide: true });
+  handle.el.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
+  handle.el.querySelector('[data-resume-run]')?.addEventListener('click', () => openRunRecord(run.id, true));
+}
+
+/* ---------- category manager ---------- */
+
+async function openCategoryManager() {
+  try {
+    const data = await api('/api/procedures');
+    state.categories = data.categories || [];
+    state.guides = data.guides || [];
+    state.stats = data.stats || {};
+    if (state.view === 'library') renderLibrary();
+    const content = `
+      ${modalHead('管理分类', '分类用来把事项分组；有事项的分类不能直接删除。')}
+      <form class="proc-cat-add" data-cat-add>
+        <input type="text" name="name" maxlength="24" placeholder="新分类名称" autocomplete="off" required>
+        <button type="submit" class="proc-btn primary small">${icon('plus', 15)} 添加</button>
+      </form>
+      <div class="proc-cat-manage-list">
+        ${state.categories.map((category) => `<form class="proc-cat-manage-row" data-cat-row data-id="${category.id}">
+          <input type="text" name="name" value="${esc(category.name)}" maxlength="24" required>
+          <span class="proc-cat-count">${category.count || 0} 个事项</span>
+          <button type="submit" class="proc-btn ghost small">保存</button>
+          <button type="button" class="proc-icon-btn danger" data-cat-delete="${category.id}" aria-label="删除分类" ${category.count ? 'disabled title="分类里还有事项"' : ''}>${icon('trash', 15)}</button>
+        </form>`).join('')}
+      </div>
+      <p class="proc-modal-status" data-cat-status></p>`;
+    const handle = openModal(content);
+    const status = handle.el.querySelector('[data-cat-status]');
+    const setStatus = (text, kind = '') => { status.textContent = text; status.dataset.kind = kind; };
+    handle.el.querySelector('[data-cat-add]')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const name = event.currentTarget.querySelector('input[name="name"]').value.trim();
+      if (!name) return;
+      try {
+        await api('/api/procedures/categories', { method: 'POST', body: JSON.stringify({ name }) });
+        toast('分类已添加', 'success');
+        closeModal();
+        await openCategoryManager();
+      } catch (error) {
+        setStatus(error.message, 'error');
+      }
+    });
+    handle.el.querySelectorAll('[data-cat-row]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const name = form.querySelector('input[name="name"]').value.trim();
+        try {
+          await api(`/api/procedures/categories/${form.dataset.id}`, { method: 'PUT', body: JSON.stringify({ name }) });
+          toast('分类已改名', 'success');
+          closeModal();
+          await openCategoryManager();
+        } catch (error) {
+          setStatus(error.message, 'error');
+        }
+      });
+    });
+    handle.el.querySelectorAll('[data-cat-delete]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const yes = await confirmDialog('删除这个空分类？', '删除', true);
+        if (!yes) return;
+        try {
+          await api(`/api/procedures/categories/${button.dataset.catDelete}`, { method: 'DELETE' });
+          toast('分类已删除', 'success');
+          closeModal();
+          await openCategoryManager();
+        } catch (error) {
+          setStatus(error.message, 'error');
+        }
+      });
+    });
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+/* ---------- modal / confirm ---------- */
+
+function modalHead(title, subtitle = '') {
+  return `<div class="proc-modal-head">
+    <div><h2>${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>
+    <button type="button" class="proc-modal-close" data-modal-close aria-label="关闭">${icon('close', 18)}</button>
+  </div>`;
+}
+
+function openModal(content, options = {}) {
+  closeModal();
+  const overlay = document.createElement('div');
+  overlay.className = 'proc-overlay';
+  overlay.innerHTML = `<div class="proc-modal ${options.wide ? 'wide' : ''}" role="dialog" aria-modal="true">${content}</div>`;
+  document.body.append(overlay);
+  const close = () => closeModal();
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay) close();
+    if (event.target.closest('[data-modal-close]')) close();
+  });
+  const onKey = (event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+  document.addEventListener('keydown', onKey);
+  setTimeout(() => overlay.querySelector('[data-modal-close]')?.focus(), 0);
+  modal = {
+    overlay,
+    el: overlay.querySelector('.proc-modal'),
+    close() {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+      if (modal?.overlay === overlay) modal = null;
+    },
+  };
+  return modal;
+}
+
+function closeModal() {
+  modal?.close?.();
+  modal = null;
+}
+
+function confirmDialog(message, okLabel = '确定', danger = false) {
+  closeConfirm(false);
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'proc-overlay proc-confirm-overlay';
+    overlay.innerHTML = `<div class="proc-confirm" role="alertdialog" aria-modal="true">
+      <div class="proc-confirm-icon ${danger ? 'danger' : ''}">${icon(danger ? 'alert' : 'checkCircle', 22)}</div>
+      <h3>${esc(danger ? '确认操作' : '请确认')}</h3>
+      <p>${esc(message)}</p>
+      <div class="proc-confirm-actions">
+        <button type="button" class="proc-btn ghost" data-confirm-no>取消</button>
+        <button type="button" class="proc-btn ${danger ? 'danger' : 'primary'}" data-confirm-yes>${esc(okLabel)}</button>
+      </div>
+    </div>`;
+    document.body.append(overlay);
+    const finish = (value) => {
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+      confirmModal = null;
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+      if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    };
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) finish(false);
+      if (event.target.closest('[data-confirm-no]')) finish(false);
+      if (event.target.closest('[data-confirm-yes]')) finish(true);
+    });
+    document.addEventListener('keydown', onKey);
+    confirmModal = { overlay, finish };
+    setTimeout(() => overlay.querySelector('[data-confirm-yes]')?.focus(), 0);
+  });
+}
+
+function closeConfirm(value) {
+  if (confirmModal) confirmModal.finish(value);
+}
+
+function openImage(url, caption) {
+  if (!isValidHttps(url)) { toast('图片地址不是 https 链接', 'error'); return; }
+  const content = `<div class="proc-lightbox-head"><span>${esc(caption || '附件原图')}</span><button type="button" class="proc-modal-close" data-modal-close aria-label="关闭">${icon('close', 18)}</button></div>
+    <div class="proc-lightbox"><img src="${esc(url)}" alt="${esc(caption || '附件原图')}" referrerpolicy="no-referrer"></div>
+    <div class="proc-modal-footer"><a class="proc-btn ghost" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${icon('link', 15)} 在新标签打开原图</a></div>`;
+  const handle = openModal(content, { wide: true });
+  handle.el.classList.add('proc-lightbox-modal');
+  handle.el.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
+}
+
+/* ---------- events ---------- */
+
+function onClick(event) {
+  const actionEl = event.target.closest('[data-proc-action]');
+  if (actionEl) {
+    const action = actionEl.dataset.procAction;
+    if (action === 'retry') loadLibrary().catch(showFatal);
+    else if (action === 'new-guide') startNewGuide();
+    else if (action === 'seed-samples') seedSamples();
+    else if (action === 'clear-filter') { state.filter = 'all'; state.query = ''; renderLibrary(); }
+    else if (action === 'manage-categories') openCategoryManager();
+    else if (action === 'open-runs') openAllRuns();
+    else if (action === 'back-library') { state.detail = null; state.view = 'library'; loadLibrary().catch(showFatal); }
+    else if (action === 'start-run') startRun();
+    else if (action === 'continue-run') continueRun();
+    else if (action === 'edit-guide') startEditGuide();
+    else if (action === 'open-versions') openVersions();
+    else if (action === 'cancel-edit') cancelEdit();
+    else if (action === 'add-step') { collectDraftFromDOM(); state.draft.steps.push(newStep()); renderEditor(); }
+    else if (action === 'remove-step') removeStep(actionEl);
+    else if (action === 'move-step') moveStep(actionEl);
+    else if (action === 'add-attachment') addAttachment(actionEl.dataset.stepId || '');
+    else if (action === 'remove-attachment') removeAttachment(Number(actionEl.dataset.attachmentIndex));
+    else if (action === 'delete-guide') deleteGuide();
+    else if (action === 'finish-run') finishRun();
+    else if (action === 'cancel-run') cancelRun();
+    else if (action === 'back-detail') { state.view = 'detail'; renderDetail(); }
+    return;
+  }
+  const categoryEl = event.target.closest('[data-category-filter]');
+  if (categoryEl) {
+    state.filter = categoryEl.dataset.categoryFilter === 'all' ? 'all' : Number(categoryEl.dataset.categoryFilter);
+    renderLibrary();
+    return;
+  }
+  const guideEl = event.target.closest('[data-guide-id]');
+  if (guideEl) { openGuide(guideEl.dataset.guideId); return; }
+  const imageEl = event.target.closest('[data-image-url]');
+  if (imageEl) { openImage(imageEl.dataset.imageUrl, imageEl.dataset.imageCaption); return; }
+  const runEl = event.target.closest('[data-run-record]');
+  if (runEl) { openRunRecord(Number(runEl.dataset.runRecord)); return; }
+}
+
+function onInput(event) {
+  const search = event.target.closest('[data-proc-search]');
+  if (search) { state.query = search.value; renderList(); return; }
+  const attUrl = event.target.closest('[data-att-field="url"]');
+  if (attUrl) {
+    const thumb = attUrl.closest('[data-attachment-row]')?.querySelector('.proc-att-thumb');
+    if (thumb) {
+      const url = attUrl.value.trim();
+      thumb.innerHTML = isValidHttps(url) ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer">` : icon('image', 20);
+    }
+  }
+}
+
+function onChange(event) {
+  const box = event.target.closest('[data-run-step]');
+  if (box) {
+    const card = box.closest('[data-run-card]');
+    card?.classList.toggle('done', box.checked);
+    updateRunProgressUI();
+    queueRunSave({ steps: [{ step_id: box.dataset.runStep, done: box.checked }] });
+    return;
+  }
+  const note = event.target.closest('[data-run-note]');
+  if (note) {
+    const card = note.closest('[data-run-card]');
+    const done = Boolean(card?.querySelector('[data-run-step]')?.checked);
+    queueRunSave({ steps: [{ step_id: note.dataset.runNote, done, note: note.value }] });
+    return;
+  }
+  const overall = event.target.closest('[data-run-overall]');
+  if (overall) queueRunSave({ note: overall.value });
+}
+
+function onSubmit(event) {
+  if (event.target.closest('[data-edit-form]')) {
+    event.preventDefault();
+    saveDraft();
+  }
+}
+
+function onKeydown(event) {
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && state.view === 'editor') {
+    event.preventDefault();
+    saveDraft();
+  }
+}
+
+function cancelEdit() {
+  if (state.draft?.isNew) {
+    state.view = 'library';
+    renderLibrary();
+  } else {
+    state.view = 'detail';
+    renderDetail();
+  }
+}
+
+function removeStep(button) {
+  if (!state.draft || state.draft.steps.length <= 1) return;
+  collectDraftFromDOM();
+  const section = button.closest('[data-edit-step]');
+  const index = state.draft.steps.findIndex((step) => step.id === section?.dataset.stepId);
+  if (index >= 0) state.draft.steps.splice(index, 1);
+  state.draft.attachments = state.draft.attachments.filter((item) => state.draft.steps.some((step) => step.id === item.step_id) || !item.step_id);
+  renderEditor();
+}
+
+function moveStep(button) {
+  if (!state.draft) return;
+  collectDraftFromDOM();
+  const section = button.closest('[data-edit-step]');
+  const index = state.draft.steps.findIndex((step) => step.id === section?.dataset.stepId);
+  const direction = Number(button.dataset.direction);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= state.draft.steps.length) return;
+  const [step] = state.draft.steps.splice(index, 1);
+  state.draft.steps.splice(target, 0, step);
+  renderEditor();
+}
+
+function addAttachment(stepId) {
+  collectDraftFromDOM();
+  state.draft.attachments.push({ step_id: stepId || '', url: '', caption: '' });
+  renderEditor();
+  const rows = root.querySelectorAll(`[data-attachment-row][data-step-id="${CSS.escape(stepId || '')}"]`);
+  rows[rows.length - 1]?.querySelector('[data-att-field="url"]')?.focus();
+}
+
+function removeAttachment(index) {
+  collectDraftFromDOM();
+  if (Number.isInteger(index) && index >= 0) state.draft.attachments.splice(index, 1);
+  renderEditor();
+}
+
+async function seedSamples() {
+  try {
+    const result = await api('/api/procedures/seed-samples', { method: 'POST', body: '{}' });
+    await loadLibrary();
+    toast(result.created ? `已载入 ${result.created} 个示例` : '示例已经在了', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}

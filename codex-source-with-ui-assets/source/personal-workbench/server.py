@@ -52,6 +52,7 @@ from services import mail as mail_service
 from services import translation as translation_service
 from services import customers as customers_service
 from services import shifts as shifts_service
+from services import procedures as procedures_service
 from services import clock
 from hermes_diagnostics import (
     accept_client_attempt_event,
@@ -1016,6 +1017,7 @@ def initialize_db() -> None:
         _control_audit.ensure_table(conn)
         # 老库里"按间隔"曾是独立重复类型，现在拆成"每天/按排班 + 间隔层"
         tasks_service.migrate_interval(conn)
+        procedures_service.ensure_schema(conn)
         # 行情与市场脉搏合并为一个模块，合约模块下线；同步迁移旧画布布局。
         migrate_trading_layouts(conn)
 
@@ -1809,7 +1811,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         else:
             # connect-src must allow the browser-direct storage.to uploads:
             # presigned PUTs go straight to Cloudflare R2, not through us.
-            csp = getattr(self, "_openlist_csp", "default-src 'self'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.bilibili.com https://www.bilibili.com; media-src 'self' https:; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.r2.cloudflarestorage.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            csp = getattr(self, "_openlist_csp", "default-src 'self'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.bilibili.com https://www.bilibili.com; media-src 'self' https:; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self' https://*.r2.cloudflarestorage.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         self.send_header("Content-Security-Policy", csp)
         super().end_headers()
 
@@ -2196,6 +2198,30 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/push/public-key":
                 private_key = load_or_create_vapid_key(vapid_key_path())
                 self.send_json(200, {"public_key": b64url_encode(public_key_bytes(private_key))})
+                return
+            if path == "/api/procedures":
+                self.procedure_response(procedures_service.list_library)
+                return
+            if path == "/api/procedure-runs":
+                self.procedure_response(procedures_service.list_all_runs)
+                return
+            if path.startswith("/api/procedure-runs/"):
+                run_id = path[len("/api/procedure-runs/"):].strip("/")
+                if not run_id or "/" in run_id:
+                    self.send_error_json(404, "Not found.")
+                    return
+                self.procedure_response(procedures_service.get_run, run_id)
+                return
+            if path.startswith("/api/procedures/"):
+                parts = path[len("/api/procedures/"):].strip("/").split("/")
+                if len(parts) == 1 and parts[0]:
+                    self.procedure_response(procedures_service.get_guide, parts[0])
+                elif len(parts) == 2 and parts[0] and parts[1] == "runs":
+                    self.procedure_response(procedures_service.list_runs, parts[0])
+                elif len(parts) == 3 and parts[0] and parts[1] == "versions" and parts[2]:
+                    self.procedure_response(procedures_service.get_version, parts[0], parts[2])
+                else:
+                    self.send_error_json(404, "Not found.")
                 return
             if path == "/api/data":
                 self.send_json(200, self.workspace_data())
@@ -2660,6 +2686,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 self.send_error_json(400, str(exc) or "Invalid JSON")
                 return
+        if (path == "/api/procedures" or path.startswith("/api/procedures/")
+                or path.startswith("/api/procedure-runs/")):
+            self.procedure_post(path, data)
+            return
         if path == "/api/x-feed/feed":
             try:
                 result = xfeed_service.fetch_many(data.get("sources") if isinstance(data, dict) else data, bool(data.get("force")) if isinstance(data, dict) else False)
@@ -2916,6 +2946,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             self.send_error_json(400, str(exc) or "Invalid JSON")
             return
+        if (path.startswith("/api/procedures/") or path.startswith("/api/procedure-runs/")):
+            self.procedure_put(path, data)
+            return
         if path.startswith('/api/module-archives/'):
             archive_id = urllib.parse.unquote(path[len('/api/module-archives/'):])
             if not archive_id or '/' in archive_id:
@@ -3102,6 +3135,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error_json(403, "Origin check failed.")
             return
         if not self.require_auth():
+            return
+        if path.startswith("/api/procedures/"):
+            self.procedure_delete(path)
             return
         if path.startswith("/api/hand/devices/"):
             device_id = path[len("/api/hand/devices/"):]
@@ -5469,6 +5505,81 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         if not route_openlist_request(self, OPENLIST_PORT, valid_origin):
             self.send_error(405)
+
+    def procedure_response(self, fn, *args, status: int = 200):
+        try:
+            with db_connect() as conn:
+                payload = fn(conn, *args)
+        except procedures_service.ProcedureNotFound as exc:
+            self.send_error_json(404, str(exc))
+            return
+        except procedures_service.ProcedureConflict as exc:
+            self.send_error_json(409, str(exc))
+            return
+        except procedures_service.ProcedureValidationError as exc:
+            self.send_error_json(400, str(exc))
+            return
+        except sqlite3.IntegrityError:
+            self.send_error_json(409, "数据冲突，请刷新后再试。")
+            return
+        except Exception as exc:  # keep the workbench alive on malformed state
+            print(f"[procedures] {exc!r}", file=sys.stderr, flush=True)
+            self.send_error_json(500, "事项程序指引操作失败，请稍后再试。")
+            return
+        self.send_json(status, payload)
+
+    def procedure_post(self, path: str, data):
+        if path == "/api/procedures":
+            self.procedure_response(procedures_service.create_guide, data, status=201)
+            return
+        if path == "/api/procedures/categories":
+            self.procedure_response(procedures_service.create_category, data, status=201)
+            return
+        if path == "/api/procedures/seed-samples":
+            self.procedure_response(procedures_service.seed_samples)
+            return
+        if path.startswith("/api/procedures/"):
+            parts = path[len("/api/procedures/"):].strip("/").split("/")
+            if len(parts) == 2 and parts[0] and parts[1] == "runs":
+                self.procedure_response(procedures_service.start_run, parts[0], data)
+                return
+        self.send_error_json(404, "Not found.")
+
+    def procedure_put(self, path: str, data):
+        if path.startswith("/api/procedure-runs/"):
+            run_id = path[len("/api/procedure-runs/"):].strip("/")
+            if run_id and "/" not in run_id:
+                self.procedure_response(procedures_service.update_run, run_id, data)
+                return
+            self.send_error_json(404, "Not found.")
+            return
+        if path.startswith("/api/procedures/categories/"):
+            category_id = path[len("/api/procedures/categories/"):].strip("/")
+            if category_id and "/" not in category_id:
+                self.procedure_response(procedures_service.update_category, category_id, data)
+                return
+            self.send_error_json(404, "Not found.")
+            return
+        if path.startswith("/api/procedures/"):
+            parts = path[len("/api/procedures/"):].strip("/").split("/")
+            if len(parts) == 1 and parts[0]:
+                self.procedure_response(procedures_service.update_guide, parts[0], data)
+                return
+        self.send_error_json(404, "Not found.")
+
+    def procedure_delete(self, path: str):
+        if path.startswith("/api/procedures/categories/"):
+            category_id = path[len("/api/procedures/categories/"):].strip("/")
+            if category_id and "/" not in category_id:
+                self.procedure_response(procedures_service.delete_category, category_id)
+                return
+            self.send_error_json(404, "Not found.")
+            return
+        parts = path[len("/api/procedures/"):].strip("/").split("/")
+        if len(parts) == 1 and parts[0]:
+            self.procedure_response(procedures_service.archive_guide, parts[0])
+            return
+        self.send_error_json(404, "Not found.")
 
     def do_PATCH(self):
         if route_ekko_proxy(self, valid_origin):

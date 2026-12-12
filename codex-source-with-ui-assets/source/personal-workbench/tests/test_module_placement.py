@@ -15,6 +15,7 @@ EXPECTED = {
     'notes': ['overview', 'identity'],
     'options-builder': ['identity'],
     'plans': ['overview'],
+    'procedures': ['toolbox'],
     'progress': ['identity'],
     'remittance': ['toolbox'],
     'shifts': ['identity'],
@@ -35,6 +36,7 @@ EXPECTED_SCOPE = {
     'notes': 'instance',
     'options-builder': 'instance',
     'plans': 'none',
+    'procedures': 'none',
     'progress': 'none',
     'remittance': 'instance',
     'shifts': 'identity',
@@ -104,6 +106,7 @@ class PlacementTests(unittest.TestCase):
     def test_toolbox_contains_only_tools(self):
         cards = {item['key']: item for item in cs.registered_cards('toolbox', 'admin')}
         self.assertIn('remittance', cards)
+        self.assertIn('procedures', cards)
         self.assertNotIn('x-feed', cards)
         self.assertNotIn('notes', cards)
         self.assertNotIn('mail', cards)
