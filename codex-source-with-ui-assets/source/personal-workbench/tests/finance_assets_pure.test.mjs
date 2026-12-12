@@ -62,4 +62,14 @@ assert.deepEqual(data.history, [
   { date: '2026-12-08', total: 1000, base: 'USD' },
   { date: '2026-12-10', total: 1200.5, base: 'CNY' },
 ]);
+
+const sameDay = normalizeData({
+  history: [
+    { date: '2026-12-10', total: 1200, base: 'CNY', updated_at: 'old' },
+    { date: '2026-12-10', total: 1234.56, base: 'CNY', updated_at: 'new' },
+  ],
+});
+assert.deepEqual(sameDay.history, [
+  { date: '2026-12-10', total: 1234.56, base: 'CNY', updated_at: 'new' },
+]);
 console.log('finance-assets pure tests ok');

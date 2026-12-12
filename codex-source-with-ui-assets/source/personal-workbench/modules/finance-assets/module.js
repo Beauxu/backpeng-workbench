@@ -88,6 +88,9 @@ const CHART_COLORS = [
 
 const STABLES = new Set(['USDT', 'USDC', 'DAI', 'TUSD', 'FDUSD', 'BUSD', 'USDP', 'PYUSD']);
 const STORE_VERSION = 3;
+const HISTORY_RANGES = [7, 30, 90, 180];
+const HISTORY_MAX = 365;
+const HISTORY_STORAGE_KEY = 'fa-history-days-v1';
 const toneColor = (tone) => CHART_COLORS[Math.abs(Number(tone) || 0) % CHART_COLORS.length];
 
 let esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -135,6 +138,18 @@ const fmtMoney = (value, code) => {
   return `${sign}${symbol}${fmtNumber(absolute, digits)}`;
 };
 const fmtPct = (value, digits = 1) => `${round(value, digits).toFixed(digits)}%`;
+const fmtAxisMoney = (value, code) => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return '—';
+  const currency = normalizeCode(code) || 'CNY';
+  if (isCrypto(currency)) return `${fmtNumber(parsed, parsed >= 100 ? 2 : 4)} ${currency}`;
+  const symbol = String(SYMBOLS[currency] || `${currency} `).trim();
+  const absolute = Math.abs(parsed);
+  const sign = parsed < 0 ? '-' : '';
+  if (absolute >= 1e8) return `${sign}${symbol}${fmtNumber(absolute / 1e8, 1)}亿`;
+  if (absolute >= 1e4) return `${sign}${symbol}${fmtNumber(absolute / 1e4, 1)}万`;
+  return `${sign}${symbol}${fmtNumber(absolute, absolute >= 100 ? 0 : 1)}`;
+};
 const fmtTime = (value) => {
   if (!value) return '';
   const date = new Date(value);
@@ -168,6 +183,11 @@ const state = {
   focusCategory: '',
   saveState: 'idle',
   saveTimer: null,
+  historySaveTimer: null,
+  historyDays: 30,
+  historyView: null,
+  historyHover: null,
+  historyPinned: false,
   disposed: false,
   lastTotal: 0,
   loadError: '',
@@ -361,6 +381,67 @@ function normalizeAccount(raw, categories = state.data?.categories || []) {
   };
 }
 
+function normalizeHistory(rawHistory, rawBase) {
+  if (!Array.isArray(rawHistory)) return [];
+  const byKey = new Map();
+  for (const point of rawHistory) {
+    const date = String(point?.date || '').slice(0, 10);
+    const total = Math.max(0, number(point?.total, 0));
+    const base = normalizeCode(point?.base) || normalizeCode(rawBase) || 'CNY';
+    if (dateTimestamp(date) === null || !(total > 0)) continue;
+    const normalized = { date, total, base };
+    const updatedAt = String(point?.updated_at || '').trim();
+    if (updatedAt) normalized.updated_at = updatedAt;
+    const accounts = normalizeHistoryAccounts(point?.accounts);
+    if (accounts) normalized.accounts = accounts;
+    if (typeof point?.accounts_complete === 'boolean') normalized.accounts_complete = point.accounts_complete;
+    byKey.set(`${date}|${base}`, normalized);
+  }
+  return [...byKey.values()]
+    .sort((a, b) => dateTimestamp(a.date) - dateTimestamp(b.date) || a.base.localeCompare(b.base))
+    .slice(-HISTORY_MAX);
+}
+
+function normalizeHistoryAccounts(raw) {
+  if (!Array.isArray(raw)) return null;
+  const accounts = raw
+    .map((account) => ({
+      id: String(account?.id || '').trim(),
+      name: String(account?.name || '').trim().slice(0, 80),
+      value: round(Math.max(0, number(account?.value, 0)), 2),
+    }))
+    .filter((account) => account.id && Number.isFinite(account.value));
+  return accounts.sort((a, b) => a.id.localeCompare(b.id)).slice(0, 120);
+}
+
+function snapshotAccounts() {
+  let complete = true;
+  const accounts = [];
+  for (const account of state.data.accounts) {
+    const value = accountBaseValue(account);
+    if (value === null) {
+      complete = false;
+      continue;
+    }
+    accounts.push({
+      id: String(account.id || '').trim(),
+      name: String(account.name || '').trim().slice(0, 80),
+      value: round(Math.max(0, value), 2),
+    });
+  }
+  return {
+    accounts: accounts.filter((account) => account.id).sort((a, b) => a.id.localeCompare(b.id)).slice(0, 120),
+    complete,
+  };
+}
+
+function accountsSignature(accounts, complete) {
+  return JSON.stringify({
+    complete: complete !== false,
+    accounts: (accounts || []).map((account) => [String(account.id || ''), String(account.name || ''), round(number(account.value, 0), 2)]),
+  });
+}
+
 function normalizeData(raw) {
   const base = emptyData();
   if (!raw || typeof raw !== 'object') return base;
@@ -374,16 +455,7 @@ function normalizeData(raw) {
     base: normalizeCode(raw.base) || 'CNY',
     categories,
     accounts: rawAccounts.map((account) => normalizeAccount(account, categories)).filter(Boolean).slice(0, 120),
-    history: Array.isArray(raw.history)
-      ? raw.history
-          .map((point) => ({
-            date: String(point?.date || '').slice(0, 10),
-            total: Math.max(0, number(point?.total, 0)),
-            base: normalizeCode(point?.base) || normalizeCode(raw.base) || 'CNY',
-          }))
-          .filter((point) => dateTimestamp(point.date) !== null && point.total > 0)
-          .slice(-180)
-      : [],
+    history: normalizeHistory(raw.history, raw.base),
     plan: {
       monthly: Math.max(0, number(plan.monthly, 0)),
       target: Math.max(0, number(plan.target, 0)),
@@ -1093,45 +1165,482 @@ function onboardingBody() {
 
 function recordSnapshot() {
   if (!state.data?.onboarded) return false;
-  const total = totals().total;
+  const total = round(totals().total, 2);
   if (!(total > 0)) return false;
   const today = todayISO();
-  const history = Array.isArray(state.data.history) ? state.data.history : [];
-  const last = history[history.length - 1];
-  if (last?.date === today) return false;
-  history.push({ date: today, total: Math.round(total * 100) / 100, base: state.data.base });
-  state.data.history = history.slice(-180);
+  const base = state.data.base;
+  const snapshot = snapshotAccounts();
+  const history = Array.isArray(state.data.history) ? state.data.history.slice() : [];
+  const index = history.findIndex((point) => point?.date === today && point?.base === base);
+  const updatedAt = new Date().toISOString();
+  if (index >= 0) {
+    const current = history[index];
+    const currentSignature = Array.isArray(current.accounts)
+      ? accountsSignature(current.accounts, current.accounts_complete)
+      : null;
+    const nextSignature = accountsSignature(snapshot.accounts, snapshot.complete);
+    if (Math.abs(number(current.total) - total) < 0.005 && current.updated_at && currentSignature === nextSignature) return false;
+    history[index] = {
+      ...current,
+      total,
+      accounts: snapshot.accounts,
+      accounts_complete: snapshot.complete,
+      updated_at: updatedAt,
+    };
+  } else {
+    history.push({
+      date: today,
+      total,
+      base,
+      accounts: snapshot.accounts,
+      accounts_complete: snapshot.complete,
+      updated_at: updatedAt,
+    });
+  }
+  state.data.history = history
+    .filter((point) => point && dateTimestamp(point.date) !== null)
+    .sort((a, b) => dateTimestamp(a.date) - dateTimestamp(b.date) || String(a.base).localeCompare(String(b.base)))
+    .slice(-HISTORY_MAX);
   return true;
 }
 
-function historyChart() {
-  const days = state.historyDays || 30;
-  const series = (state.data.history || []).filter((point) => point.base === state.data.base).slice(-days);
-  const header = `<header class="fa-panel-head"><div><span class="fa-panel-label">资产走势</span><small>${days} 天 · ${state.data.base}</small></div><div class="fa-range">${[30, 90].map((value) => `<button type="button" class="${value === days ? 'is-active' : ''}" data-action="history-range" data-days="${value}">${value} 天</button>`).join('')}</div></header>`;
-  if (series.length < 2) {
-    return `<section class="fa-panel fa-panel-history">${header}<div class="fa-history-empty"><strong>还差一点数据</strong><p>每天打开一次，这里会画出总资产曲线。今天已经记下第一笔。</p></div></section>`;
+function historyStorageKey() {
+  const instance = String(state.ctx?.instance?.instance_id || 'default').replace(/[^a-zA-Z0-9_-]/g, '').slice(-24);
+  return `${HISTORY_STORAGE_KEY}:${instance || 'default'}`;
+}
+
+function readHistoryDays() {
+  try {
+    const saved = Number(window.localStorage.getItem(historyStorageKey()));
+    return HISTORY_RANGES.includes(saved) ? saved : 30;
+  } catch {
+    return 30;
   }
-  const width = 720;
-  const height = 150;
-  const padX = 8;
-  const padY = 16;
-  const values = series.map((point) => point.total);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const points = series.map((point, index) => {
-    const x = padX + (index / (series.length - 1)) * (width - padX * 2);
-    const y = padY + (1 - (point.total - min) / span) * (height - padY * 2);
-    return { x, y, point };
+}
+
+function persistHistoryDays(days) {
+  try {
+    window.localStorage.setItem(historyStorageKey(), String(days));
+  } catch {
+    /* 隐私模式下忽略 */
+  }
+}
+
+function historyPointsForRange(days) {
+  const base = state.data.base;
+  const endStamp = dateTimestamp(todayISO());
+  const startStamp = endStamp - (days - 1) * 86400000;
+  const all = Array.isArray(state.data.history) ? state.data.history : [];
+  const byDate = new Map();
+  for (const point of all) {
+    if (!point || point.base !== base) continue;
+    const stamp = dateTimestamp(point.date);
+    if (stamp === null || stamp < startStamp || stamp > endStamp) continue;
+    byDate.set(point.date, point);
+  }
+  const points = [...byDate.values()].sort((a, b) => dateTimestamp(a.date) - dateTimestamp(b.date));
+  const otherBases = [...new Set(all
+    .filter((point) => point && point.base !== base && dateTimestamp(point.date) !== null)
+    .map((point) => point.base))];
+  return { days, base, points, otherBases, startStamp, endStamp };
+}
+
+function niceHistoryTicks(min, max) {
+  let low = Number(min);
+  let high = Number(max);
+  if (!(high > low)) {
+    const pad = Math.max(Math.abs(high) * 0.02, 1);
+    low -= pad;
+    high += pad;
+  }
+  const rough = (high - low) / 4;
+  const power = 10 ** Math.floor(Math.log10(Math.max(rough, 1e-9)));
+  const normalized = rough / power;
+  const step = (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * power;
+  const first = Math.floor(low / step) * step;
+  const last = Math.ceil(high / step) * step;
+  const ticks = [];
+  for (let value = first; value <= last + step * 0.5; value += step) ticks.push(round(value, 6));
+  return ticks.length >= 2 ? ticks : [low, high];
+}
+
+function smoothHistoryPath(points) {
+  if (!points.length) return '';
+  const coords = points.map((item) => ({ x: item.x, y: item.y }));
+  if (coords.length === 1) return `M${coords[0].x.toFixed(2)},${coords[0].y.toFixed(2)}`;
+  if (coords.length === 2) return `M${coords[0].x.toFixed(2)},${coords[0].y.toFixed(2)}L${coords[1].x.toFixed(2)},${coords[1].y.toFixed(2)}`;
+  const n = coords.length;
+  const dx = [];
+  const slope = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    dx[i] = coords[i + 1].x - coords[i].x;
+    slope[i] = dx[i] === 0 ? 0 : (coords[i + 1].y - coords[i].y) / dx[i];
+  }
+  const tangent = new Array(n).fill(0);
+  tangent[0] = slope[0];
+  tangent[n - 1] = slope[n - 2];
+  for (let i = 1; i < n - 1; i += 1) tangent[i] = (slope[i - 1] + slope[i]) / 2;
+  for (let i = 0; i < n - 1; i += 1) {
+    const chord = slope[i];
+    if (chord === 0) {
+      tangent[i] = 0;
+      tangent[i + 1] = 0;
+      continue;
+    }
+    const a = tangent[i] / chord;
+    const b = tangent[i + 1] / chord;
+    const length = a * a + b * b;
+    if (length > 9) {
+      const scale = 3 / Math.sqrt(length);
+      tangent[i] = scale * a * chord;
+      tangent[i + 1] = scale * b * chord;
+    }
+  }
+  let path = `M${coords[0].x.toFixed(2)},${coords[0].y.toFixed(2)}`;
+  for (let i = 0; i < n - 1; i += 1) {
+    const x0 = coords[i].x;
+    const y0 = coords[i].y;
+    const x1 = coords[i + 1].x;
+    const y1 = coords[i + 1].y;
+    const width = x1 - x0;
+    path += `C${(x0 + width / 3).toFixed(2)},${(y0 + tangent[i] * width / 3).toFixed(2)} ${(x1 - width / 3).toFixed(2)},${(y1 - tangent[i + 1] * width / 3).toFixed(2)} ${x1.toFixed(2)},${y1.toFixed(2)}`;
+  }
+  return path;
+}
+
+function historyDateLabel(stamp, days) {
+  const date = new Date(stamp);
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const year = String(date.getUTCFullYear()).slice(-2);
+  return days >= 180 ? `${year}/${month}` : `${month}/${day}`;
+}
+
+function comparisonLabel(current, previous) {
+  const diff = dateTimestamp(current?.date) - dateTimestamp(previous?.date);
+  return diff === 86400000 ? '较上一天' : '较上次记录';
+}
+
+function historyAttributionHtml(current, previous, base) {
+  if (!previous) return '<div class="fa-history-attribution is-note">区间第一笔</div>';
+  if (!Array.isArray(current?.accounts) || !Array.isArray(previous?.accounts)) {
+    return '<div class="fa-history-attribution is-note">这一天的分项还没记录</div>';
+  }
+  if (current.accounts_complete === false || previous.accounts_complete === false) {
+    return '<div class="fa-history-attribution is-note">当天有资产缺少汇率，分项不完整</div>';
+  }
+  const previousMap = new Map(previous.accounts.map((account) => [account.id, account]));
+  const currentIds = new Set(current.accounts.map((account) => account.id));
+  const rows = [];
+  for (const account of current.accounts) {
+    const before = previousMap.get(account.id);
+    const delta = number(account.value) - (before ? number(before.value) : 0);
+    if (Math.abs(delta) < 0.005) continue;
+    rows.push({
+      name: account.name || '未命名资产',
+      delta,
+      label: before ? '' : '新增',
+    });
+  }
+  for (const account of previous.accounts) {
+    if (currentIds.has(account.id) || !(number(account.value) > 0.005)) continue;
+    rows.push({ name: account.name || '未命名资产', delta: -number(account.value), label: '移除' });
+  }
+  rows.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+  if (!rows.length) return '<div class="fa-history-attribution is-note">分项没有变化</div>';
+  const shown = rows.slice(0, 4).map((row) => `<div class="fa-history-attribution-row"><span class="fa-history-attribution-name">${esc(row.name)}${row.label ? `<i>${row.label}</i>` : ''}</span><b class="${row.delta >= 0 ? 'is-up' : 'is-down'}">${row.delta >= 0 ? '+' : ''}${fmtMoney(row.delta, base)}</b></div>`).join('');
+  return `<div class="fa-history-attribution"><span class="fa-history-attribution-title">${comparisonLabel(current, previous)}明细</span>${shown}${rows.length > 4 ? `<small class="fa-history-attribution-more">另 ${rows.length - 4} 笔</small>` : ''}</div>`;
+}
+
+function historyTipHtml(index) {
+  const view = state.historyView;
+  const item = view?.points?.[index];
+  if (!item) return '';
+  const point = item.point;
+  const previous = view.points[index - 1]?.point;
+  const first = view.points[0]?.point;
+  const daily = previous ? point.total - previous.total : null;
+  const fromStart = first ? point.total - first.total : 0;
+  const isToday = point.date === todayISO();
+  const signed = (value) => `${value >= 0 ? '+' : ''}${fmtMoney(value, view.base)}`;
+  const tone = (value) => value >= 0 ? 'is-up' : 'is-down';
+  return `<span class="fa-history-tip-date">${esc(point.date)}${isToday ? ' · 今日实时' : ''}</span>
+    <strong>${fmtMoney(point.total, view.base)}</strong>
+    ${daily === null ? '<span class="fa-history-tip-note">区间第一笔</span>' : `<div class="fa-history-tip-row"><span>${comparisonLabel(point, previous)}</span><b class="${tone(daily)}">${signed(daily)}</b></div>`}
+    <div class="fa-history-tip-row"><span>较期初</span><b class="${tone(fromStart)}">${signed(fromStart)}</b></div>
+    ${historyAttributionHtml(point, previous, view.base)}`;
+}
+
+function paintHistoryHover(index) {
+  const view = state.historyView;
+  if (!view?.points?.length) return;
+  const next = clamp(Math.round(index), 0, view.points.length - 1);
+  const item = view.points[next];
+  const chart = state.body?.querySelector('[data-fa-history-chart]');
+  if (!chart) return;
+  state.historyHover = next;
+  const cross = chart.querySelector('[data-fa-history-crosshair]');
+  const dot = chart.querySelector('[data-fa-history-dot]');
+  const tip = chart.querySelector('[data-fa-history-tip]');
+  const summary = chart.closest('[data-fa-panel-history]')?.querySelector('.fa-history-summary-main');
+  if (summary) {
+    if (view.summaryDefault === undefined) view.summaryDefault = summary.innerHTML;
+    const point = item.point;
+    const previous = view.points[next - 1]?.point;
+    const daily = previous ? point.total - previous.total : null;
+    const tone = daily === null ? '' : daily < 0 ? 'is-down' : 'is-up';
+    summary.innerHTML = `<span>${esc(point.date)}</span><strong>${fmtMoney(point.total, view.base)}</strong><span class="${tone}">${daily === null ? '区间第一笔' : `${daily >= 0 ? '+' : ''}${fmtMoney(daily, view.base)}`}</span>`;
+  }
+  if (cross) {
+    cross.classList.remove('is-hidden');
+    cross.setAttribute('x1', item.x.toFixed(2));
+    cross.setAttribute('x2', item.x.toFixed(2));
+  }
+  if (dot) {
+    dot.classList.remove('is-hidden');
+    dot.setAttribute('cx', item.x.toFixed(2));
+    dot.setAttribute('cy', item.y.toFixed(2));
+  }
+  if (tip) {
+    tip.hidden = false;
+    tip.innerHTML = historyTipHtml(next);
+  }
+}
+
+function clearHistoryHover(force = false) {
+  if (state.historyPinned && !force) return;
+  state.historyHover = null;
+  const chart = state.body?.querySelector('[data-fa-history-chart]');
+  if (!chart) return;
+  chart.querySelector('[data-fa-history-crosshair]')?.classList.add('is-hidden');
+  chart.querySelector('[data-fa-history-dot]')?.classList.add('is-hidden');
+  const tip = chart.querySelector('[data-fa-history-tip]');
+  if (tip) tip.hidden = true;
+  const summary = chart.closest('[data-fa-panel-history]')?.querySelector('.fa-history-summary-main');
+  if (summary && state.historyView?.summaryDefault !== undefined) summary.innerHTML = state.historyView.summaryDefault;
+}
+
+function handleHistoryPointer(event) {
+  const view = state.historyView;
+  const chart = event.currentTarget;
+  if (!view?.points?.length) return;
+  const rect = chart.getBoundingClientRect();
+  if (!(rect.width > 0)) return;
+  const xPct = clamp((event.clientX - rect.left) / rect.width * 100, 0, 100);
+  let nearest = 0;
+  let distance = Infinity;
+  view.points.forEach((item, index) => {
+    const next = Math.abs(item.xPct - xPct);
+    if (next < distance) {
+      distance = next;
+      nearest = index;
+    }
   });
-  const line = points.map((item) => `${item.x.toFixed(1)},${item.y.toFixed(1)}`).join(' ');
-  const area = `${padX},${height - padY} ${line} ${width - padX},${height - padY}`;
+  paintHistoryHover(nearest);
+}
+
+function handleHistoryDown(event) {
+  const view = state.historyView;
+  const chart = event.currentTarget;
+  if (!view?.points?.length) return;
+  const rect = chart.getBoundingClientRect();
+  if (!(rect.width > 0)) return;
+  const xPct = clamp((event.clientX - rect.left) / rect.width * 100, 0, 100);
+  let nearest = 0;
+  let distance = Infinity;
+  view.points.forEach((item, index) => {
+    const next = Math.abs(item.xPct - xPct);
+    if (next < distance) {
+      distance = next;
+      nearest = index;
+    }
+  });
+  if (state.historyPinned && state.historyHover === nearest) {
+    state.historyPinned = false;
+    clearHistoryHover(true);
+    return;
+  }
+  state.historyPinned = true;
+  paintHistoryHover(nearest);
+}
+
+function handleHistoryLeave() {
+  if (!state.historyPinned) clearHistoryHover(true);
+}
+
+function handleHistoryKey(event) {
+  const view = state.historyView;
+  if (!view?.points?.length) return;
+  const last = view.points.length - 1;
+  let index = state.historyHover === null ? last : state.historyHover;
+  if (event.key === 'ArrowLeft') index = Math.max(0, index - 1);
+  else if (event.key === 'ArrowRight') index = Math.min(last, index + 1);
+  else if (event.key === 'Home') index = 0;
+  else if (event.key === 'End') index = last;
+  else if (event.key === 'Escape') {
+    state.historyPinned = false;
+    clearHistoryHover(true);
+    return;
+  } else return;
+  event.preventDefault();
+  state.historyPinned = true;
+  paintHistoryHover(index);
+}
+
+function handleHistoryFocus() {
+  if (state.historyHover === null && state.historyView?.points?.length) {
+    paintHistoryHover(state.historyView.points.length - 1);
+  }
+}
+
+function bindHistoryChart() {
+  const chart = state.body?.querySelector('[data-fa-history-chart]');
+  if (!chart) return;
+  chart.addEventListener('pointermove', handleHistoryPointer);
+  chart.addEventListener('pointerdown', handleHistoryDown);
+  chart.addEventListener('pointerleave', handleHistoryLeave);
+  chart.addEventListener('keydown', handleHistoryKey);
+  chart.addEventListener('focus', handleHistoryFocus);
+  chart.addEventListener('blur', () => {
+    if (!state.historyPinned) clearHistoryHover(true);
+  });
+}
+
+function refreshHistoryPanel() {
+  const panel = state.body?.querySelector('[data-fa-panel-history]');
+  if (!panel) return;
+  const activeDate = state.historyView?.points?.[state.historyHover]?.point?.date;
+  const pinned = state.historyPinned;
+  panel.outerHTML = historyChart();
+  bindHistoryChart();
+  if (activeDate) {
+    const index = state.historyView?.points?.findIndex((item) => item.point.date === activeDate) ?? -1;
+    if (index >= 0) {
+      state.historyPinned = pinned;
+      paintHistoryHover(index);
+    }
+  }
+}
+
+function touchTodaySnapshot() {
+  if (!state.data?.onboarded || state.disposed) return;
+  if (!recordSnapshot()) return;
+  if (state.view === 'dashboard' && !state.editing && state.typesOpen !== true) refreshHistoryPanel();
+  if (state.historySaveTimer) return;
+  state.historySaveTimer = window.setTimeout(() => {
+    state.historySaveTimer = null;
+    if (!state.disposed) saveNow();
+  }, 120000);
+}
+
+function historyChart() {
+  const days = HISTORY_RANGES.includes(Number(state.historyDays)) ? Number(state.historyDays) : 30;
+  const range = historyPointsForRange(days);
+  const series = range.points;
+  const firstPoint = series[0];
+  const firstStamp = firstPoint ? dateTimestamp(firstPoint.date) : range.startStamp;
+  const plotStartStamp = Math.max(range.startStamp, firstStamp);
+  const startsLater = Boolean(firstPoint) && firstStamp > range.startStamp;
+  const latestIsToday = series.length > 0 && series[series.length - 1].date === todayISO();
+  const windowLabel = startsLater ? `自 ${firstPoint.date} 起` : `最近 ${days} 天`;
+  const header = `<header class="fa-panel-head"><div><span class="fa-panel-label">资产走势</span><small>${windowLabel} · ${escapeAttr(state.data.base)}${latestIsToday ? ' · 今日实时' : ''}</small></div><div class="fa-range" role="group" aria-label="资产走势区间">${HISTORY_RANGES.map((value) => `<button type="button" class="${value === days ? 'is-active' : ''}" data-action="history-range" data-days="${value}" aria-pressed="${value === days}">${value} 天</button>`).join('')}</div></header>`;
+  if (series.length < 2) {
+    const current = totals().total;
+    const only = series[0];
+    let title = '今天开始积累';
+    let note = `每天打开一次，这里会慢慢画出总资产曲线。当前 ${fmtMoney(current, state.data.base)}。`;
+    if (series.length === 1) {
+      title = `已经有 1 个快照`;
+      note = `再积累 1 天就能看到曲线；当前 ${fmtMoney(current, state.data.base)}。`;
+      if (range.otherBases.length) note += ` 其他币种还有 ${range.otherBases.join(' / ')} 的历史。`;
+    } else if (range.otherBases.length) {
+      title = `${state.data.base} 还没有历史快照`;
+      note = `已有 ${range.otherBases.join(' / ')} 的记录；历史按记录时币种保存，切换报告货币不会改写旧数据。`;
+    }
+    state.historyView = { ...range, points: [], current };
+    state.historyHover = null;
+    state.historyPinned = false;
+    return `<section class="fa-panel fa-panel-history" data-fa-panel-history>${header}<div class="fa-history-empty"><strong>${title}</strong><p>${note}</p>${only ? `<small>${esc(only.date)} · ${fmtMoney(only.total, state.data.base)}</small>` : ''}</div></section>`;
+  }
+
+  const width = 720;
+  const height = 190;
+  const values = series.map((point) => point.total);
+  const rawMin = Math.min(...values);
+  const rawMax = Math.max(...values);
+  const ticks = niceHistoryTicks(rawMin, rawMax);
+  const yMin = ticks[0];
+  const yMax = ticks[ticks.length - 1];
+  const ySpan = yMax - yMin || 1;
+  const xSpan = Math.max(range.endStamp - plotStartStamp, 1);
+  const points = series.map((point) => {
+    const stamp = dateTimestamp(point.date);
+    const xPct = clamp((stamp - plotStartStamp) / xSpan * 100, 0, 100);
+    const yPct = clamp((1 - (point.total - yMin) / ySpan) * 100, 0, 100);
+    return {
+      point,
+      xPct,
+      yPct,
+      x: xPct / 100 * width,
+      y: yPct / 100 * height,
+    };
+  });
+  state.historyView = { ...range, startStamp: plotStartStamp, points, width, height };
+  state.historyHover = null;
+  state.historyPinned = false;
   const first = series[0];
   const last = series[series.length - 1];
+  const firstItem = points[0];
+  const lastItem = points[points.length - 1];
   const change = last.total - first.total;
-  return `<section class="fa-panel fa-panel-history">${header}
-    <div class="fa-history-summary"><strong>${fmtMoney(last.total, state.data.base)}</strong><span class="${change >= 0 ? 'is-up' : 'is-down'}">${change >= 0 ? '+' : ''}${fmtMoney(change, state.data.base)} · ${change >= 0 ? '+' : ''}${fmtPct(first.total > 0 ? (change / first.total) * 100 : 0, 2)}</span><small>${esc(first.date)} → ${esc(last.date)}</small></div>
-    <div class="fa-history-chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="总资产 ${days} 天走势"><defs><linearGradient id="fa-history-fill-${listId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent, #f99732)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent, #f99732)" stop-opacity="0"/></linearGradient></defs><polygon points="${area}" fill="url(#fa-history-fill-${listId})"/><polyline points="${line}" fill="none" stroke="var(--accent, #f99732)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${points[points.length - 1].x.toFixed(1)}" cy="${points[points.length - 1].y.toFixed(1)}" r="3.5" fill="var(--accent, #f99732)"/></svg><div class="fa-history-axis"><span>${esc(first.date)}</span><span>高 ${fmtMoney(max, state.data.base)}</span><span>低 ${fmtMoney(min, state.data.base)}</span><span>${esc(last.date)}</span></div></div>
+  const changePct = first.total > 0 ? change / first.total * 100 : 0;
+  const highIndex = values.indexOf(Math.max(...values));
+  const lowIndex = values.indexOf(Math.min(...values));
+  const highItem = points[highIndex];
+  const lowItem = points[lowIndex];
+  const line = smoothHistoryPath(points);
+  const area = `${line}L${lastItem.x.toFixed(2)},${height}L${firstItem.x.toFixed(2)},${height}Z`;
+  const yTicks = ticks.map((value) => {
+    const yPct = clamp((1 - (value - yMin) / ySpan) * 100, 0, 100);
+    return { value, yPct };
+  });
+  const dayCount = Math.max(1, Math.round(xSpan / 86400000));
+  const tickCount = Math.min(4, Math.max(2, dayCount + 1));
+  const xTicks = Array.from({ length: tickCount }, (_, index) => {
+    const fraction = tickCount === 1 ? 0 : index / (tickCount - 1);
+    const stamp = plotStartStamp + xSpan * fraction;
+    return { xPct: fraction * 100, label: historyDateLabel(stamp, days) };
+  });
+  const isToday = last.date === todayISO();
+  return `<section class="fa-panel fa-panel-history" data-fa-panel-history>${header}
+    <div class="fa-history-summary">
+      <div class="fa-history-summary-main"><span>期末</span><strong>${fmtMoney(last.total, state.data.base)}</strong><span class="${change >= 0 ? 'is-up' : 'is-down'}">${change >= 0 ? '+' : ''}${fmtMoney(change, state.data.base)} · ${change >= 0 ? '+' : ''}${fmtPct(changePct, 2)}</span></div>
+      <div class="fa-history-summary-meta">
+        <span><small>区间</small>${esc(first.date)} → ${esc(last.date)}</span>
+        <span><small>最高</small>${fmtMoney(rawMax, state.data.base)} <i>${esc(series[highIndex].date)}</i></span>
+        <span><small>最低</small>${fmtMoney(rawMin, state.data.base)} <i>${esc(series[lowIndex].date)}</i></span>
+        <span><small>快照</small>${series.length} 个</span>
+      </div>
+    </div>
+    <div class="fa-history-plot">
+      <div class="fa-history-yaxis">${[...yTicks].reverse().map((tick) => `<span>${fmtAxisMoney(tick.value, state.data.base)}</span>`).join('')}</div>
+      <div class="fa-history-chart fa-history-canvas" data-fa-history-chart tabindex="0" role="group" aria-label="最近 ${days} 天资产走势，${escapeAttr(first.date)} 至 ${escapeAttr(last.date)}，最新 ${escapeAttr(fmtMoney(last.total, state.data.base))}">
+        <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="fa-history-fill-${escapeAttr(listId)}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent, #f99732)" stop-opacity=".24"/><stop offset="1" stop-color="var(--accent, #f99732)" stop-opacity="0"/></linearGradient></defs>
+          ${yTicks.map((tick) => `<line class="fa-history-grid" x1="0" y1="${tick.yPct / 100 * height}" x2="${width}" y2="${tick.yPct / 100 * height}" vector-effect="non-scaling-stroke"/>`).join('')}
+          ${xTicks.map((tick) => `<line class="fa-history-grid is-vertical" x1="${tick.xPct / 100 * width}" y1="0" x2="${tick.xPct / 100 * width}" y2="${height}" vector-effect="non-scaling-stroke"/>`).join('')}
+          <path d="${area}" fill="url(#fa-history-fill-${escapeAttr(listId)})"/>
+          <path d="${line}" fill="none" stroke="var(--accent, #f99732)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+          <circle class="fa-history-marker is-high" cx="${highItem.x.toFixed(2)}" cy="${highItem.y.toFixed(2)}" r="3.2"><title>最高 ${escapeAttr(fmtMoney(rawMax, state.data.base))} · ${escapeAttr(series[highIndex].date)}</title></circle>
+          <circle class="fa-history-marker is-low" cx="${lowItem.x.toFixed(2)}" cy="${lowItem.y.toFixed(2)}" r="3.2"><title>最低 ${escapeAttr(fmtMoney(rawMin, state.data.base))} · ${escapeAttr(series[lowIndex].date)}</title></circle>
+          <circle class="fa-history-end-dot${isToday ? ' is-live' : ''}" cx="${lastItem.x.toFixed(2)}" cy="${lastItem.y.toFixed(2)}" r="4"><title>${isToday ? '今天' : '最新'} ${escapeAttr(fmtMoney(last.total, state.data.base))}</title></circle>
+          <line class="fa-history-crosshair is-hidden" data-fa-history-crosshair x1="0" y1="0" x2="0" y2="${height}"/>
+          <circle class="fa-history-dot is-hidden" data-fa-history-dot cx="0" cy="0" r="4.5"/>
+        </svg>
+        <div class="fa-history-tip" data-fa-history-tip hidden></div>
+      </div>
+    </div>
+    <div class="fa-history-xaxis">${xTicks.map((tick) => `<span>${tick.label}</span>`).join('')}</div>
   </section>`;
 }
 
@@ -1371,6 +1880,7 @@ function render() {
     return;
   }
   state.body.innerHTML = state.view === 'onboarding' ? onboardingBody() : dashboardBody();
+  bindHistoryChart();
   state.liveReady = state.view === 'dashboard';
   updateHeader();
   requestAnimationFrame(() => {
@@ -1640,6 +2150,8 @@ function closeEditor() {
 
 async function saveNow() {
   if (!state.endpoint || state.disposed) return true;
+  window.clearTimeout(state.historySaveTimer);
+  state.historySaveTimer = null;
   recordSnapshot();
   state.saveState = 'saving';
   updateHeader();
@@ -1671,7 +2183,7 @@ async function saveNow() {
         }))
         .filter((account) => account.mode === 'market' ? account.quantity > 0 : account.amount > 0 || account.name)
         .slice(0, 120),
-      history: (state.data.history || []).slice(-180),
+      history: (state.data.history || []).slice(-HISTORY_MAX),
       plan: {
         monthly: Math.max(0, number(state.data.plan.monthly)),
         target: Math.max(0, number(state.data.plan.target)),
@@ -2056,7 +2568,14 @@ function handleClickInner(event) {
     return;
   }
   if (action === 'query-draft') { queryDraftQuote(); return; }
-  if (action === 'history-range') { state.historyDays = Number(button.dataset.days) === 90 ? 90 : 30; render(); return; }
+  if (action === 'history-range') {
+    const days = Number(button.dataset.days);
+    if (!HISTORY_RANGES.includes(days) || days === state.historyDays) return;
+    state.historyDays = days;
+    persistHistoryDays(days);
+    render();
+    return;
+  }
   if (action === 'toggle-accounts') { state.showAll = !state.showAll; render(); return; }
   if (action === 'edit-plan') {
     state.editingPlan = true;
@@ -2198,6 +2717,7 @@ function handleChange(event) {
     if (next && input.value !== next) input.value = next;
     if (field === 'dash-base' && next) {
       state.data.base = next;
+      recordSnapshot();
       render();
       saveNow();
     }
@@ -2344,6 +2864,7 @@ async function loadMarketData(force = false) {
     state.market.error = '';
     if (state.view === 'dashboard' && !state.editing && state.typesOpen !== true) updateDashboardLive();
     else updateEditorConversion();
+    if (state.marketTimer) touchTodaySnapshot();
     return;
   }
   state.market.loading = true;
@@ -2397,6 +2918,7 @@ async function loadMarketData(force = false) {
   }
   if (state.view === 'dashboard' && !state.editing && state.typesOpen !== true) updateDashboardLive();
   else updateEditorConversion();
+  if (state.marketTimer) touchTodaySnapshot();
 }
 
 async function queryDraftQuote() {
@@ -2497,7 +3019,11 @@ export default {
     state.editorDraft = null;
     state.editingPlan = false;
     state.showAll = false;
-    state.historyDays = 30;
+    state.historyDays = readHistoryDays();
+    state.historyView = null;
+    state.historyHover = null;
+    state.historyPinned = false;
+    state.historySaveTimer = null;
     state.saveState = 'idle';
     state.lastTotal = 0;
     esc = typeof ctx.escape === 'function' ? ctx.escape : esc;
@@ -2535,6 +3061,7 @@ export default {
     return () => {
       state.disposed = true;
       window.clearTimeout(state.saveTimer);
+      window.clearTimeout(state.historySaveTimer);
       if (state.marketTimer) window.clearInterval(state.marketTimer);
     };
   },

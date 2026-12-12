@@ -591,5 +591,178 @@ class UIInteractionsBrowserTest(unittest.TestCase):
         page.close()
 
 
+    def test_finance_history_chart_axes_tooltip_and_same_day_snapshot(self):
+        page = self._page()
+        result = page.evaluate(
+            """async () => {
+              const mod = (await import('/modules/finance-assets/module.js?v=history-test')).default;
+              document.body.innerHTML = '<div id="faTest"></div>';
+              const day = (offset) => {
+                const value = new Date();
+                value.setDate(value.getDate() + offset);
+                const month = String(value.getMonth() + 1).padStart(2, '0');
+                const date = String(value.getDate()).padStart(2, '0');
+                return `${value.getFullYear()}-${month}-${date}`;
+              };
+              const today = day(0);
+              const saved = {
+                version: 3,
+                onboarded: true,
+                draftStep: 0,
+                base: 'CNY',
+                categories: [{ id: 'cash', label: '现金', tone: 0 }],
+                accounts: [{ id: 'a1', name: '现金', type: 'cash', currency: 'CNY', amount: 12000, mode: 'cash' }],
+                history: [
+                  { date: day(-2), total: 10000, base: 'CNY' },
+                  { date: day(-1), total: 11000, base: 'CNY' },
+                  { date: today, total: 10500, base: 'CNY', updated_at: '2026-01-01T00:00:00.000Z' },
+                ],
+                plan: { monthly: 0, target: 0, targetDate: '', allocation: { cash: 100 } },
+              };
+              const writes = [];
+              const ctx = {
+                instance: { instance_id: 'fa-history-test' },
+                dataUrl: '/api/finance-assets/test',
+                toast: () => {},
+                escape: (value) => String(value ?? '').replace(/[&<>\"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[char])),
+                api: async (path, method = 'GET', body) => {
+                  if (method === 'PUT') { writes.push(body.data); return { ok: true }; }
+                  if (path === '/api/finance-assets/test') return { data: saved };
+                  if (path.startsWith('/api/finance/rates')) return { ok: true, fiat: { CNY: 1 }, fetched_at: new Date().toISOString() };
+                  return { ok: true };
+                },
+              };
+              const host = document.getElementById('faTest');
+              host.appendChild(mod.render(ctx));
+              const cleanup = mod.mount(host, ctx);
+              await new Promise((resolve) => setTimeout(resolve, 1100));
+              const chart = host.querySelector('[data-fa-history-chart]');
+              const labels = [...host.querySelectorAll('.fa-history-yaxis span')].map((node) => node.textContent.trim());
+              const xLabels = [...host.querySelectorAll('.fa-history-xaxis span')].map((node) => node.textContent.trim());
+              const active = host.querySelector('.fa-range button.is-active')?.textContent.trim();
+              const summary = host.querySelector('.fa-history-summary-main')?.textContent.replace(/\s+/g, ' ').trim();
+              const header = host.querySelector('[data-fa-panel-history] .fa-panel-head small')?.textContent.replace(/\s+/g, ' ').trim();
+              const firstDate = day(-2);
+              const firstXLabel = xLabels[0];
+              const rect = chart.getBoundingClientRect();
+              chart.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: rect.left + rect.width * 0.55, clientY: rect.top + rect.height * 0.5 }));
+              const tip = host.querySelector('[data-fa-history-tip]');
+              const tipVisible = !tip.hidden && tip.textContent.trim().length > 0;
+              const rangeButton = host.querySelector('[data-action="history-range"][data-days="7"]');
+              rangeButton.click();
+              const activeAfter = host.querySelector('.fa-range button.is-active')?.textContent.trim();
+              const chartAfter = host.querySelector('[data-fa-history-chart]');
+              chartAfter.focus();
+              chartAfter.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+              const keyboardTip = host.querySelector('[data-fa-history-tip]');
+              const keyboardTipVisible = !keyboardTip.hidden && keyboardTip.textContent.trim().length > 0;
+              const stored = window.localStorage.getItem('fa-history-days-v1:fa-history-test');
+              const latest = writes[writes.length - 1];
+              const todayPoints = latest ? latest.history.filter((point) => point.date === today) : [];
+              cleanup();
+              return {
+                labels, xLabels, active, activeAfter, stored, summary, tipVisible, header, firstDate, firstXLabel,
+                hasChart: Boolean(chart), keyboardTipVisible, writes: writes.length,
+                todayTotal: todayPoints[0]?.total, todayPoints: todayPoints.length,
+              };
+            }"""
+        )
+        self.assertTrue(result["hasChart"])
+        self.assertGreaterEqual(len(result["labels"]), 2)
+        self.assertGreaterEqual(len(result["xLabels"]), 3)
+        self.assertEqual(len(set(result["xLabels"])), len(result["xLabels"]))
+        self.assertEqual(result["active"], "30 天")
+        self.assertEqual(result["firstXLabel"], result["firstDate"][5:].replace("-", "/"))
+        self.assertIn(f"自 {result['firstDate']} 起", result["header"])
+        self.assertEqual(result["activeAfter"], "7 天")
+        self.assertEqual(result["stored"], "7")
+        self.assertIn("12,000", result["summary"])
+        self.assertTrue(result["tipVisible"])
+        self.assertTrue(result["keyboardTipVisible"])
+        self.assertGreaterEqual(result["writes"], 1)
+        self.assertEqual(result["todayPoints"], 1)
+        self.assertEqual(result["todayTotal"], 12000)
+        page.close()
+
+    def test_finance_history_attribution_reports_new_and_changed_accounts(self):
+        page = self._page()
+        result = page.evaluate(
+            """async () => {
+              const mod = (await import('/modules/finance-assets/module.js?v=attribution-test')).default;
+              document.body.innerHTML = '<div id="faAttrTest"></div>';
+              const day = (offset) => {
+                const value = new Date();
+                value.setDate(value.getDate() + offset);
+                const month = String(value.getMonth() + 1).padStart(2, '0');
+                const date = String(value.getDate()).padStart(2, '0');
+                return `${value.getFullYear()}-${month}-${date}`;
+              };
+              const today = day(0);
+              const saved = {
+                version: 3,
+                onboarded: true,
+                draftStep: 0,
+                base: 'CNY',
+                categories: [{ id: 'cash', label: '现金', tone: 0 }],
+                accounts: [
+                  { id: 'a1', name: '现金', type: 'cash', currency: 'CNY', amount: 8000, mode: 'cash' },
+                  { id: 'a2', name: '新资产', type: 'cash', currency: 'CNY', amount: 5000, mode: 'cash' },
+                ],
+                history: [
+                  { date: day(-1), total: 10000, base: 'CNY', accounts: [{ id: 'a1', name: '现金', value: 10000 }], accounts_complete: true },
+                  { date: today, total: 13000, base: 'CNY', updated_at: '2026-01-01T00:00:00.000Z', accounts: [{ id: 'a1', name: '现金', value: 13000 }], accounts_complete: true },
+                ],
+                plan: { monthly: 0, target: 0, targetDate: '', allocation: { cash: 100 } },
+              };
+              const writes = [];
+              const ctx = {
+                instance: { instance_id: 'fa-attribution-test' },
+                dataUrl: '/api/finance-assets/test',
+                toast: () => {},
+                escape: (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])),
+                api: async (path, method = 'GET', body) => {
+                  if (method === 'PUT') { writes.push(body.data); return { ok: true }; }
+                  if (path === '/api/finance-assets/test') return { data: saved };
+                  if (path.startsWith('/api/finance/rates')) return { ok: true, fiat: { CNY: 1 }, fetched_at: new Date().toISOString() };
+                  return { ok: true };
+                },
+              };
+              const host = document.getElementById('faAttrTest');
+              host.appendChild(mod.render(ctx));
+              const cleanup = mod.mount(host, ctx);
+              await new Promise((resolve) => setTimeout(resolve, 1100));
+              const chart = host.querySelector('[data-fa-history-chart]');
+              chart.focus();
+              chart.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+              const tip = host.querySelector('[data-fa-history-tip]');
+              const rows = [...tip.querySelectorAll('.fa-history-attribution-row')].map((row) => row.textContent.replace(/\s+/g, ' ').trim());
+              const latest = writes[writes.length - 1];
+              const todayPoint = latest?.history.find((point) => point.date === today);
+              cleanup();
+              return {
+                text: tip.textContent.replace(/\s+/g, ' ').trim(),
+                hidden: tip.hidden,
+                rows,
+                todayTotal: todayPoint?.total,
+                todayAccounts: todayPoint?.accounts || [],
+                complete: todayPoint?.accounts_complete,
+              };
+            }"""
+        )
+        self.assertFalse(result["hidden"])
+        self.assertIn("较上一天明细", result["text"])
+        self.assertEqual(result["todayTotal"], 13000)
+        self.assertTrue(result["complete"])
+        self.assertEqual(len(result["todayAccounts"]), 2)
+        self.assertEqual(len(result["rows"]), 2)
+        self.assertIn("新资产", result["text"])
+        self.assertIn("新增", result["text"])
+        self.assertIn("5,000", result["text"])
+        self.assertIn("现金", result["text"])
+        self.assertIn("2,000", result["text"])
+        self.assertIn("-", result["text"])
+        page.close()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
