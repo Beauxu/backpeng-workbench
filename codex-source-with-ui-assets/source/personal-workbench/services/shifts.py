@@ -82,25 +82,36 @@ def set_days(conn, identity_id: int, entries: list[dict]) -> None:
         set_day(conn, identity_id, entry["day"], entry.get("type_id"))
 
 
-def is_workday(conn, identity_id: int, day) -> bool:
-    """这天算不算工作日：先看排班上的班种，没排班就按周一至周五。"""
+def day_state(conn, identity_id: int, day) -> tuple[bool, tuple[int, ...]]:
+    """某天是否算工作日，以及这天排了哪些班种。
+
+    返回 ``(is_workday, type_ids)``。没排班时沿用周一至周五；排了班就按班种的
+    ``work_kind`` 判断。待办的"按排班 + 指定班种"需要同时拿到 type_id，所以把
+    两件事放在同一次查询里，避免每个任务每天回查两遍。
+    """
     day_key = day.isoformat() if hasattr(day, "isoformat") else str(day)[:10]
     rows = conn.execute(
-        "SELECT t.work_kind FROM shift_days d "
+        "SELECT d.type_id, t.work_kind FROM shift_days d "
         "JOIN shift_types t ON t.id = d.type_id "
         "WHERE d.identity_id=? AND d.day=?",
         (int(identity_id), day_key),
     ).fetchall()
-    kinds = [clean_work_kind(r["work_kind"]) for r in rows]
-    if not kinds:
+    if not rows:
         try:
             weekday = date.fromisoformat(day_key).isoweekday()
         except ValueError:
-            return True
-        return weekday <= 5
+            return True, ()
+        return weekday <= 5, ()
+    kinds = [clean_work_kind(r["work_kind"]) for r in rows]
+    type_ids = tuple(int(r["type_id"]) for r in rows if r["type_id"] is not None)
     if "work" in kinds:
-        return True
+        return True, type_ids
     if "off" in kinds:
-        return False
+        return False, type_ids
     # 排了班但班种没表态：默认就是上班
-    return True
+    return True, type_ids
+
+
+def is_workday(conn, identity_id: int, day) -> bool:
+    """这天算不算工作日：先看排班上的班种，没排班就按周一至周五。"""
+    return day_state(conn, identity_id, day)[0]

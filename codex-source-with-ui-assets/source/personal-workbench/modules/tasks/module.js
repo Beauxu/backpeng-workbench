@@ -41,6 +41,15 @@ function repeatWeekdays(task) {
   }
 }
 
+function repeatShiftIds(task) {
+  try {
+    const cfg = JSON.parse(task.repeat_config || '{}');
+    return Array.isArray(cfg.shift_type_ids) ? cfg.shift_type_ids.map(Number).filter((id) => id > 0) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
 /* 间隔提醒是独立的一层，存在 task.interval_config 里，与重复规则正交 */
 function intervalConfig(task) {
   try {
@@ -89,11 +98,15 @@ function reminderTime(value) {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-function repeatLabel(task) {
+function repeatLabel(task, shiftNames = []) {
   if (!task.is_repeat) return '';
   if (task.repeat_kind === 'daily') return '每天';
   if (task.repeat_kind === 'workday') return '工作日';
-  if (task.repeat_kind === 'shift') return '按排班';
+  if (task.repeat_kind === 'shift') {
+    const ids = repeatShiftIds(task);
+    if (!ids.length) return '按排班';
+    return shiftNames.length ? `按排班 · ${shiftNames.join('·')}` : `按排班 · ${ids.length} 种班`;
+  }
   if (task.repeat_kind === 'weekly') {
     const days = repeatWeekdays(task).map((d) => WEEKDAYS[d % 7]).join('·');
     return days ? `周${days}` : '每周';
@@ -164,6 +177,13 @@ export default {
         <div class="task-repeat-days" data-tt-repeat-days hidden>
           ${[1, 2, 3, 4, 5, 6, 7].map((day) => `<button type="button" class="task-weekday" data-tt-weekday="${day}">${WEEKDAYS[day % 7]}</button>`).join('')}
         </div>
+        <div class="task-shift-types" data-tt-shift-types hidden>
+          <div class="task-shift-head">
+            <span class="task-shift-title">只在哪些班种出现</span>
+            <span class="task-shift-hint">可多选；不选＝全部上班班种</span>
+          </div>
+          <div class="task-shift-options" data-tt-shift-options></div>
+        </div>
         <div class="task-interval-row" data-tt-interval>
           <label class="task-interval-toggle">
             <input type="checkbox" name="interval_on"> 间隔提醒
@@ -207,6 +227,12 @@ export default {
     const settings = ctx.settings || {};
     const repeatSelect = form.elements.repeat_kind;
     const repeatDays = root.querySelector('[data-tt-repeat-days]');
+    const shiftBox = root.querySelector('[data-tt-shift-types]');
+    const shiftOptions = root.querySelector('[data-tt-shift-options]');
+    const shiftTypesByIdentity = new Map();
+    const shiftTypeRequests = new Map();
+    const shiftTypeErrors = new Set();
+    let selectedShiftIds = new Set();
     const intervalRow = root.querySelector('[data-tt-interval]');
     const intervalBody = root.querySelector('[data-tt-interval-body]');
     const intervalOn = form.elements.interval_on;
@@ -231,10 +257,92 @@ export default {
       if (!endInput.value) endInput.value = defaults.end;
     }
 
+    function formIdentityId() {
+      return isOverview ? Number(form.elements.identity_id?.value || 0) : Number(ctx.identity?.id || 0);
+    }
+
+    function shiftTypesFor(identityId) {
+      return shiftTypesByIdentity.get(Number(identityId)) || [];
+    }
+
+    function shiftNamesForTask(task) {
+      const types = shiftTypesFor(task.identity_id);
+      return repeatShiftIds(task)
+        .map((id) => types.find((type) => Number(type.id) === Number(id))?.name)
+        .filter(Boolean);
+    }
+
+    async function loadShiftTypes(identityId) {
+      const id = Number(identityId);
+      if (!id) return [];
+      if (shiftTypesByIdentity.has(id)) return shiftTypesByIdentity.get(id);
+      if (shiftTypeRequests.has(id)) return shiftTypeRequests.get(id);
+      const request = ctx.api(`/api/shifts/types?identity=${id}`)
+        .then((data) => {
+          const types = Array.isArray(data?.types) ? data.types : [];
+          shiftTypesByIdentity.set(id, types);
+          shiftTypeErrors.delete(id);
+          return types;
+        })
+        .catch(() => {
+          shiftTypesByIdentity.set(id, []);
+          shiftTypeErrors.add(id);
+          return [];
+        })
+        .finally(() => shiftTypeRequests.delete(id));
+      shiftTypeRequests.set(id, request);
+      return request;
+    }
+
+    function renderShiftOptions() {
+      if (!shiftOptions) return;
+      const identityId = formIdentityId();
+      if (!identityId) {
+        shiftOptions.innerHTML = '<span class="task-shift-empty">先选择归属身份</span>';
+        return;
+      }
+      if (!shiftTypesByIdentity.has(identityId)) {
+        shiftOptions.innerHTML = '<span class="task-shift-empty">读取班种…</span>';
+        return;
+      }
+      if (shiftTypeErrors.has(identityId)) {
+        shiftOptions.innerHTML = '<span class="task-shift-empty">班种读取失败，刷新后再试</span>';
+        return;
+      }
+      const types = shiftTypesFor(identityId);
+      if (!types.length) {
+        shiftOptions.innerHTML = '<span class="task-shift-empty">这个身份还没有班种，先去日历里建一个</span>';
+        return;
+      }
+      const valid = new Set(types.map((type) => Number(type.id)));
+      selectedShiftIds.forEach((id) => { if (!valid.has(Number(id))) selectedShiftIds.delete(id); });
+      shiftOptions.innerHTML = types.map((type) => {
+        const id = Number(type.id);
+        const active = selectedShiftIds.has(id);
+        const color = /^#[0-9a-f]{3,8}$/i.test(String(type.color || '')) ? type.color : '#8a94a6';
+        return `<button type="button" class="task-shift-type ${active ? 'active' : ''}" data-tt-shift-type="${id}" aria-pressed="${active}" style="--shift-dot:${ctx.escape(color)}">
+          <span class="task-shift-dot" aria-hidden="true"></span>${ctx.escape(type.name)}
+        </button>`;
+      }).join('');
+    }
+
+    async function ensureShiftTypes() {
+      if (!shiftBox || shiftBox.hidden) return;
+      const identityId = formIdentityId();
+      renderShiftOptions();
+      if (!identityId) return;
+      await loadShiftTypes(identityId);
+      if (shiftBox && !shiftBox.hidden) renderShiftOptions();
+    }
+
     function syncRepeatUi() {
       const kind = repeatSelect ? repeatSelect.value : 'none';
       form.elements.due_at.hidden = kind !== 'none';
       if (repeatDays) repeatDays.hidden = kind !== 'weekly';
+      if (shiftBox) {
+        shiftBox.hidden = kind !== 'shift';
+        if (kind === 'shift') void ensureShiftTypes();
+      }
       // 间隔提醒是叠在重复规则上的一层：不随重复方式出现/消失，只看自己的开关
       const on = !!(intervalOn && intervalOn.checked);
       if (intervalBody) intervalBody.hidden = !on;
@@ -252,6 +360,7 @@ export default {
       repeatDays?.querySelectorAll('[data-tt-weekday]').forEach((el) => {
         el.classList.toggle('active', weekdays.includes(Number(el.dataset.ttWeekday)));
       });
+      selectedShiftIds = new Set(kind === 'shift' ? repeatShiftIds(task) : []);
       form.elements.due_at.value = kind === 'none' ? String(task.due_at || '').slice(0, 10) : '';
       const cfg = intervalConfig(task);
       const on = cfg.minutes > 0;
@@ -274,6 +383,8 @@ export default {
       editingId = null;
       form.reset();
       repeatDays?.querySelectorAll('.task-weekday.active').forEach((el) => el.classList.remove('active'));
+      selectedShiftIds = new Set();
+      renderShiftOptions();
       if (editBanner) editBanner.hidden = true;
       if (submitButton) submitButton.textContent = '添加';
       form.classList.remove('is-editing');
@@ -285,6 +396,24 @@ export default {
     repeatDays?.addEventListener('click', (event) => {
       const button = event.target.closest('[data-tt-weekday]');
       if (button) button.classList.toggle('active');
+    });
+    shiftOptions?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-tt-shift-type]');
+      if (!button) return;
+      const id = Number(button.dataset.ttShiftType);
+      if (!id) return;
+      if (selectedShiftIds.has(id)) selectedShiftIds.delete(id);
+      else selectedShiftIds.add(id);
+      const active = selectedShiftIds.has(id);
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    form.elements.identity_id?.addEventListener('change', () => {
+      selectedShiftIds = new Set();
+      if (repeatSelect?.value === 'shift') {
+        renderShiftOptions();
+        void ensureShiftTypes();
+      }
     });
     intervalRow?.addEventListener('click', (event) => {
       const preset = event.target.closest('[data-tt-minutes]');
@@ -386,7 +515,7 @@ export default {
         const badge = isOverview
           ? `<button class="module-task-identity" type="button" data-open-identity="${Number(task.identity_id)}">${ctx.escape(identityName(task.identity_id))}</button>`
           : '';
-        const repeatBadge = isRepeat ? `<span class="task-repeat-badge">${ctx.escape(repeatLabel(task))}</span>` : '';
+        const repeatBadge = isRepeat ? `<span class="task-repeat-badge">${ctx.escape(repeatLabel(task, shiftNamesForTask(task)))}</span>` : '';
         const idleBadge = idle ? '<span class="task-repeat-badge is-muted">今天不做</span>' : '';
         // 带间隔提醒的卡片不提供"补登"：它是同一天内反复催的节奏，补登某天没意义
         const isInterval = hasInterval(task);
@@ -426,6 +555,14 @@ export default {
         if (disposed) return;
         identities = data.identities || [];
         tasks = (data.tasks || []).filter((task) => isOverview || Number(task.identity_id) === Number(ctx.identity.id));
+        const shiftIdentityIds = new Set(
+          tasks
+            .filter((task) => task.repeat_kind === 'shift' && repeatShiftIds(task).length)
+            .map((task) => Number(task.identity_id))
+            .filter(Boolean)
+        );
+        await Promise.all([...shiftIdentityIds].map(loadShiftTypes));
+        if (disposed) return;
         renderProgress();
         renderList();
       } catch (error) {
@@ -615,6 +752,9 @@ export default {
           repeat_kind: repeatKind,
         };
         if (repeatKind === 'weekly') payload.repeat_config = { weekdays };
+        if (repeatKind === 'shift' && selectedShiftIds.size) {
+          payload.repeat_config = { shift_type_ids: [...selectedShiftIds].sort((a, b) => a - b) };
+        }
         // 总是发：取消勾选时传 {} 才会把这一层关掉
         payload.interval_config = intervalCfg || {};
         const wasEditing = editingId;
@@ -627,6 +767,8 @@ export default {
           await ctx.api('/api/tasks', 'POST', payload);
           form.reset();
           repeatDays?.querySelectorAll('.task-weekday.active').forEach((el) => el.classList.remove('active'));
+          selectedShiftIds = new Set();
+          renderShiftOptions();
           syncRepeatUi();
           syncPresetActive();
           await load();

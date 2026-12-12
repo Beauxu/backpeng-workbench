@@ -132,6 +132,23 @@ def clean_repeat(kind, config=None) -> tuple[str, str]:
         raise ValueError("Interval is a reminder layer, not a repeat rule.")
     if kind not in REPEAT_KINDS:
         raise ValueError("Unsupported repeat rule.")
+    if kind == "shift":
+        if isinstance(config, str):
+            text = config.strip()
+            try:
+                config = json.loads(text) if text else {}
+            except ValueError:
+                raise ValueError("Shift config must be an object.") from None
+        raw = config.get("shift_type_ids") if isinstance(config, dict) else config
+        if raw is None:
+            raw = []
+        try:
+            ids = sorted({int(item) for item in (raw or [])})
+        except (TypeError, ValueError):
+            raise ValueError("Shift types must be numbers.") from None
+        if any(item <= 0 for item in ids):
+            raise ValueError("Shift types must be positive ids.")
+        return kind, (json.dumps({"shift_type_ids": ids}, ensure_ascii=False) if ids else "{}")
     if kind != "weekly":
         return kind, "{}"
     days = config
@@ -163,11 +180,29 @@ def is_repeating(task: dict) -> bool:
     return (task.get("repeat_kind") or "none") != "none"
 
 
-def repeats_on(task: dict, day: date, workday: bool = True) -> bool:
+def shift_filter_ids(task: dict) -> set[int]:
+    """按排班模式下用户选中的班种；空集合表示沿用原来的"所有上班日"。"""
+    raw = repeat_config_dict(task).get("shift_type_ids") or []
+    if not isinstance(raw, list):
+        return set()
+    ids = set()
+    for item in raw:
+        try:
+            value = int(item)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            ids.add(value)
+    return ids
+
+
+def repeats_on(task: dict, day: date, workday: bool = True, day_shift_ids=()) -> bool:
     """这条任务在某天是否该做。普通任务恒为真，由调用方决定要不要问。
 
     ``workday`` 是「按身份排班算出来这天算不算工作日」——只有 ``shift``
     （按排班）用它；``workday`` （每个工作日）固定认周一到周五，不读日历。
+    ``day_shift_ids`` 是当天排到的班种 id；按排班任务如果指定了班种，就只认
+    这些班种（休息日也能被选中），否则仍按工作日规则。
     """
 
     kind = task.get("repeat_kind") or "none"
@@ -181,17 +216,21 @@ def repeats_on(task: dict, day: date, workday: bool = True) -> bool:
     if kind == "workday":
         return day.isoweekday() <= 5
     if kind == "shift":
+        selected = shift_filter_ids(task)
+        if selected:
+            return bool(selected.intersection(day_shift_ids or ()))
         return bool(workday)
     if kind == "weekly":
         return day.isoweekday() in (repeat_config_dict(task).get("weekdays") or [])
     return False
 
 
-def missed_day(task: dict, today: date, marked, workday_for, lookback: int = 7) -> str:
+def missed_day(task: dict, today: date, marked, workday_for, shift_for=None, lookback: int = 7) -> str:
     """最近一个该做却没勾的日子（不含今天），用来提示补登。"""
     for offset in range(1, lookback + 1):
         day = clock.shift_day(today, -offset)
-        if not repeats_on(task, day, workday_for(day)):
+        day_shift_ids = () if shift_for is None else shift_for(day)
+        if not repeats_on(task, day, workday_for(day), day_shift_ids):
             continue
         if day.isoformat() not in marked:
             return day.isoformat()
@@ -273,14 +312,14 @@ def interval_window(task: dict, now_local=None) -> tuple[datetime | None, dateti
     return start, end
 
 
-def occurs_on(task: dict, day: date, workday: bool = True) -> bool:
+def occurs_on(task: dict, day: date, workday: bool = True, day_shift_ids=()) -> bool:
     """这条任务在某天是否真的要做。
 
     重复任务交给 ``repeats_on``；一次性任务按截止日（没填就按创建日）算——
     否则给它挂一个间隔提醒就会天天响。
     """
     if (task.get("repeat_kind") or "none") != "none":
-        return repeats_on(task, day, workday)
+        return repeats_on(task, day, workday, day_shift_ids)
     base = str(task.get("due_at") or task.get("created_at") or "")[:10]
     return not base or base == day.isoformat()
 
@@ -303,7 +342,7 @@ def mark_reminded(conn, task_id: int, when) -> None:
     conn.execute("UPDATE tasks SET last_reminded_at=? WHERE id=?", (str(when), int(task_id)))
 
 
-def due_reminder(task: dict, now_local, last_reminded_at=None, workday_for=None) -> datetime | None:
+def due_reminder(task: dict, now_local, last_reminded_at=None, workday_for=None, shift_for=None) -> datetime | None:
     """间隔提醒此刻该不该发；该发返回本次时间点，否则 None。
 
     条件：配了间隔、未勾完成/跳过、now 落在某一轮窗口里、那一轮开始那天
@@ -320,7 +359,8 @@ def due_reminder(task: dict, now_local, last_reminded_at=None, workday_for=None)
     if start is None:
         return None
     day = start.date()
-    if not occurs_on(task, day, True if workday_for is None else bool(workday_for(day))):
+    day_shift_ids = () if shift_for is None else shift_for(day)
+    if not occurs_on(task, day, True if workday_for is None else bool(workday_for(day)), day_shift_ids):
         return None
     last = _to_local(last_reminded_at if last_reminded_at is not None else task.get("last_reminded_at"))
     if last is not None and last >= start and now - last < timedelta(minutes=minutes):
@@ -328,7 +368,7 @@ def due_reminder(task: dict, now_local, last_reminded_at=None, workday_for=None)
     return now
 
 
-def next_reminder_time(task: dict, now_local=None, last_reminded_at=None, workday_for=None) -> str | None:
+def next_reminder_time(task: dict, now_local=None, last_reminded_at=None, workday_for=None, shift_for=None) -> str | None:
     """下一次会响的时刻（本地 ISO 串）；未来 8 天内都不会响返回 None。
 
     窗口前 -> 本轮开始时间；窗口内 -> max(现在, 上次+minutes)；
@@ -343,7 +383,8 @@ def next_reminder_time(task: dict, now_local=None, last_reminded_at=None, workda
     last = _to_local(last_reminded_at if last_reminded_at is not None else task.get("last_reminded_at"))
     for offset in range(-1, 8):
         day = (now + timedelta(days=offset)).date()
-        if not occurs_on(task, day, True if workday_for is None else bool(workday_for(day))):
+        day_shift_ids = () if shift_for is None else shift_for(day)
+        if not occurs_on(task, day, True if workday_for is None else bool(workday_for(day)), day_shift_ids):
             continue
         start = datetime.combine(day, start_t).replace(tzinfo=now.tzinfo)
         end = datetime.combine(day, end_t).replace(tzinfo=now.tzinfo)
@@ -571,10 +612,11 @@ def delete(conn, task_id: int, *, source="ui", actor="owner", ts=None) -> dict:
     return task
 
 
-def annotate_today(conn, tasks, today: date | None = None, workday_for=None, now_local=None) -> list[dict]:
+def annotate_today(conn, tasks, today: date | None = None, workday_for=None, now_local=None, shift_for=None) -> list[dict]:
     """给每条任务补上"今天该不该做、今天勾没勾、有没有漏登"。
 
     `workday_for(day)` 由调用方提供（按身份查排班）；缺省视为工作日。
+    `shift_for(day)` 返回当天的班种 id 集合，按排班任务指定班种时用来过滤。
     `now_local` 只用于 interval 任务的下次提醒时间；缺省取 clock.now()。
     """
     today = today or clock.today()
@@ -589,6 +631,9 @@ def annotate_today(conn, tasks, today: date | None = None, workday_for=None, now
     def workday(day):
         return True if workday_for is None else bool(workday_for(day))
 
+    def day_shift_ids(day):
+        return () if shift_for is None else tuple(shift_for(day) or ())
+
     today_key = today.isoformat()
     for task in tasks:
         task["is_repeat"] = is_repeating(task)
@@ -602,17 +647,19 @@ def annotate_today(conn, tasks, today: date | None = None, workday_for=None, now
             task["habit_stats"] = None
             continue
         mine = marks.get(task_id, {})
-        task["applies_today"] = repeats_on(task, today, workday(today))
+        task["applies_today"] = repeats_on(task, today, workday(today), day_shift_ids(today))
         task["today_state"] = mine.get(today_key, "")
         task["effective_done"] = task["today_state"] == "done"
-        task["missed_day"] = "" if task["effective_done"] else missed_day(task, today, set(mine), workday)
-        stats = habit_stats(task, today, mine, workday)
+        task["missed_day"] = "" if task["effective_done"] else missed_day(task, today, set(mine), workday, day_shift_ids)
+        stats = habit_stats(task, today, mine, workday, day_shift_ids)
         task["habit_stats"] = stats
         task["habit_candidate"] = bool(stats["candidate"])
         # 配了间隔层的任务补"下次提醒"（本地 ISO），供 UI 显示；放在最后是因为
         # 它依赖上面算好的 today_state / effective_done，以及按排班算出的工作日
         if task.get("applies_today") and interval_minutes(task) > 0:
-            task["next_reminder_at"] = next_reminder_time(task, now_local, workday_for=workday) or ""
+            task["next_reminder_at"] = next_reminder_time(
+                task, now_local, workday_for=workday, shift_for=day_shift_ids
+            ) or ""
     return tasks
 
 
@@ -701,7 +748,7 @@ HABIT_MIN_RECENT = 0.80   # 近 14 天
 HABIT_MAX_MISS_STREAK = 2
 
 
-def habit_stats(task: dict, today: date, marked: dict, workday_for) -> dict:
+def habit_stats(task: dict, today: date, marked: dict, workday_for, shift_for=None) -> dict:
     """判断一条重复任务是不是已经变成习惯了。
 
     只统计"过去应该做的日子"（不含今天，否则每天早起都算一次缺席）。
@@ -723,7 +770,7 @@ def habit_stats(task: dict, today: date, marked: dict, workday_for) -> dict:
     streak = max_streak = 0
     day = begin
     while day <= end:
-        if repeats_on(task, day, workday_for(day)):
+        if repeats_on(task, day, workday_for(day), () if shift_for is None else shift_for(day)):
             state = marked.get(day.isoformat(), "")
             if state == "skip":
                 day = clock.shift_day(day, 1)

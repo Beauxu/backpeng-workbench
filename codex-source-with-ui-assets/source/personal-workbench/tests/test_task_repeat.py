@@ -57,13 +57,19 @@ class RepeatTaskTest(unittest.TestCase):
         rows = [dict(r) for r in self.conn.execute("SELECT * FROM tasks ORDER BY id")]
         cache = {}
 
-        def workday_for(d):
+        def state(d):
             key = d.isoformat()
             if key not in cache:
-                cache[key] = shifts.is_workday(self.conn, 1, d)
+                cache[key] = shifts.day_state(self.conn, 1, d)
             return cache[key]
 
-        return tasks.annotate_today(self.conn, rows, day, workday_for)
+        def workday_for(d):
+            return state(d)[0]
+
+        def shift_for(d):
+            return state(d)[1]
+
+        return tasks.annotate_today(self.conn, rows, day, workday_for, shift_for=shift_for)
 
     def test_daily_appears_every_day(self):
         self.make(repeat_kind="daily", start_day="2026-11-18")
@@ -90,6 +96,41 @@ class RepeatTaskTest(unittest.TestCase):
         self.assertFalse(shifts.is_workday(self.conn, 1, TODAY))
         self.make(repeat_kind="shift", start_day="2026-11-18")
         self.assertFalse(self.annotate()[0]["applies_today"])
+
+    def test_shift_filter_can_target_rest_days(self):
+        work = shifts.add_type(self.conn, 1, "常班", "#f99732", "", "work")
+        off = shifts.add_type(self.conn, 1, "休息", "#8a94a6", "", "off")
+        shifts.set_day(self.conn, 1, "2026-11-18", work)
+        shifts.set_day(self.conn, 1, "2026-11-19", off)
+        self.make(repeat_kind="shift", repeat_config={"shift_type_ids": [off]},
+                  start_day="2026-11-18")
+        self.assertFalse(self.annotate(TODAY)[0]["applies_today"])
+        self.assertTrue(self.annotate(date(2026, 11, 19))[0]["applies_today"])
+
+    def test_shift_filter_supports_multiple_types(self):
+        work = shifts.add_type(self.conn, 1, "常班", "#f99732", "", "work")
+        off = shifts.add_type(self.conn, 1, "休息", "#8a94a6", "", "off")
+        shifts.set_day(self.conn, 1, "2026-11-18", work)
+        shifts.set_day(self.conn, 1, "2026-11-19", off)
+        self.make(repeat_kind="shift",
+                  repeat_config={"shift_type_ids": [work, off]},
+                  start_day="2026-11-18")
+        self.assertTrue(self.annotate(TODAY)[0]["applies_today"])
+        self.assertTrue(self.annotate(date(2026, 11, 19))[0]["applies_today"])
+
+    def test_shift_filter_excludes_unmarked_weekday(self):
+        work = shifts.add_type(self.conn, 1, "常班", "#f99732", "", "work")
+        shifts.set_day(self.conn, 1, "2026-11-18", work)
+        self.make(repeat_kind="shift", repeat_config={"shift_type_ids": [work]},
+                  start_day="2026-11-17")
+        self.assertFalse(self.annotate(date(2026, 11, 17))[0]["applies_today"])
+        self.assertTrue(self.annotate(TODAY)[0]["applies_today"])
+
+    def test_shift_filter_is_persisted_as_ids(self):
+        task = self.make(repeat_kind="shift", repeat_config={"shift_type_ids": [3, 1, 3]})
+        self.assertEqual(json.loads(task["repeat_config"]), {"shift_type_ids": [1, 3]})
+        with self.assertRaises(ValueError):
+            self.make(repeat_kind="shift", repeat_config={"shift_type_ids": [0]})
 
     def test_workday_kind_ignores_shift_calendar(self):
         """每个工作日固定周一到五，日历标休息也照样出。"""

@@ -395,7 +395,8 @@ class ReminderSweepTest(unittest.TestCase):
         workbench_server.DATA_DIR, workbench_server.DB_PATH, workbench_server.KEY_PATH = self._original
         self.temp.cleanup()
 
-    def make(self, title="汇报进度", repeat_kind="daily", minutes=20, start=None, end=None):
+    def make(self, title="汇报进度", repeat_kind="daily", minutes=20, start=None, end=None,
+             start_day=None):
         now = clock.now().replace(microsecond=0)
         config = {
             "minutes": minutes,
@@ -405,7 +406,8 @@ class ReminderSweepTest(unittest.TestCase):
         with workbench_server.db_connect() as conn:
             identity_id = conn.execute("SELECT id FROM identities ORDER BY id LIMIT 1").fetchone()[0]
             return tasks.create(conn, identity_id=identity_id, title=title,
-                                repeat_kind=repeat_kind, interval_config=config)
+                                repeat_kind=repeat_kind, interval_config=config,
+                                start_day=start_day)
 
     def test_fires_once_then_throttles(self):
         task = self.make()
@@ -423,7 +425,7 @@ class ReminderSweepTest(unittest.TestCase):
 
     def test_shift_task_is_silent_on_rest_days(self):
         # 关键用例：按排班 + 间隔 -> 休息日一条都不发，上班日照常提醒
-        self.make(repeat_kind="shift", start="00:00", end="23:59")
+        self.make(repeat_kind="shift", start="00:00", end="23:59", start_day="2026-11-01")
         saturday = datetime(2026, 11, 28, 10, 0)
         monday = datetime(2026, 11, 30, 10, 0)
         if clock.TZ:

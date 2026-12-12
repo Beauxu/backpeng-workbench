@@ -1151,6 +1151,29 @@ def dispatch_notification_push(notification_id: int) -> None:
 REMINDER_SWEEP_SECONDS = 30
 
 
+def identity_shift_lookup(conn, identity_id):
+    """按 (身份, 日期) 缓存当天的排班状态，返回 (workday, shift_ids) 两个闭包。
+
+    同一个日期只查一次；工作日判断和班种过滤共用这份结果，自定义班种多了也
+    不会让待办列表按天重复回表。
+    """
+    cache: dict[str, tuple[bool, tuple[int, ...]]] = {}
+
+    def state(day):
+        key = day.isoformat() if hasattr(day, "isoformat") else str(day)[:10]
+        if key not in cache:
+            cache[key] = shifts_service.day_state(conn, identity_id, day)
+        return cache[key]
+
+    def workday(day):
+        return state(day)[0]
+
+    def shift_ids(day):
+        return state(day)[1]
+
+    return workday, shift_ids
+
+
 def reminder_sweep(now_local=None) -> int:
     """巡检一轮间隔提醒：到点的推进 last_reminded_at 并发通知，返回发出条数。
 
@@ -1179,22 +1202,17 @@ def reminder_sweep(now_local=None) -> int:
             int(row["task_id"]): row["state"]
             for row in conn.execute("SELECT task_id,state FROM task_day_state WHERE day=?", (today_key,))
         }
-        workday_cache: dict[tuple[int, str], bool] = {}
-
-        def workday_for(identity_id):
-            def check(day):
-                key = (int(identity_id or 0), day.isoformat())
-                if key not in workday_cache:
-                    workday_cache[key] = shifts_service.is_workday(conn, identity_id, day)
-                return workday_cache[key]
-            return check
-
+        shift_lookups = {}
         for task in rows:
             task["today_state"] = marks.get(int(task["id"]), "")
             task["effective_done"] = task["today_state"] == "done"
+            identity_id = int(task.get("identity_id") or 0)
+            if identity_id not in shift_lookups:
+                shift_lookups[identity_id] = identity_shift_lookup(conn, identity_id)
+            workday_for, shift_for = shift_lookups[identity_id]
             due = tasks_service.due_reminder(
                 task, now_local, task.get("last_reminded_at"),
-                workday_for=workday_for(task.get("identity_id")),
+                workday_for=workday_for, shift_for=shift_for,
             )
             if due is None:
                 continue
@@ -2013,22 +2031,13 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             identities = order_identity_rows(identity_rows, order_row[0] if order_row else None)
             tasks = [dict(x) for x in conn.execute("SELECT * FROM tasks ORDER BY CASE WHEN done=1 THEN 1 ELSE 0 END, due_at, id")]
             language = conn.execute("SELECT value FROM app_settings WHERE key='language'").fetchone()[0]
-            # 工作日由排班决定，按 (身份, 日期) 缓存，避免每条重复任务都回查
-            workday_cache: dict[tuple[int, str], bool] = {}
-
-            def workday_for(identity_id):
-                def check(day):
-                    key = (int(identity_id or 0), day.isoformat())
-                    if key not in workday_cache:
-                        workday_cache[key] = shifts_service.is_workday(conn, identity_id, day)
-                    return workday_cache[key]
-                return check
-
             grouped: dict[int, list] = {}
             for task in tasks:
                 grouped.setdefault(int(task.get("identity_id") or 0), []).append(task)
             for identity_id, group in grouped.items():
-                tasks_service.annotate_today(conn, group, today, workday_for(identity_id))
+                # 工作日和当天班种共用一次查询，按 (身份, 日期) 缓存
+                workday_for, shift_for = identity_shift_lookup(conn, identity_id)
+                tasks_service.annotate_today(conn, group, today, workday_for, shift_for=shift_for)
         return {"identities": identities, "tasks": tasks, "language": language,
                 "today": today.isoformat(), "user": getattr(self, "_auth_user", None)}
 
@@ -4255,13 +4264,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             identity_id = int(task["identity_id"])
             today = clock.today()
-            workday_cache: dict[str, bool] = {}
-
-            def workday_for(day):
-                key = day.isoformat()
-                if key not in workday_cache:
-                    workday_cache[key] = shifts_service.is_workday(conn, identity_id, day)
-                return workday_cache[key]
+            workday_for, shift_for = identity_shift_lookup(conn, identity_id)
 
             marked = {
                 row["day"]: row["state"]
@@ -4269,7 +4272,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     "SELECT day, state FROM task_day_state WHERE task_id=?", (int(task_id),)
                 )
             }
-            stats = tasks_service.habit_stats(task, today, marked, workday_for)
+            stats = tasks_service.habit_stats(task, today, marked, workday_for, shift_for)
 
             instance_id = f"w_{format(int(time.time() * 1000), 'x')}{secrets.token_hex(3)}"
             canvas_id = f"identity:{identity_id}"
