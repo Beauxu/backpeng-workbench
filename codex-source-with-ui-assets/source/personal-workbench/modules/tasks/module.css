@@ -607,3 +607,41 @@
     height: 22px;
   }
 }
+
+/* ── 附件（链接 / 文件）── */
+.task-attach { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.task-attach-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.task-attach-chips:empty { display: none; }
+.task-attach-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.task-attach-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 12px; border: 1px solid var(--line, #e6dccb); border-radius: 8px;
+  background: var(--panel-soft, rgba(249, 151, 50, .06)); color: var(--text, #2a2119);
+  font-size: 13px; cursor: pointer;
+}
+.task-attach-btn:hover { background: var(--hover, rgba(249, 151, 50, .12)); border-color: var(--line-strong, #d8c9b2); }
+.task-attach-file { position: relative; }
+.task-attach-linkrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.task-attach-linkrow input[type="url"] { flex: 2 1 200px; min-width: 0; }
+.task-attach-label { flex: 1 1 120px; min-width: 0; }
+.task-attach-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 220px;
+  padding: 3px 8px; border: 1px solid var(--line, #e6dccb); border-radius: 999px;
+  background: var(--panel-soft, rgba(249, 151, 50, .06)); color: var(--text, #2a2119);
+  font-size: 12px; line-height: 1.4; text-decoration: none;
+}
+a.task-attach-chip:hover { background: var(--hover, rgba(249, 151, 50, .14)); border-color: var(--accent, #f99732); }
+.task-attach-chip.is-link { border-color: rgba(249, 151, 50, .4); }
+.task-attach-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-attach-chip-x {
+  flex: none; border: none; background: none; color: var(--muted, #8b7e6d);
+  cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px;
+}
+.task-attach-chip-x:hover { color: var(--danger, #c65a45); }
+.module-task-attach { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.module-task-attach .task-attach-chip { max-width: 200px; }
+@media (max-width: 640px) {
+  .task-attach-btn { min-height: 40px; font-size: 14px; }
+  .task-attach-chip { max-width: 160px; font-size: 13px; padding: 5px 10px; }
+  .task-attach-chip-x { font-size: 16px; padding: 0 4px; }
+}

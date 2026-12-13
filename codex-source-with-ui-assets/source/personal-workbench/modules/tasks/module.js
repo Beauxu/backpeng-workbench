@@ -205,6 +205,18 @@ export default {
             <p class="task-interval-hint">在这条任务该做的日子（含按排班）里，这段时间内每 N 分钟提醒一次</p>
           </div>
         </div>
+        <div class="task-attach" data-tt-attach>
+          <div class="task-attach-chips" data-tt-attach-list></div>
+          <div class="task-attach-actions">
+            <button type="button" class="task-attach-btn" data-tt-add-link>🔗 链接</button>
+            <label class="task-attach-btn task-attach-file">📎 文件<input type="file" data-tt-file hidden></label>
+          </div>
+          <div class="task-attach-linkrow" data-tt-link-row hidden>
+            <input class="module-input" type="url" name="attach_url" placeholder="https://…" autocomplete="off">
+            <input class="module-input task-attach-label" name="attach_label" placeholder="名称（可选）" maxlength="80" autocomplete="off">
+            <button type="button" class="task-attach-btn" data-tt-link-confirm>添加</button>
+          </div>
+        </div>
       </form>`;
     return article;
   },
@@ -240,6 +252,42 @@ export default {
     const editBanner = root.querySelector('[data-tt-edit-banner]');
     const editName = root.querySelector('[data-tt-edit-name]');
     const submitButton = root.querySelector('[data-tt-submit]');
+    const attachBox = root.querySelector('[data-tt-attach]');
+    const attachList = root.querySelector('[data-tt-attach-list]');
+    const attachFile = root.querySelector('[data-tt-file]');
+    const attachLinkRow = root.querySelector('[data-tt-link-row]');
+    let pendingAttachments = [];
+    let attachBusy = false;
+
+    function renderAttachChips() {
+      if (!attachList) return;
+      attachList.innerHTML = pendingAttachments.map((a, i) => {
+        const label = a.type === 'link' ? (a.label || a.url) : a.name;
+        const icon = a.type === 'link' ? '🔗' : '📎';
+        const tip = a.type === 'link' ? a.url : a.name;
+        return `<span class="task-attach-chip ${a.type === 'link' ? 'is-link' : 'is-file'}" title="${ctx.escape(tip)}"><span aria-hidden="true">${icon}</span><span class="task-attach-chip-name">${ctx.escape(label)}</span><button type="button" class="task-attach-chip-x" data-tt-attach-remove="${i}" aria-label="移除附件">×</button></span>`;
+      }).join('');
+    }
+
+    async function uploadAttachFile(file) {
+      if (!file) return;
+      if (file.size > 25 * 1024 * 1024) { ctx.toast?.('文件不能超过 25 MB'); return; }
+      if (pendingAttachments.length >= 8) { ctx.toast?.('每条待办最多 8 个附件'); return; }
+      attachBusy = true;
+      try {
+        const url = `/api/tasks/attachment?name=${encodeURIComponent(file.name)}&mime=${encodeURIComponent(file.type || '')}`;
+        const resp = await fetch(url, { method: 'POST', credentials: 'same-origin', body: file, headers: { 'Content-Type': 'application/octet-stream' } });
+        let payload = {}; try { payload = await resp.json(); } catch (_) {}
+        if (!resp.ok) throw new Error(payload.error || `HTTP ${resp.status}`);
+        pendingAttachments.push(payload.attachment);
+        renderAttachChips();
+      } catch (error) {
+        ctx.toast?.(error.message || '上传失败');
+      } finally {
+        attachBusy = false;
+        if (attachFile) attachFile.value = '';
+      }
+    }
 
     function syncPresetActive() {
       if (!intervalRow) return;
@@ -353,6 +401,9 @@ export default {
     function fillEditForm(task) {
       editingId = Number(task.id);
       form.elements.title.value = task.title || '';
+      pendingAttachments = Array.isArray(task.attachments) ? task.attachments.map((a) => ({ ...a })) : [];
+      renderAttachChips();
+      if (attachLinkRow) attachLinkRow.hidden = true;
       if (isOverview && form.elements.identity_id) form.elements.identity_id.value = String(task.identity_id);
       const kind = task.repeat_kind || 'none';
       if (repeatSelect) repeatSelect.value = REPEAT_OPTIONS.some((option) => option.value === kind) ? kind : 'none';
@@ -382,6 +433,9 @@ export default {
     function exitEdit() {
       editingId = null;
       form.reset();
+      pendingAttachments = [];
+      renderAttachChips();
+      if (attachLinkRow) attachLinkRow.hidden = true;
       repeatDays?.querySelectorAll('.task-weekday.active').forEach((el) => el.classList.remove('active'));
       selectedShiftIds = new Set();
       renderShiftOptions();
@@ -423,6 +477,33 @@ export default {
     });
     intervalMinutes?.addEventListener('input', syncPresetActive);
     intervalOn?.addEventListener('change', syncRepeatUi);
+    attachBox?.addEventListener('click', (event) => {
+      const removeBtn = event.target.closest('[data-tt-attach-remove]');
+      if (removeBtn) {
+        pendingAttachments.splice(Number(removeBtn.dataset.ttAttachRemove), 1);
+        renderAttachChips();
+        return;
+      }
+      if (event.target.closest('[data-tt-add-link]')) {
+        if (attachLinkRow) {
+          attachLinkRow.hidden = !attachLinkRow.hidden;
+          if (!attachLinkRow.hidden) form.elements.attach_url?.focus();
+        }
+        return;
+      }
+      if (event.target.closest('[data-tt-link-confirm]')) {
+        const url = (form.elements.attach_url?.value || '').trim();
+        const label = (form.elements.attach_label?.value || '').trim();
+        if (!/^https?:\/\//i.test(url)) { ctx.toast?.('链接要以 http:// 或 https:// 开头'); return; }
+        if (pendingAttachments.length >= 8) { ctx.toast?.('每条待办最多 8 个附件'); return; }
+        pendingAttachments.push({ type: 'link', url, label });
+        if (form.elements.attach_url) form.elements.attach_url.value = '';
+        if (form.elements.attach_label) form.elements.attach_label.value = '';
+        if (attachLinkRow) attachLinkRow.hidden = true;
+        renderAttachChips();
+      }
+    });
+    attachFile?.addEventListener('change', () => { void uploadAttachFile(attachFile.files?.[0]); });
     syncRepeatUi();
     syncPresetActive();
 
@@ -532,6 +613,13 @@ export default {
         const habitHint = isRepeat && task.habit_candidate
           ? `<button class="task-row-action is-strong" type="button" data-tt-to-habit="${Number(task.id)}" title="${ctx.escape(habitTitle(task))}">转成习惯</button>`
           : '';
+        const attachChips = (Array.isArray(task.attachments) ? task.attachments : []).map((a) => {
+          if (a.type === 'link') {
+            return `<a class="task-attach-chip is-link" href="${ctx.escape(a.url)}" target="_blank" rel="noopener noreferrer" title="${ctx.escape(a.url)}"><span aria-hidden="true">🔗</span><span class="task-attach-chip-name">${ctx.escape(a.label || a.url)}</span></a>`;
+          }
+          const kb = Math.max(1, Math.round((Number(a.size) || 0) / 1024));
+          return `<a class="task-attach-chip is-file" href="/api/tasks/attachment/${ctx.escape(a.id)}" download="${ctx.escape(a.name)}" title="${ctx.escape(a.name)}（${kb} KB）"><span aria-hidden="true">📎</span><span class="task-attach-chip-name">${ctx.escape(a.name)}</span></a>`;
+        }).join('');
         return `<div class="module-task-row ${done ? 'is-done' : ''} ${idle ? 'is-idle' : ''}" data-task-id="${Number(task.id)}">
           <button class="task-check ${done ? 'checked' : ''}" type="button" data-tt-toggle aria-label="${done ? '标记为未完成' : '标记为完成'}">${done ? '✓' : ''}</button>
           <div class="module-task-copy">
@@ -541,6 +629,7 @@ export default {
               ${due ? `<span class="module-task-due ${late ? 'is-late' : ''}">${ctx.escape(due)}</span>` : ''}
               ${backfill}${defer}${habitHint}
             </span>
+            ${attachChips ? `<span class="module-task-attach">${attachChips}</span>` : ''}
           </div>
           ${badge}
           <button class="module-icon-button module-task-edit" type="button" data-tt-edit title="编辑" aria-label="编辑">✎</button>
@@ -723,7 +812,7 @@ export default {
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (busy) return;
+      if (busy || attachBusy) return;
       const title = form.elements.title.value.trim();
       if (!title) return;
       const identityId = isOverview ? Number(form.elements.identity_id.value) : Number(ctx.identity.id);
@@ -751,6 +840,7 @@ export default {
           due_at: repeatKind === 'none' ? (form.elements.due_at.value || '') : '',
           repeat_kind: repeatKind,
         };
+        payload.attachments = pendingAttachments;
         if (repeatKind === 'weekly') payload.repeat_config = { weekdays };
         if (repeatKind === 'shift' && selectedShiftIds.size) {
           payload.repeat_config = { shift_type_ids: [...selectedShiftIds].sort((a, b) => a - b) };
@@ -766,6 +856,9 @@ export default {
         } else {
           await ctx.api('/api/tasks', 'POST', payload);
           form.reset();
+          pendingAttachments = [];
+          renderAttachChips();
+          if (attachLinkRow) attachLinkRow.hidden = true;
           repeatDays?.querySelectorAll('.task-weekday.active').forEach((el) => el.classList.remove('active'));
           selectedShiftIds = new Set();
           renderShiftOptions();

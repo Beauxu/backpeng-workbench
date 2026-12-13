@@ -98,6 +98,7 @@ DATA_DIR = Path(os.environ.get("WORKBENCH_DATA_DIR", ROOT / "data")).expanduser(
 DB_PATH = DATA_DIR / "workbench.db"
 KEY_PATH = DATA_DIR / "encryption.key"
 TOOLBOX_FILES_DIR = DATA_DIR / "toolbox-files"
+TASK_ATTACHMENTS_DIR = DATA_DIR / "task-attachments"
 VAPID_KEY_NAME = "webpush-vapid.pem"
 HOST = os.environ.get("WORKBENCH_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8080"))
@@ -120,6 +121,7 @@ MAX_BODY = 256_000
 MODULE_DATA_LIMIT = 64 * 1024
 TOOLBOX_TEXT_LIMIT = 1_048_576
 TOOLBOX_FILE_LIMIT = 100 * 1_048_576
+TASK_ATTACHMENT_LIMIT = 25 * 1_048_576
 TOOLBOX_TTL_SECONDS = 7 * 24 * 60 * 60
 TOOLBOX_DEVICE_LIMIT = 50
 TOOLBOX_DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{20,80}$")
@@ -961,6 +963,8 @@ def initialize_db() -> None:
             ("last_reminded_at", "TEXT NOT NULL DEFAULT ''"),
             # 间隔提醒层：{"minutes":20,"start":"09:00","end":"18:00"}，空表示关
             ("interval_config", "TEXT NOT NULL DEFAULT ''"),
+            # 附件层：[{"type":"link",...}|{"type":"file",...}]，空数组表示无
+            ("attachments", "TEXT NOT NULL DEFAULT '[]'"),
         ):
             if column not in task_columns:
                 conn.execute(f"ALTER TABLE tasks ADD COLUMN {column} {ddl}")
@@ -972,6 +976,17 @@ def initialize_db() -> None:
                 state TEXT NOT NULL DEFAULT 'done',
                 at TEXT NOT NULL,
                 PRIMARY KEY (task_id, day)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS task_attachments (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                size INTEGER NOT NULL DEFAULT 0,
+                mime TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
             )
             """
         )
@@ -1610,6 +1625,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
     def toolbox_files_dir(self):
         return workspace_dir() / 'toolbox-files' if _WORKSPACE_DIR.get() else TOOLBOX_FILES_DIR
 
+    @property
+    def task_attachments_dir(self):
+        return workspace_dir() / 'task-attachments' if _WORKSPACE_DIR.get() else TASK_ATTACHMENTS_DIR
+
     toolbox_db_connect = staticmethod(db_connect)
 
     def toolbox_signing_key(self) -> bytes:
@@ -2032,6 +2051,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             order_row = conn.execute("SELECT value FROM app_settings WHERE key='identity_order'").fetchone()
             identities = order_identity_rows(identity_rows, order_row[0] if order_row else None)
             tasks = [dict(x) for x in conn.execute("SELECT * FROM tasks ORDER BY CASE WHEN done=1 THEN 1 ELSE 0 END, due_at, id")]
+            for task in tasks:
+                task["attachments"] = tasks_service.attachments_list(task)
             language = conn.execute("SELECT value FROM app_settings WHERE key='language'").fetchone()[0]
             grouped: dict[int, list] = {}
             for task in tasks:
@@ -2222,6 +2243,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     self.procedure_response(procedures_service.get_version, parts[0], parts[2])
                 else:
                     self.send_error_json(404, "Not found.")
+                return
+            if path.startswith("/api/tasks/attachment/"):
+                self.serve_task_attachment(path.rsplit("/", 1)[1])
                 return
             if path == "/api/data":
                 self.send_json(200, self.workspace_data())
@@ -2662,6 +2686,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         if path == "/api/toolbox/upload":
             self.upload_toolbox_file()
+            return
+        if path == "/api/tasks/attachment":
+            self.upload_task_attachment()
             return
         if path == "/api/toolbox/cloud/init":
             self.init_toolbox_cloud_upload()
@@ -3282,7 +3309,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             try:
                 with db_connect() as conn:
+                    existing = tasks_service.get(conn, task_id)
                     tasks_service.delete(conn, task_id, source="ui", actor="owner")
+                    if existing:
+                        self.cleanup_task_attachments(conn, existing)
             except LookupError as exc:
                 self.send_error_json(404, str(exc))
                 return
@@ -4260,6 +4290,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                     repeat_config=data.get("repeat_config"),
                     interval_config=data.get("interval_config"),
                     start_day=data.get("start_day") or None,
+                    attachments=data.get("attachments"),
                     source="ui",
                     actor="owner",
                 )
@@ -4272,7 +4303,90 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if task.get("interval_config"):
             # 配了间隔层的任务带该字段：UI 拿到创建结果即可显示"下次提醒"
             task["next_reminder_at"] = tasks_service.next_reminder_time(task) or ""
+        task["attachments"] = tasks_service.attachments_list(task)
         self.send_json(201, {"task": task})
+
+    def upload_task_attachment(self):
+        """待办附件上传：原始字节 + name/mime 查询参数；会话鉴权由 do_POST 守卫负责。"""
+        from toolbox_server import _clean_file_name
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
+        file_name = _clean_file_name(query.get("name", [""])[0]) or "附件"
+        mime = str(query.get("mime", [""])[0]).strip()[:120]
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            length = -1
+        if length <= 0:
+            self.send_error_json(400, "Choose a file before sending it.")
+            return
+        if length > TASK_ATTACHMENT_LIMIT:
+            self.send_error_json(413, "Files are limited to 25 MB.")
+            return
+        attach_id = secrets.token_hex(16)
+        directory = self.task_attachments_dir
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / f"{attach_id}.bin"
+        remaining = length
+        try:
+            with target.open("xb") as output:
+                while remaining:
+                    chunk = self.rfile.read(min(64 * 1024, remaining))
+                    if not chunk:
+                        raise OSError("incomplete file upload")
+                    output.write(chunk)
+                    remaining -= len(chunk)
+            target.chmod(0o600)
+        except OSError:
+            target.unlink(missing_ok=True)
+            self.send_error_json(400, "The file upload was incomplete.")
+            return
+        with db_connect() as conn:
+            conn.execute(
+                "INSERT INTO task_attachments(id,name,size,mime,created_at) VALUES(?,?,?,?,?)",
+                (attach_id, file_name, length, mime, tasks_service.utc_now()),
+            )
+        self.send_json(201, {"attachment": {"type": "file", "id": attach_id, "name": file_name, "size": length, "mime": mime}})
+
+    def serve_task_attachment(self, attach_id: str):
+        """下载待办附件：登录态可见，名称/类型以服务端表为准，强制下载 + nosniff。"""
+        if not self.authenticated():
+            self.send_error_json(401, "请重新登录工作台。")
+            return
+        attach_id = str(attach_id or "").strip()
+        if not re.fullmatch(r"[a-f0-9]{32}", attach_id):
+            self.send_error_json(400, "Invalid attachment id.")
+            return
+        with db_connect() as conn:
+            row = conn.execute("SELECT name,mime FROM task_attachments WHERE id=?", (attach_id,)).fetchone()
+        path = self.task_attachments_dir / f"{attach_id}.bin"
+        if row is None or not path.exists():
+            self.send_error_json(404, "Attachment not found.")
+            return
+        size = path.stat().st_size
+        self.send_response(200)
+        self.send_header("Content-Type", row["mime"] or "application/octet-stream")
+        self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(row["name"], safe=""))
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        with path.open("rb") as handle:
+            while True:
+                chunk = handle.read(64 * 1024)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
+    def cleanup_task_attachments(self, conn, task: dict):
+        """删除任务时清掉它引用的文件附件（字节 + 表记录），链接无需清理。"""
+        for item in tasks_service.attachments_list(task):
+            if item.get("type") == "file" and item.get("id"):
+                fid = str(item["id"])
+                conn.execute("DELETE FROM task_attachments WHERE id=?", (fid,))
+                try:
+                    (self.task_attachments_dir / f"{fid}.bin").unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def task_day_state(self, task_id: int, data: dict):
         """重复任务按天勾选 / 补登。"""

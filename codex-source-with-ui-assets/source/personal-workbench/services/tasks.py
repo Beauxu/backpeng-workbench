@@ -19,8 +19,8 @@ TITLE_MAX = 120
 DEFAULT_LIMIT = 50
 LIMIT_MAX = 200
 COLUMNS = ("id,identity_id,title,due_at,done,created_at,updated_at,repeat_kind,repeat_config,"
-           "start_day,interval_config,last_reminded_at")
-EDITABLE = ("title", "due_at", "done", "identity_id", "repeat_kind", "interval_config")
+           "start_day,interval_config,last_reminded_at,attachments")
+EDITABLE = ("title", "due_at", "done", "identity_id", "repeat_kind", "interval_config", "attachments")
 REPEAT_KINDS = ("none", "daily", "workday", "shift", "weekly")
 REPEAT_LABELS = {"none": "不重复", "daily": "每天", "workday": "每个工作日", "shift": "按排班", "weekly": "每周指定"}
 # 间隔提醒是叠在重复规则之上的一层，不是一个重复规则：
@@ -122,6 +122,69 @@ def clean_interval_config(config) -> str:
         {"minutes": minutes, "start": start.strftime("%H:%M"), "end": end.strftime("%H:%M")},
         ensure_ascii=False,
     )
+
+
+ATTACH_MAX = 8
+ATTACH_URL_MAX = 2048
+ATTACH_LABEL_MAX = 80
+_FILE_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+
+
+def clean_attachments(value) -> str:
+    """附件层：[{"type":"link","url","label"} | {"type":"file","id","name","size","mime"}]。
+
+    链接只收 http(s) 网址（事项常要在指定网站操作）；文件引用上传端点发的 32 位 id，
+    名称/大小/类型以服务端 task_attachments 表为准，这里只做格式校验。返回 JSON 串。
+    """
+    if value is None:
+        return "[]"
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return "[]"
+        try:
+            value = json.loads(text)
+        except ValueError:
+            raise ValueError("Attachments must be a list.") from None
+    if not isinstance(value, list):
+        raise ValueError("Attachments must be a list.")
+    if len(value) > ATTACH_MAX:
+        raise ValueError(f"At most {ATTACH_MAX} attachments per task.")
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid attachment.")
+        kind = str(item.get("type") or "").strip().lower()
+        if kind == "link":
+            url = str(item.get("url") or "").strip()
+            if not (url.startswith("http://") or url.startswith("https://")):
+                raise ValueError("Link must start with http:// or https://.")
+            if len(url) > ATTACH_URL_MAX:
+                raise ValueError("Link is too long.")
+            label = str(item.get("label") or "").strip()[:ATTACH_LABEL_MAX]
+            out.append({"type": "link", "url": url, "label": label})
+        elif kind == "file":
+            fid = str(item.get("id") or "").strip()
+            if not _FILE_ID_RE.match(fid):
+                raise ValueError("Invalid file attachment.")
+            name = str(item.get("name") or "").strip()[:240] or "附件"
+            try:
+                size = max(0, int(item.get("size") or 0))
+            except (TypeError, ValueError):
+                size = 0
+            mime = str(item.get("mime") or "").strip()[:120]
+            out.append({"type": "file", "id": fid, "name": name, "size": size, "mime": mime})
+        else:
+            raise ValueError("Attachment type must be link or file.")
+    return json.dumps(out, ensure_ascii=False)
+
+
+def attachments_list(task: dict) -> list:
+    try:
+        data = json.loads(task.get("attachments") or "[]")
+    except (ValueError, TypeError):
+        return []
+    return data if isinstance(data, list) else []
 
 
 def clean_repeat(kind, config=None) -> tuple[str, str]:
@@ -491,12 +554,13 @@ def list_tasks(conn, *, identity_id=None, done=None, limit=DEFAULT_LIMIT):
 
 
 def create(conn, *, identity_id, title, due_at="", repeat_kind="none", repeat_config=None,
-           start_day=None, interval_config=None, source="ui", actor="owner", ts=None) -> dict:
+           start_day=None, interval_config=None, attachments=None, source="ui", actor="owner", ts=None) -> dict:
     identity_id = resolve_identity(conn, identity_id)
     title = clean_title(title)
     due_at = clean_due_at(due_at)
     repeat_kind, repeat_config = clean_repeat(repeat_kind, repeat_config)
     interval_config = clean_interval_config(interval_config)
+    attachments = clean_attachments(attachments)
     if repeat_kind != "none":
         # 重复任务没有单一截止日，免得两条时间轴互相打架
         due_at = ""
@@ -511,8 +575,8 @@ def create(conn, *, identity_id, title, due_at="", repeat_kind="none", repeat_co
     now = ts or utc_now()
     cur = conn.execute(
         "INSERT INTO tasks(identity_id,title,due_at,done,created_at,updated_at,"
-        "repeat_kind,repeat_config,start_day,interval_config) VALUES(?,?,?,0,?,?,?,?,?,?)",
-        (identity_id, title, due_at, now, now, repeat_kind, repeat_config, start_day, interval_config),
+        "repeat_kind,repeat_config,start_day,interval_config,attachments) VALUES(?,?,?,0,?,?,?,?,?,?,?)",
+        (identity_id, title, due_at, now, now, repeat_kind, repeat_config, start_day, interval_config, attachments),
     )
     task = get(conn, cur.lastrowid)
     events.record(
@@ -566,6 +630,8 @@ def update(conn, task_id: int, changes: dict, *, source="ui", actor="owner", ts=
     if changes.get("interval_config") is not None:
         clean["interval_config"] = clean_interval_config(changes["interval_config"])
         clean["last_reminded_at"] = ""
+    if changes.get("attachments") is not None:
+        clean["attachments"] = clean_attachments(changes["attachments"])
     if not clean:
         raise ValueError("No editable fields supplied.")
 

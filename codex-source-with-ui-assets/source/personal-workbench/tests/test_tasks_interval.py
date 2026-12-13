@@ -47,7 +47,8 @@ CREATE TABLE tasks(
     repeat_config TEXT NOT NULL DEFAULT '{}',
     start_day TEXT NOT NULL DEFAULT '',
     interval_config TEXT NOT NULL DEFAULT '',
-    last_reminded_at TEXT NOT NULL DEFAULT ''
+    last_reminded_at TEXT NOT NULL DEFAULT '',
+    attachments TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE task_day_state(
     task_id INTEGER NOT NULL, day TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL,
