@@ -234,16 +234,50 @@ class ProcedureServiceTests(unittest.TestCase):
         with self.assertRaises(procedures.ProcedureConflict):
             procedures.delete_category(self.db, category["id"])
 
-    def test_seed_samples_is_idempotent(self):
-        first = procedures.seed_samples(self.db)
-        second = procedures.seed_samples(self.db)
-        self.assertEqual(first["created"], 2)
-        self.assertEqual(second["created"], 0)
-        library = procedures.list_library(self.db)
-        titles = {item["title"] for item in library["guides"]}
-        self.assertIn("结婚登记（内地居民）", titles)
-        self.assertIn("普通护照首次申请", titles)
-        self.assertEqual(library["stats"]["guides"], 2)
+    def test_nested_categories_hierarchy(self):
+        root = procedures.create_category(self.db, {"name": "证件"})["category"]
+        self.assertIsNone(root["parent_id"])
+        child = procedures.create_category(self.db, {"name": "护照", "parent_id": root["id"]})["category"]
+        self.assertEqual(child["parent_id"], root["id"])
+        grand = procedures.create_category(self.db, {"name": "首次申请", "parent_id": child["id"]})["category"]
+        self.assertEqual(grand["parent_id"], child["id"])
+        by_id = {c["id"]: c for c in procedures.list_library(self.db)["categories"]}
+        self.assertEqual(by_id[child["id"]]["parent_id"], root["id"])
+        self.assertEqual(by_id[grand["id"]]["parent_id"], child["id"])
+
+    def test_category_depth_limit(self):
+        parent = None
+        for i in range(procedures.MAX_CATEGORY_DEPTH):
+            parent = procedures.create_category(self.db, {"name": f"层{i}", "parent_id": parent})["category"]["id"]
+        with self.assertRaises(procedures.ProcedureValidationError):
+            procedures.create_category(self.db, {"name": "超限", "parent_id": parent})
+
+    def test_category_cycle_and_self_parent_rejected(self):
+        a = procedures.create_category(self.db, {"name": "甲"})["category"]
+        b = procedures.create_category(self.db, {"name": "乙", "parent_id": a["id"]})["category"]
+        with self.assertRaises(procedures.ProcedureValidationError):
+            procedures.update_category(self.db, a["id"], {"name": "甲", "parent_id": a["id"]})
+        with self.assertRaises(procedures.ProcedureValidationError):
+            procedures.update_category(self.db, a["id"], {"name": "甲", "parent_id": b["id"]})
+
+    def test_move_category_and_delete_with_children_blocked(self):
+        a = procedures.create_category(self.db, {"name": "A"})["category"]
+        b = procedures.create_category(self.db, {"name": "B"})["category"]
+        c = procedures.create_category(self.db, {"name": "C", "parent_id": a["id"]})["category"]
+        with self.assertRaises(procedures.ProcedureConflict):
+            procedures.delete_category(self.db, a["id"])
+        moved = procedures.update_category(self.db, c["id"], {"name": "C", "parent_id": b["id"]})["category"]
+        self.assertEqual(moved["parent_id"], b["id"])
+        self.assertTrue(procedures.delete_category(self.db, a["id"])["ok"])
+
+    def test_category_direct_counts_and_parent_field(self):
+        root = procedures.create_category(self.db, {"name": "根"})["category"]
+        child = procedures.create_category(self.db, {"name": "子", "parent_id": root["id"]})["category"]
+        procedures.create_guide(self.db, guide_payload(child["id"], title="子事项"))
+        by_id = {c["id"]: c for c in procedures.list_library(self.db)["categories"]}
+        self.assertEqual(by_id[root["id"]]["count"], 0)
+        self.assertEqual(by_id[child["id"]]["count"], 1)
+        self.assertEqual(by_id[child["id"]]["parent_id"], root["id"])
 
 
 if __name__ == "__main__":

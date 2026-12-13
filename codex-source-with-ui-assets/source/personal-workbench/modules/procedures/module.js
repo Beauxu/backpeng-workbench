@@ -87,6 +87,101 @@ function categoryName(id) {
   return state.categories.find((item) => Number(item.id) === Number(id))?.name || '未分类';
 }
 
+function categoryById(id) {
+  return state.categories.find((item) => Number(item.id) === Number(id)) || null;
+}
+
+function categoryParentId(cat) {
+  const p = cat?.parent_id;
+  return p === null || p === undefined || p === '' ? null : Number(p);
+}
+
+function categoryPath(id) {
+  const names = [];
+  let cur = categoryById(id);
+  const seen = new Set();
+  while (cur && !seen.has(Number(cur.id))) {
+    seen.add(Number(cur.id));
+    names.unshift(cur.name);
+    const pid = categoryParentId(cur);
+    cur = pid === null ? null : categoryById(pid);
+  }
+  return names;
+}
+
+function categoryFullName(id) {
+  const path = categoryPath(id);
+  return path.length ? path.join(' / ') : '未分类';
+}
+
+function descendantIds(id) {
+  const out = new Set([Number(id)]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const cat of state.categories) {
+      const pid = categoryParentId(cat);
+      if (pid !== null && out.has(pid) && !out.has(Number(cat.id))) {
+        out.add(Number(cat.id));
+        changed = true;
+      }
+    }
+  }
+  return out;
+}
+
+function hasChildren(id) {
+  const target = Number(id);
+  return state.categories.some((cat) => categoryParentId(cat) === target);
+}
+
+function subtreeCount(id) {
+  const ids = descendantIds(id);
+  return state.categories
+    .filter((cat) => ids.has(Number(cat.id)))
+    .reduce((sum, cat) => sum + (Number(cat.count) || 0), 0);
+}
+
+function orderedCategories() {
+  const byParent = new Map();
+  for (const cat of state.categories) {
+    const pid = categoryParentId(cat);
+    const key = pid === null ? 'root' : pid;
+    if (!byParent.has(key)) byParent.set(key, []);
+    byParent.get(key).push(cat);
+  }
+  const out = [];
+  const seen = new Set();
+  const walk = (key, depth) => {
+    const list = (byParent.get(key) || []).slice().sort((a, b) => (a.sort - b.sort) || (a.id - b.id));
+    for (const cat of list) {
+      if (seen.has(Number(cat.id))) continue;
+      seen.add(Number(cat.id));
+      out.push({ ...cat, depth });
+      walk(Number(cat.id), depth + 1);
+    }
+  };
+  walk('root', 0);
+  for (const cat of state.categories) {
+    if (!seen.has(Number(cat.id))) {
+      seen.add(Number(cat.id));
+      out.push({ ...cat, depth: 0 });
+    }
+  }
+  return out;
+}
+
+function parentOptions(selfId, selectedParent) {
+  const exclude = selfId === null || selfId === undefined ? new Set() : descendantIds(selfId);
+  const sel = selectedParent === null || selectedParent === undefined ? '' : String(selectedParent);
+  const opts = [`<option value="" ${sel === '' ? 'selected' : ''}>顶级分类</option>`];
+  for (const cat of orderedCategories()) {
+    if (exclude.has(Number(cat.id))) continue;
+    opts.push(`<option value="${cat.id}" ${String(cat.id) === sel ? 'selected' : ''}>${esc('\u3000'.repeat(cat.depth) + categoryFullName(cat.id))}</option>`);
+  }
+  return opts.join('');
+}
+
 function newStep() {
   return {
     id: 's_' + (globalThis.crypto?.randomUUID?.().replace(/-/g, '').slice(0, 16) || Math.random().toString(36).slice(2, 14)),
@@ -243,8 +338,9 @@ function showFatal(error) {
 
 function filteredGuides() {
   const query = state.query.trim().toLowerCase();
+  const filterIds = state.filter === 'all' ? null : descendantIds(state.filter);
   return state.guides.filter((guide) => {
-    if (state.filter !== 'all' && Number(guide.category_id) !== Number(state.filter)) return false;
+    if (filterIds && !filterIds.has(Number(guide.category_id))) return false;
     if (!query) return true;
     return `${guide.title} ${guide.summary} ${guide.category_name}`.toLowerCase().includes(query);
   });
@@ -258,7 +354,6 @@ function renderLibrary() {
     ? `<div class="proc-library-actions">${actions}</div>`
     : `<header class="proc-head">
         <div class="proc-head-copy">
-          <span class="proc-eyebrow">${icon('spark', 14)} 办事清单</span>
           <h1>${esc(MODULE_NAME)}</h1>
           <p>先把流程整理清楚，真到办理那天就照着清单走。每次保存都会留一个版本。</p>
         </div>
@@ -286,9 +381,9 @@ function renderLibrary() {
             <button type="button" class="proc-cat ${state.filter === 'all' ? 'active' : ''}" data-category-filter="all">
               <span>${icon('folder', 16)} 全部事项</span><b>${state.guides.length}</b>
             </button>
-            ${state.categories.map((category) => `
-              <button type="button" class="proc-cat ${Number(state.filter) === Number(category.id) ? 'active' : ''}" data-category-filter="${category.id}">
-                <span>${icon('folder', 16)} ${esc(category.name)}</span><b>${category.count || 0}</b>
+            ${orderedCategories().map((category) => `
+              <button type="button" class="proc-cat ${Number(state.filter) === Number(category.id) ? 'active' : ''}" data-category-filter="${category.id}" style="--cat-depth:${category.depth}" title="${esc(categoryFullName(category.id))}">
+                <span>${icon('folder', 16)} ${esc(category.name)}</span><b>${subtreeCount(category.id)}</b>
               </button>`).join('')}
           </nav>
           <button type="button" class="proc-side-manage" data-proc-action="manage-categories">${icon('edit', 15)} 管理分类</button>
@@ -297,7 +392,7 @@ function renderLibrary() {
         <main class="proc-main">
           <div class="proc-list-head">
             <div>
-              <h2 data-proc-list-title>${state.filter === 'all' ? '全部事项' : esc(categoryName(state.filter))}</h2>
+              <h2 data-proc-list-title>${state.filter === 'all' ? '全部事项' : esc(categoryFullName(state.filter))}</h2>
               <p data-proc-list-count>${listCountText(filtered.length)}</p>
             </div>
             ${state.guides.length ? `<button type="button" class="proc-text-btn" data-proc-action="new-guide">${icon('plus', 15)} 新增</button>` : ''}
@@ -329,12 +424,10 @@ function guideListMarkup(guides) {
     return `<div class="proc-empty proc-empty-first">
       <div class="proc-empty-icon">${icon('file', 30)}</div>
       <h3>先放一份能照着做的流程</h3>
-      <p>可以先用两个公开流程示例熟悉结构，再整理你自己的真实办理流程。</p>
+      <p>把办理步骤、材料和提醒整理清楚，真到办理那天就照着清单走。</p>
       <div class="proc-empty-actions">
-        <button type="button" class="proc-btn primary" data-proc-action="seed-samples">${icon('spark', 16)} 载入两个示例</button>
-        <button type="button" class="proc-btn ghost" data-proc-action="new-guide">${icon('plus', 16)} 从空白开始</button>
+        <button type="button" class="proc-btn primary" data-proc-action="new-guide">${icon('plus', 16)} 新增事项</button>
       </div>
-      <small>示例只作结构参考，正式办理前请以官方最新要求为准。</small>
     </div>`;
   }
   return `<div class="proc-grid">${guides.map(guideCardMarkup).join('')}</div>`;
@@ -364,7 +457,7 @@ function renderList() {
   const count = root.querySelector('[data-proc-list-count]');
   if (count) count.textContent = listCountText(filtered.length);
   const title = root.querySelector('[data-proc-list-title]');
-  if (title) title.textContent = state.filter === 'all' ? '全部事项' : categoryName(state.filter);
+  if (title) title.textContent = state.filter === 'all' ? '全部事项' : categoryFullName(state.filter);
 }
 
 /* ---------- detail ---------- */
@@ -608,7 +701,7 @@ function renderEditor() {
             <span>分类</span>
             <select data-draft-field="category_id" required>
               <option value="">选择分类</option>
-              ${state.categories.map((category) => `<option value="${category.id}" ${Number(draft.category_id) === Number(category.id) ? 'selected' : ''}>${esc(category.name)}</option>`).join('')}
+              ${orderedCategories().map((category) => `<option value="${category.id}" ${Number(draft.category_id) === Number(category.id) ? 'selected' : ''}>${esc('\u3000'.repeat(category.depth) + categoryFullName(category.id))}</option>`).join('')}
             </select>
           </label>
         </div>
@@ -1639,17 +1732,19 @@ async function openCategoryManager() {
     state.stats = data.stats || {};
     if (state.view === 'library') renderLibrary();
     const content = `
-      ${modalHead('管理分类', '分类用来把事项分组；有事项的分类不能直接删除。')}
+      ${modalHead('管理分类', '分类支持多级：添加或编辑时可选择上级分类；有事项或子分类的分类不能直接删除。')}
       <form class="proc-cat-add" data-cat-add>
         <input type="text" name="name" maxlength="24" placeholder="新分类名称" autocomplete="off" required>
+        <select name="parent_id" class="proc-cat-parent" aria-label="上级分类">${parentOptions(null, null)}</select>
         <button type="submit" class="proc-btn primary small">${icon('plus', 15)} 添加</button>
       </form>
       <div class="proc-cat-manage-list">
-        ${state.categories.map((category) => `<form class="proc-cat-manage-row" data-cat-row data-id="${category.id}">
+        ${orderedCategories().map((category) => `<form class="proc-cat-manage-row" data-cat-row data-id="${category.id}" style="margin-left:${category.depth * 14}px">
           <input type="text" name="name" value="${esc(category.name)}" maxlength="24" required>
+          <select name="parent_id" class="proc-cat-parent" aria-label="上级分类">${parentOptions(category.id, categoryParentId(category))}</select>
           <span class="proc-cat-count">${category.count || 0} 个事项</span>
           <button type="submit" class="proc-btn ghost small">保存</button>
-          <button type="button" class="proc-icon-btn danger" data-cat-delete="${category.id}" aria-label="删除分类" ${category.count ? 'disabled title="分类里还有事项"' : ''}>${icon('trash', 15)}</button>
+          <button type="button" class="proc-icon-btn danger" data-cat-delete="${category.id}" aria-label="删除分类" ${(category.count || hasChildren(category.id)) ? 'disabled title="分类里还有事项或子分类"' : ''}>${icon('trash', 15)}</button>
         </form>`).join('')}
       </div>
       <p class="proc-modal-status" data-cat-status></p>`;
@@ -1658,10 +1753,12 @@ async function openCategoryManager() {
     const setStatus = (text, kind = '') => { status.textContent = text; status.dataset.kind = kind; };
     handle.el.querySelector('[data-cat-add]')?.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const name = event.currentTarget.querySelector('input[name="name"]').value.trim();
+      const addForm = event.currentTarget;
+      const name = addForm.querySelector('input[name="name"]').value.trim();
+      const parent_id = addForm.querySelector('select[name="parent_id"]').value || null;
       if (!name) return;
       try {
-        await api('/api/procedures/categories', { method: 'POST', body: JSON.stringify({ name }) });
+        await api('/api/procedures/categories', { method: 'POST', body: JSON.stringify({ name, parent_id }) });
         toast('分类已添加', 'success');
         closeModal();
         await openCategoryManager();
@@ -1673,9 +1770,10 @@ async function openCategoryManager() {
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         const name = form.querySelector('input[name="name"]').value.trim();
+        const parent_id = form.querySelector('select[name="parent_id"]').value || null;
         try {
-          await api(`/api/procedures/categories/${form.dataset.id}`, { method: 'PUT', body: JSON.stringify({ name }) });
-          toast('分类已改名', 'success');
+          await api(`/api/procedures/categories/${form.dataset.id}`, { method: 'PUT', body: JSON.stringify({ name, parent_id }) });
+          toast('分类已更新', 'success');
           closeModal();
           await openCategoryManager();
         } catch (error) {
@@ -1823,7 +1921,6 @@ function onClick(event) {
     const action = actionEl.dataset.procAction;
     if (action === 'retry') loadLibrary().catch(showFatal);
     else if (action === 'new-guide') startNewGuide();
-    else if (action === 'seed-samples') seedSamples();
     else if (action === 'clear-filter') { state.filter = 'all'; state.query = ''; renderLibrary(); }
     else if (action === 'manage-categories') openCategoryManager();
     else if (action === 'open-runs') openAllRuns();
@@ -2009,12 +2106,4 @@ function removeAttachment(index) {
   renderEditor();
 }
 
-async function seedSamples() {
-  try {
-    const result = await api('/api/procedures/seed-samples', { method: 'POST', body: '{}' });
-    await loadLibrary();
-    toast(result.created ? `已载入 ${result.created} 个示例` : '示例已经在了', 'success');
-  } catch (error) {
-    toast(error.message, 'error');
-  }
-}
+

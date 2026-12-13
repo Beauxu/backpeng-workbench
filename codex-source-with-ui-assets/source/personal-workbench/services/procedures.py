@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 DEFAULT_CATEGORY = "未分类"
+MAX_CATEGORY_DEPTH = 5
 MAX_STEPS = 60
 MAX_ATTACHMENTS = 120
 MAX_BRANCHES = 20
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS procedure_categories (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL COLLATE NOCASE UNIQUE,
     sort INTEGER NOT NULL DEFAULT 0,
+    parent_id INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -115,6 +117,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     run_columns = {row[1] for row in conn.execute("PRAGMA table_info(procedure_runs)")}
     if "path_json" not in run_columns:
         conn.execute("ALTER TABLE procedure_runs ADD COLUMN path_json TEXT NOT NULL DEFAULT '[]'")
+    cat_columns = {row[1] for row in conn.execute("PRAGMA table_info(procedure_categories)")}
+    if "parent_id" not in cat_columns:
+        conn.execute("ALTER TABLE procedure_categories ADD COLUMN parent_id INTEGER")
     if conn.execute("SELECT COUNT(*) FROM procedure_categories").fetchone()[0] == 0:
         now = _now()
         conn.execute(
@@ -435,6 +440,7 @@ def list_library(conn: sqlite3.Connection) -> dict[str, Any]:
             "id": row["id"],
             "name": row["name"],
             "sort": row["sort"],
+            "parent_id": row["parent_id"],
             "count": count,
         })
     guides = [
@@ -510,32 +516,86 @@ def get_version(conn: sqlite3.Connection, guide_id: Any, version_no: Any) -> dic
     return {"version": version}
 
 
+def _normalize_parent(value: Any) -> int | None:
+    if value is None or value == "" or value == 0 or value == "0":
+        return None
+    try:
+        parent_id = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ProcedureValidationError("上级分类不正确。") from exc
+    return parent_id if parent_id > 0 else None
+
+
+def _category_depth(conn: sqlite3.Connection, category_id: int) -> int:
+    depth = 0
+    cur = category_id
+    seen: set[int] = set()
+    while cur is not None and cur not in seen:
+        seen.add(cur)
+        depth += 1
+        row = conn.execute("SELECT parent_id FROM procedure_categories WHERE id=?", (cur,)).fetchone()
+        cur = row["parent_id"] if row else None
+    return depth
+
+
+def _subtree_height(conn: sqlite3.Connection, category_id: int) -> int:
+    children = [r["id"] for r in conn.execute("SELECT id FROM procedure_categories WHERE parent_id=?", (category_id,))]
+    if not children:
+        return 0
+    return 1 + max(_subtree_height(conn, c) for c in children)
+
+
+def _validate_parent(conn: sqlite3.Connection, parent_id: int | None, self_id: int | None = None) -> None:
+    if parent_id is None:
+        return
+    _category_row(conn, parent_id)
+    if self_id is not None:
+        if parent_id == self_id:
+            raise ProcedureValidationError("不能把分类放到自己下面。")
+        cur = parent_id
+        seen: set[int] = set()
+        while cur is not None and cur not in seen:
+            if cur == self_id:
+                raise ProcedureValidationError("不能把分类放到自己的子分类下面。")
+            seen.add(cur)
+            row = conn.execute("SELECT parent_id FROM procedure_categories WHERE id=?", (cur,)).fetchone()
+            cur = row["parent_id"] if row else None
+    parent_depth = _category_depth(conn, parent_id)
+    extra = _subtree_height(conn, self_id) if self_id is not None else 0
+    if parent_depth + 1 + extra > MAX_CATEGORY_DEPTH:
+        raise ProcedureValidationError(f"分类层级最多 {MAX_CATEGORY_DEPTH} 级。")
+
+
 def create_category(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ProcedureValidationError("请求格式不正确。")
     name = _text(data.get("name"), "分类名称", 24, required=True)
+    parent_id = _normalize_parent(data.get("parent_id"))
+    _validate_parent(conn, parent_id)
     now = _now()
     try:
         cursor = conn.execute(
-            "INSERT INTO procedure_categories(name,sort,created_at,updated_at) VALUES(?,?,?,?)",
-            (name, 100, now, now),
+            "INSERT INTO procedure_categories(name,sort,parent_id,created_at,updated_at) VALUES(?,?,?,?,?)",
+            (name, 100, parent_id, now, now),
         )
     except sqlite3.IntegrityError as exc:
         raise ProcedureConflict("已经有同名分类了。") from exc
     row = conn.execute("SELECT * FROM procedure_categories WHERE id=?", (cursor.lastrowid,)).fetchone()
-    return {"category": {"id": row["id"], "name": row["name"], "sort": row["sort"], "count": 0}}
+    return {"category": {"id": row["id"], "name": row["name"], "sort": row["sort"], "parent_id": row["parent_id"], "count": 0}}
 
 
 def update_category(conn: sqlite3.Connection, category_id: Any, data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ProcedureValidationError("请求格式不正确。")
     category_id = _stable_id(category_id)
-    _category_row(conn, category_id)
+    existing = _category_row(conn, category_id)
     name = _text(data.get("name"), "分类名称", 24, required=True)
+    parent_id = _normalize_parent(data.get("parent_id")) if "parent_id" in data else existing["parent_id"]
+    _validate_parent(conn, parent_id, self_id=category_id)
     try:
         conn.execute(
-            "UPDATE procedure_categories SET name=?,updated_at=? WHERE id=?",
-            (name, _now(), category_id),
+            "UPDATE procedure_categories SET name=?,parent_id=?,updated_at=? WHERE id=?",
+            (name, parent_id, _now(), category_id),
         )
     except sqlite3.IntegrityError as exc:
         raise ProcedureConflict("已经有同名分类了。") from exc
@@ -544,12 +604,18 @@ def update_category(conn: sqlite3.Connection, category_id: Any, data: dict[str, 
         "SELECT COUNT(*) FROM procedure_guides WHERE category_id=? AND status='active'",
         (category_id,),
     ).fetchone()[0]
-    return {"category": {"id": row["id"], "name": row["name"], "sort": row["sort"], "count": count}}
+    return {"category": {"id": row["id"], "name": row["name"], "sort": row["sort"], "parent_id": row["parent_id"], "count": count}}
 
 
 def delete_category(conn: sqlite3.Connection, category_id: Any) -> dict[str, Any]:
     category_id = _stable_id(category_id)
     _category_row(conn, category_id)
+    child_count = conn.execute(
+        "SELECT COUNT(*) FROM procedure_categories WHERE parent_id=?",
+        (category_id,),
+    ).fetchone()[0]
+    if child_count:
+        raise ProcedureConflict("这个分类下还有子分类，先删除或移走子分类后再删。")
     count = conn.execute(
         "SELECT COUNT(*) FROM procedure_guides WHERE category_id=?",
         (category_id,),
@@ -859,152 +925,3 @@ def list_all_runs(conn: sqlite3.Connection) -> dict[str, Any]:
         summary["guide_status"] = row["guide_status"]
         runs.append(summary)
     return {"runs": runs}
-
-
-SEED_SAMPLES = [
-    {
-        "category": "民政",
-        "title": "结婚登记（内地居民）",
-        "summary": "双方均为内地居民，带身份证和合影照片共同到场申请；2025-05-10 起婚姻登记全国通办，不再需要户口簿。",
-        "source_url": "https://www.mee.gov.cn/zcwj/gwywj/202504/t20250410_1113983.shtml",
-        "steps": [
-            {
-                "id": "marriage-1",
-                "title": "预约登记机关",
-                "description": "通过当地民政部门公众号、政务服务网或电话预约。双方都是内地居民时，可以在全国任一县级民政部门婚姻登记机关办理。",
-                "materials": ["双方居民身份证"],
-                "tips": ["热门日期名额紧张，尽量提前预约。", "先确认登记机关当天是否办理结婚登记。"],
-                "duration_minutes": 10,
-            },
-            {
-                "id": "marriage-2",
-                "title": "准备合影照片",
-                "description": "准备双方近期半身免冠合影照片，通常为红底 2 寸。具体张数和底色以预约的登记机关通知为准。",
-                "materials": ["双方近期半身免冠合影照片（通常 3 张）"],
-                "tips": ["不要使用合成照或过度修图。", "可提前问登记机关是否现场提供拍照服务。"],
-                "duration_minutes": 10,
-            },
-            {
-                "id": "marriage-3",
-                "title": "双方共同到场取号",
-                "description": "男女双方必须亲自到场，不能代办。带齐双方身份证和照片，按预约时段到婚姻登记处取号。",
-                "materials": ["双方居民身份证", "合影照片"],
-                "tips": ["提前 10–15 分钟到，留出安检和取号时间。", "现场需要双方共同签署声明。"],
-                "duration_minutes": 20,
-            },
-            {
-                "id": "marriage-4",
-                "title": "提交材料并现场声明",
-                "description": "把身份证和照片交给窗口，填写申请结婚登记声明书，声明双方无配偶、没有直系血亲和三代以内旁系血亲关系。",
-                "materials": ["申请结婚登记声明书（现场填写）"],
-                "tips": ["婚姻状况或身份信息与系统不一致时，按窗口要求补充离婚证、法院文书等证明。", "不要签署空白表格。"],
-                "duration_minutes": 20,
-            },
-            {
-                "id": "marriage-5",
-                "title": "核对信息并领取结婚证",
-                "description": "登记员核对信息、询问情况后当场登记发证。领证前逐字核对姓名、身份证号、出生日期和照片。",
-                "materials": ["结婚证（现场领取）"],
-                "tips": ["发现错字当场提出更正。", "可自备喜糖，但不要影响窗口秩序。"],
-                "duration_minutes": 10,
-            },
-        ],
-        "attachments": [],
-        "note": "示例初稿：按 2025-05-10 施行的《婚姻登记条例》和民政部全国通办问答整理；办理前以当地登记机关最新通知为准。",
-    },
-    {
-        "category": "出入境",
-        "title": "普通护照首次申请",
-        "summary": "内地居民可在全国任一出入境管理窗口首次申请普通护照，申办手续与户籍地一致。",
-        "source_url": "https://www.nia.gov.cn/n741440/n741577/c1015032/content.html",
-        "steps": [
-            {
-                "id": "passport-1",
-                "title": "预约办证点",
-                "description": "通过国家移民管理局政务服务平台、当地出入境公众号或 12367 热线查询办证点和预约方式。",
-                "materials": ["居民身份证"],
-                "tips": ["首次申请通常需要本人到场。", "先确认办证点是否受理首次申请和周六是否办公。"],
-                "duration_minutes": 10,
-            },
-            {
-                "id": "passport-2",
-                "title": "现场拍照并填写申请表",
-                "description": "按《出入境证件相片照相指引》准备照片；多数办证点可现场自助拍照。填写中国公民出入境证件申请表。",
-                "materials": ["符合指引的近期照片", "中国公民出入境证件申请表"],
-                "tips": ["穿深色有领上衣，不要化浓妆、戴美瞳。", "未满 16 周岁需监护人陪同并带监护关系证明。"],
-                "duration_minutes": 30,
-            },
-            {
-                "id": "passport-3",
-                "title": "提交材料并采集指纹",
-                "description": "到窗口提交身份证、照片和申请表，核验身份，按工作人员指引采集指纹和现场人像。",
-                "materials": ["居民身份证", "申请表", "照片"],
-                "tips": ["身份证换领、补领期间可带临时居民身份证。", "国家工作人员按单位规定提交相关证明。"],
-                "duration_minutes": 20,
-            },
-            {
-                "id": "passport-4",
-                "title": "缴费并确认领取方式",
-                "description": "按受理回执上的金额缴费，选择邮寄或到点领取。核对回执上的姓名、证件号码和联系电话。",
-                "materials": ["受理回执"],
-                "tips": ["保留缴费凭证和回执编号。", "选择邮寄时确认收件地址和电话。"],
-                "duration_minutes": 10,
-            },
-            {
-                "id": "passport-5",
-                "title": "等待制证并领取护照",
-                "description": "按回执上的领证日期查询进度。收到后可核对护照资料页，并妥善保管。",
-                "materials": ["受理回执", "居民身份证（领取时）"],
-                "tips": ["法定签发时限一般为 15 日，偏远地区或特殊情况可延长。", "急事急办需提供相应证明材料。"],
-                "duration_minutes": 10,
-            },
-        ],
-        "attachments": [],
-        "note": "示例初稿：按国家移民管理局公开的全国通办和申请材料说明整理；办理前以当地出入境管理机构最新要求为准。",
-    },
-]
-
-
-def seed_samples(conn: sqlite3.Connection) -> dict[str, Any]:
-    created = 0
-    for sample in SEED_SAMPLES:
-        category = conn.execute(
-            "SELECT * FROM procedure_categories WHERE name=? COLLATE NOCASE",
-            (sample["category"],),
-        ).fetchone()
-        if not category:
-            now = _now()
-            sort = 10 if sample["category"] == "民政" else 20
-            cursor = conn.execute(
-                "INSERT INTO procedure_categories(name,sort,created_at,updated_at) VALUES(?,?,?,?)",
-                (sample["category"], sort, now, now),
-            )
-            category_id = int(cursor.lastrowid)
-        else:
-            category_id = category["id"]
-        exists = conn.execute(
-            "SELECT 1 FROM procedure_guides WHERE title=? LIMIT 1",
-            (sample["title"],),
-        ).fetchone()
-        if exists:
-            continue
-        payload = dict(sample)
-        payload["category_id"] = category_id
-        content = _build_content(payload)
-        now = _now()
-        cursor = conn.execute(
-            "INSERT INTO procedure_guides(category_id,title,summary,source_url,status,current_version_no,created_at,updated_at) "
-            "VALUES(?,?,?,?, 'active', 1, ?, ?)",
-            (category_id, content["title"], content["summary"], content["source_url"], now, now),
-        )
-        guide_id = int(cursor.lastrowid)
-        _insert_version(conn, guide_id, 1, content)
-        created += 1
-    return {"created": created, **_library_counts(conn)}
-
-
-def _library_counts(conn: sqlite3.Connection) -> dict[str, Any]:
-    return {
-        "guides": conn.execute("SELECT COUNT(*) FROM procedure_guides WHERE status='active'").fetchone()[0],
-        "categories": conn.execute("SELECT COUNT(*) FROM procedure_categories").fetchone()[0],
-    }

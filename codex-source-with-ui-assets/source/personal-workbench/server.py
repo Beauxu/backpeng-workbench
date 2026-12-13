@@ -5684,9 +5684,6 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path == "/api/procedures/categories":
             self.procedure_response(procedures_service.create_category, data, status=201)
             return
-        if path == "/api/procedures/seed-samples":
-            self.procedure_response(procedures_service.seed_samples)
-            return
         if path.startswith("/api/procedures/"):
             parts = path[len("/api/procedures/"):].strip("/").split("/")
             if len(parts) == 2 and parts[0] and parts[1] == "runs":

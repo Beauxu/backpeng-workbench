@@ -1,7 +1,7 @@
 {
   "id": "procedures",
   "name": "事项程序指引",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "category": "效率",
   "description": "把办理事项、准备材料、步骤和提醒整理成一份能照着做的清单，支持图片附件与版本留档。",
   "kind": "card",

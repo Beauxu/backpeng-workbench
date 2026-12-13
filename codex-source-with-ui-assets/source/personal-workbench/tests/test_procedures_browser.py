@@ -110,8 +110,6 @@ class _Handler(BaseHTTPRequestHandler):
             self._call(procedures.create_guide, data, status=201); return
         if path == "/api/procedures/categories":
             self._call(procedures.create_category, data, status=201); return
-        if path == "/api/procedures/seed-samples":
-            self._call(procedures.seed_samples); return
         if path.startswith("/api/procedures/"):
             parts = path[len("/api/procedures/"):].strip("/").split("/")
             if len(parts) == 2 and parts[1] == "runs":
@@ -274,6 +272,64 @@ class ProceduresBrowserTest(unittest.TestCase):
             "()=>({sw:document.documentElement.scrollWidth,cw:document.documentElement.clientWidth})"
         )
         self.assertLessEqual(modal_overflow["sw"], modal_overflow["cw"] + 1, f"modal overflow: {modal_overflow}")
+
+    def test_library_title_compact_and_no_samples(self):
+        self.page.wait_for_selector(".proc-head h1", timeout=10000)
+        size = self.page.evaluate("()=>getComputedStyle(document.querySelector('.proc-head h1')).fontSize")
+        self.assertEqual(size, "18px")
+        self.assertEqual(self.page.locator(".proc-head .proc-eyebrow").count(), 0)
+        self.assertEqual(self.page.locator('[data-proc-action="seed-samples"]').count(), 0)
+        self.assertNotIn("办事清单", self.page.locator(".proc-head").inner_text())
+
+    def test_nested_category_tree_and_subtree_filter(self):
+        with self.lock:
+            root = procedures.create_category(self.db, {"name": "证件"})["category"]
+            child = procedures.create_category(self.db, {"name": "护照", "parent_id": root["id"]})["category"]
+            procedures.create_guide(self.db, {
+                "category_id": child["id"], "title": "子分类事项", "summary": "",
+                "source_url": "",
+                "steps": [{"id": "s1", "title": "一步", "description": "", "materials": [],
+                           "tips": [], "duration_minutes": 5, "next_id": "", "branches": []}],
+                "attachments": [], "change_note": "初稿",
+            })
+        self.page.reload()
+        self.page.wait_for_function("window.__mounted===true || window.__mountError", timeout=15000)
+        self.assertIsNone(self.page.evaluate("window.__mountError||null"))
+        self.page.wait_for_selector(".proc-cats", timeout=10000)
+        child_btn = self.page.locator(".proc-cat", has_text="护照")
+        self.assertEqual(child_btn.count(), 1)
+        self.assertIn("--cat-depth:1", child_btn.get_attribute("style"))
+        root_btn = self.page.locator(".proc-cat", has_text="证件")
+        self.assertIn("--cat-depth:0", root_btn.get_attribute("style"))
+        self.assertEqual(root_btn.locator("b").inner_text(), "1")
+        root_btn.click()
+        self.page.wait_for_selector("[data-guide-id]", timeout=10000)
+        list_text = self.page.locator("[data-proc-list]").inner_text()
+        self.assertIn("子分类事项", list_text)
+        self.assertNotIn("办理护照", list_text)
+
+    def test_category_manager_creates_nested(self):
+        self.page.click('[data-proc-action="manage-categories"]')
+        self.page.wait_for_selector("[data-cat-add]", timeout=10000)
+        self.page.fill('[data-cat-add] input[name="name"]', "证件")
+        self.page.click('[data-cat-add] button[type="submit"]')
+        self.page.wait_for_selector('.proc-cat-manage-row input[value="证件"]', timeout=10000)
+        self.page.fill('[data-cat-add] input[name="name"]', "护照")
+        self.page.select_option('[data-cat-add] select[name="parent_id"]', label="证件")
+        self.page.click('[data-cat-add] button[type="submit"]')
+        self.page.wait_for_selector('.proc-cat-manage-row input[value="护照"]', timeout=10000)
+        with self.lock:
+            cats = {c["name"]: c for c in procedures.list_library(self.db)["categories"]}
+        self.assertIn("证件", cats)
+        self.assertIn("护照", cats)
+        self.assertEqual(cats["护照"]["parent_id"], cats["证件"]["id"])
+        # parent row delete is disabled because it has a child
+        root_row = self.page.locator('.proc-cat-manage-row', has=self.page.locator('input[value="证件"]'))
+        self.assertTrue(root_row.locator("[data-cat-delete]").is_disabled())
+        self.page.click("[data-modal-close]")
+        self.page.wait_for_selector(".proc-cats", timeout=10000)
+        child_btn = self.page.locator(".proc-cat", has_text="护照")
+        self.assertIn("--cat-depth:1", child_btn.get_attribute("style"))
 
 
 if __name__ == "__main__":
