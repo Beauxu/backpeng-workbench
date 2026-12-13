@@ -334,6 +334,28 @@ def mark_seen(account: dict, password: str, uid: str) -> None:
         _safe_logout(conn)
 
 
+def mark_all_seen(account: dict, password: str) -> int:
+    """把收件箱里所有未读邮件标记为已读（IMAP \\Seen），返回本次标记的封数。
+    先 SEARCH UNSEEN 再批量 STORE，只动未读邮件；没有未读时返回 0。"""
+    conn = _open_imap(account, password)
+    try:
+        typ, _ = conn.select("INBOX", readonly=False)
+        if typ != "OK":
+            raise MailError("无法打开收件箱。")
+        typ, data = conn.uid("search", None, "UNSEEN")
+        if typ != "OK":
+            raise MailError("搜索未读邮件失败。")
+        uids = (data[0] or b"").split() if data else []
+        if not uids:
+            return 0
+        typ, _ = conn.uid("store", b",".join(uids), "+FLAGS", "(\\Seen)")
+        if typ != "OK":
+            raise MailError("标记已读失败。")
+        return len(uids)
+    finally:
+        _safe_logout(conn)
+
+
 def fetch_inbox_multi(accounts_with_passwords: list[tuple[dict, str]], limit: int = 20, force: bool = False) -> tuple[list[dict], list[str]]:
     """聚合收件箱：并发拉多个账号、按日期倒序合并。单个账号任何失败都不影响其他，
     失败的账号名单独返回给前端提示。返回 (邮件列表, 失败账号名列表)。"""

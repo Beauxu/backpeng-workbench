@@ -75,6 +75,7 @@ export default {
               <input type="search" data-mail-search placeholder="搜索当前收件箱" aria-label="搜索当前收件箱" autocomplete="off">
             </label>
             <button class="mail-toolbar-button" type="button" data-mail-refresh title="刷新收件箱">${ctx.icon('refreshCw')}<span>刷新</span></button>
+            <button class="mail-toolbar-button" type="button" data-mail-mark-all title="把当前收件箱的未读邮件全部标为已读"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg><span>一键已读</span></button>
           </div>
           <div class="mail-body" data-mail-body><p class="module-empty">读取中…</p></div>
         </section>
@@ -260,6 +261,29 @@ export default {
         if (disposed || token !== loadToken) return;
         sub.textContent = '收信失败';
         if (!hadContent) body.innerHTML = `<p class="module-empty">${esc(err.message || '收信失败')}</p>`;
+      }
+    }
+
+    async function markAllSeen(button) {
+      if (!accounts.length) { ctx.toast('先添加一个邮箱。', 'error'); return; }
+      const scope = isAll() ? '全部邮箱' : (current()?.name || '当前邮箱');
+      if (button) button.disabled = true;
+      try {
+        const data = await ctx.api('/api/mail/mark-all-seen', 'POST', { account: isAll() ? 'all' : currentId });
+        const marked = Number(data.marked) || 0;
+        const failed = data.failed || [];
+        if (failed.length) {
+          ctx.toast(`已标记 ${marked} 封为已读；「${failed.join('、')}」这次没连上。`, 'error');
+        } else if (marked) {
+          ctx.toast(`已把${scope}的 ${marked} 封未读标为已读。`);
+        } else {
+          ctx.toast(`${scope}没有未读邮件。`);
+        }
+        await loadInbox(true, true);
+      } catch (err) {
+        ctx.toast(err.message || '标记已读失败', 'error');
+      } finally {
+        if (button) button.disabled = false;
       }
     }
 
@@ -721,6 +745,7 @@ export default {
       }
       if (event.target.closest('[data-mail-back]')) { closeCompose(); loadInbox(); return; }
       if (event.target.closest('[data-mail-refresh]')) { loadInbox(false, true); return; }
+      if (event.target.closest('[data-mail-mark-all]')) { markAllSeen(event.target.closest('[data-mail-mark-all]')); return; }
       if (event.target.closest('[data-mail-compose]')) { renderCompose(); return; }
       if (event.target.closest('[data-mail-reply]')) { replyOrForward('reply'); return; }
       if (event.target.closest('[data-mail-forward]')) { replyOrForward('forward'); return; }

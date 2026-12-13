@@ -163,5 +163,72 @@ class MailImprovementsTest(unittest.TestCase):
         self.assertEqual(body, "只有译文")
 
 
+class MarkAllFakeIMAP:
+    """记录 select/search/store/logout，供一键已读测试断言。"""
+
+    def __init__(self, unseen, select_ok=True):
+        self.unseen = unseen
+        self.select_ok = select_ok
+        self.store_calls = []
+        self.search_args = []
+        self.selected = None
+        self.readonly = None
+        self.logged_out = False
+
+    def select(self, name, readonly=False):
+        self.selected = name
+        self.readonly = readonly
+        return ("OK" if self.select_ok else "NO"), [b"1"]
+
+    def uid(self, command, *args):
+        if command == "search":
+            self.search_args.append(args)
+            return "OK", [b" ".join(self.unseen)]
+        if command == "store":
+            self.store_calls.append(args)
+            return "OK", [b"1"]
+        return "OK", []
+
+    def logout(self):
+        self.logged_out = True
+        return "BYE", [b"bye"]
+
+
+class MailMarkAllSeenTest(unittest.TestCase):
+    def test_marks_unseen_and_returns_count(self):
+        fake = MarkAllFakeIMAP([b"3", b"5", b"9"])
+        with mock.patch.object(mail, "_open_imap", return_value=fake):
+            count = mail.mark_all_seen(ACCOUNT, "pw")
+        self.assertEqual(count, 3)
+        self.assertEqual(fake.selected, "INBOX")
+        self.assertIs(fake.readonly, False)
+        self.assertIn("UNSEEN", fake.search_args[0])
+        self.assertEqual(fake.store_calls, [(b"3,5,9", "+FLAGS", "(\\Seen)")])
+        self.assertTrue(fake.logged_out)
+
+    def test_no_unseen_returns_zero_without_store(self):
+        fake = MarkAllFakeIMAP([])
+        with mock.patch.object(mail, "_open_imap", return_value=fake):
+            count = mail.mark_all_seen(ACCOUNT, "pw")
+        self.assertEqual(count, 0)
+        self.assertEqual(fake.store_calls, [])
+        self.assertTrue(fake.logged_out)
+
+    def test_select_failure_raises_mail_error(self):
+        fake = MarkAllFakeIMAP([b"1"], select_ok=False)
+        with mock.patch.object(mail, "_open_imap", return_value=fake):
+            with self.assertRaises(mail.MailError):
+                mail.mark_all_seen(ACCOUNT, "pw")
+        self.assertEqual(fake.store_calls, [])
+        self.assertTrue(fake.logged_out)
+
+    def test_single_unseen_uid(self):
+        fake = MarkAllFakeIMAP([b"42"])
+        with mock.patch.object(mail, "_open_imap", return_value=fake):
+            count = mail.mark_all_seen(ACCOUNT, "pw")
+        self.assertEqual(count, 1)
+        self.assertEqual(fake.store_calls, [(b"42", "+FLAGS", "(\\Seen)")])
+
+
 if __name__ == "__main__":
     unittest.main()

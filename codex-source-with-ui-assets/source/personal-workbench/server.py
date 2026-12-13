@@ -2905,6 +2905,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.mail_translate(data)
         elif path == "/api/mail/send":
             self.mail_send(data)
+        elif path == "/api/mail/mark-all-seen":
+            self.mail_mark_all_seen(data)
         elif path == "/api/ai/chat":
             self.ask_ai_with_web_search(data)
         elif path == "/api/ai/pilot":
@@ -4694,6 +4696,39 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_json(200, {"items": items, "failed": []})
         except mail_service.MailError as exc:
             self.send_error_json(502, str(exc))
+
+    def mail_mark_all_seen(self, data: dict):
+        """一键已读：把当前范围（all=全部账号，或单个账号）收件箱的未读邮件全部标已读。"""
+        account_param = str(data.get("account") or "all").strip()
+        with db_connect() as conn:
+            if account_param == "all":
+                accounts = [dict(row) for row in conn.execute("SELECT * FROM mail_accounts ORDER BY id").fetchall()]
+            else:
+                try:
+                    account_id = int(account_param)
+                except (TypeError, ValueError):
+                    self.send_error_json(400, "参数无效。")
+                    return
+                try:
+                    accounts = [self._mail_account(conn, account_id)]
+                except LookupError as exc:
+                    self.send_error_json(404, str(exc))
+                    return
+        if not accounts:
+            self.send_json(200, {"ok": True, "marked": 0, "failed": []})
+            return
+        marked = 0
+        failed = []
+        for account in accounts:
+            try:
+                password = self._mail_password(account)
+                marked += mail_service.mark_all_seen(account, password)
+                mail_service.invalidate_inbox_cache(account["id"])
+            except mail_service.MailError:
+                failed.append(account.get("name", "未知账号"))
+            except Exception:
+                failed.append(account.get("name", "未知账号"))
+        self.send_json(200, {"ok": True, "marked": marked, "failed": failed})
 
     def mail_message(self):
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)

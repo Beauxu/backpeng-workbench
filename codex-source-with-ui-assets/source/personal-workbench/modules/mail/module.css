@@ -244,6 +244,7 @@ html[data-wb-theme="night-garden"] .mail-card { color-scheme: dark; }
   color: var(--mail-accent-strong);
 }
 .mail-toolbar-button svg { width: 14px; height: 14px; }
+.mail-toolbar-button:disabled { opacity: .55; cursor: default; }
 
 .mail-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; background: var(--mail-surface); }
 
