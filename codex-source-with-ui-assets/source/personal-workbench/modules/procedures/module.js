@@ -160,34 +160,14 @@ function api(path, options = {}) {
   });
 }
 
-/* ---------- launcher / mount ---------- */
-
-function launcher(ctxIn) {
-  const element = document.createElement('article');
-  element.className = 'proc-launcher';
-  element.innerHTML = `
-    <button type="button" class="toolbox-tool-card proc-launcher-card">
-      <span class="toolbox-tool-icon">${icon('file', 21)}</span>
-      <span class="toolbox-tool-copy">
-        <strong>${esc(MODULE_NAME)}</strong>
-        <small>${esc(MODULE_HINT)}</small>
-      </span>
-      <span class="toolbox-open-link">打开工具${icon('arrow', 16)}</span>
-    </button>`;
-  element.addEventListener('click', () => ctxIn.openDetail?.());
-  return element;
-}
+/* ---------- mount ---------- */
 
 export default {
   id: 'procedures',
   apiVersion: 2,
 
+  // 身份页内容型模块：添加后直接渲染内容（事项库），不用启动卡二次点击。
   render(context) {
-    ctx = context;
-    return launcher(context);
-  },
-
-  renderDetail(context) {
     ctx = context;
     const element = document.createElement('article');
     element.className = 'proc-page';
@@ -278,7 +258,7 @@ function renderLibrary() {
     ? `<div class="proc-library-actions">${actions}</div>`
     : `<header class="proc-head">
         <div class="proc-head-copy">
-          <span class="proc-eyebrow">${icon('spark', 14)} 工作台工具</span>
+          <span class="proc-eyebrow">${icon('spark', 14)} 办事清单</span>
           <h1>${esc(MODULE_NAME)}</h1>
           <p>先把流程整理清楚，真到办理那天就照着清单走。每次保存都会留一个版本。</p>
         </div>
