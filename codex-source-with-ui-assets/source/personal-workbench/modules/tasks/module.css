@@ -640,8 +640,15 @@ a.task-attach-chip:hover { background: var(--hover, rgba(249, 151, 50, .14)); bo
 .task-attach-chip-x:hover { color: var(--danger, #c65a45); }
 .module-task-attach { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .module-task-attach .task-attach-chip { max-width: 200px; }
+.task-attach-btn svg { width: 15px; height: 15px; flex: none; display: block; }
+.task-attach-chip svg { width: 13px; height: 13px; flex: none; display: block; }
+.task-attach-chip-x { display: inline-flex; align-items: center; }
+.task-attach-chip-x svg { width: 12px; height: 12px; display: block; }
 @media (max-width: 640px) {
   .task-attach-btn { min-height: 40px; font-size: 14px; }
   .task-attach-chip { max-width: 160px; font-size: 13px; padding: 5px 10px; }
   .task-attach-chip-x { font-size: 16px; padding: 0 4px; }
+  .task-attach-btn svg { width: 16px; height: 16px; }
+  .task-attach-chip svg { width: 14px; height: 14px; }
+  .task-attach-chip-x svg { width: 14px; height: 14px; }
 }

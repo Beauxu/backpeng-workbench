@@ -208,8 +208,8 @@ export default {
         <div class="task-attach" data-tt-attach>
           <div class="task-attach-chips" data-tt-attach-list></div>
           <div class="task-attach-actions">
-            <button type="button" class="task-attach-btn" data-tt-add-link>🔗 链接</button>
-            <label class="task-attach-btn task-attach-file">📎 文件<input type="file" data-tt-file hidden></label>
+            <button type="button" class="task-attach-btn" data-tt-add-link>${ctx.icon('shortcuts')} 链接</button>
+            <label class="task-attach-btn task-attach-file">${ctx.icon('paperclip')} 文件<input type="file" data-tt-file hidden></label>
           </div>
           <div class="task-attach-linkrow" data-tt-link-row hidden>
             <input class="module-input" type="url" name="attach_url" placeholder="https://…" autocomplete="off">
@@ -263,9 +263,9 @@ export default {
       if (!attachList) return;
       attachList.innerHTML = pendingAttachments.map((a, i) => {
         const label = a.type === 'link' ? (a.label || a.url) : a.name;
-        const icon = a.type === 'link' ? '🔗' : '📎';
+        const icon = ctx.icon(a.type === 'link' ? 'shortcuts' : 'paperclip');
         const tip = a.type === 'link' ? a.url : a.name;
-        return `<span class="task-attach-chip ${a.type === 'link' ? 'is-link' : 'is-file'}" title="${ctx.escape(tip)}"><span aria-hidden="true">${icon}</span><span class="task-attach-chip-name">${ctx.escape(label)}</span><button type="button" class="task-attach-chip-x" data-tt-attach-remove="${i}" aria-label="移除附件">×</button></span>`;
+        return `<span class="task-attach-chip ${a.type === 'link' ? 'is-link' : 'is-file'}" title="${ctx.escape(tip)}">${icon}<span class="task-attach-chip-name">${ctx.escape(label)}</span><button type="button" class="task-attach-chip-x" data-tt-attach-remove="${i}" aria-label="移除附件">${ctx.icon('close')}</button></span>`;
       }).join('');
     }
 
@@ -615,10 +615,10 @@ export default {
           : '';
         const attachChips = (Array.isArray(task.attachments) ? task.attachments : []).map((a) => {
           if (a.type === 'link') {
-            return `<a class="task-attach-chip is-link" href="${ctx.escape(a.url)}" target="_blank" rel="noopener noreferrer" title="${ctx.escape(a.url)}"><span aria-hidden="true">🔗</span><span class="task-attach-chip-name">${ctx.escape(a.label || a.url)}</span></a>`;
+            return `<a class="task-attach-chip is-link" href="${ctx.escape(a.url)}" target="_blank" rel="noopener noreferrer" title="${ctx.escape(a.url)}">${ctx.icon('shortcuts')}<span class="task-attach-chip-name">${ctx.escape(a.label || a.url)}</span></a>`;
           }
           const kb = Math.max(1, Math.round((Number(a.size) || 0) / 1024));
-          return `<a class="task-attach-chip is-file" href="/api/tasks/attachment/${ctx.escape(a.id)}" download="${ctx.escape(a.name)}" title="${ctx.escape(a.name)}（${kb} KB）"><span aria-hidden="true">📎</span><span class="task-attach-chip-name">${ctx.escape(a.name)}</span></a>`;
+          return `<a class="task-attach-chip is-file" href="/api/tasks/attachment/${ctx.escape(a.id)}" download="${ctx.escape(a.name)}" title="${ctx.escape(a.name)}（${kb} KB）">${ctx.icon('paperclip')}<span class="task-attach-chip-name">${ctx.escape(a.name)}</span></a>`;
         }).join('');
         return `<div class="module-task-row ${done ? 'is-done' : ''} ${idle ? 'is-idle' : ''}" data-task-id="${Number(task.id)}">
           <button class="task-check ${done ? 'checked' : ''}" type="button" data-tt-toggle aria-label="${done ? '标记为未完成' : '标记为完成'}">${done ? '✓' : ''}</button>
