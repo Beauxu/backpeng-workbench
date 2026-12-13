@@ -747,11 +747,37 @@ def update_run(conn: sqlite3.Connection, run_id: Any, data: dict[str, Any]) -> d
     row = _run_row(conn, run_id)
     if not isinstance(data, dict):
         raise ProcedureValidationError("请求格式不正确。")
+    now = _now()
+    requested_version = data.get("version_no")
+    if requested_version not in (None, ""):
+        try:
+            requested_version = int(requested_version)
+        except (TypeError, ValueError):
+            raise ProcedureValidationError("流程版本号不正确。")
+        target = _version_snapshot(conn, row["guide_id"], requested_version)
+        if not target:
+            raise ProcedureNotFound("这一版流程不存在。")
+        target_ids = {str(step.get("id")) for step in target["steps"]}
+        try:
+            walked = json.loads(row["path_json"] or "[]")
+        except (TypeError, ValueError):
+            walked = []
+        if any(str(step_id) not in target_ids for step_id in walked):
+            raise ProcedureValidationError("新版本缺少本次已走过的步骤，无法切换。")
+        recorded = conn.execute(
+            "SELECT step_id FROM procedure_run_steps WHERE run_id=?", (row["id"],)
+        ).fetchall()
+        if any(str(item["step_id"]) not in target_ids for item in recorded):
+            raise ProcedureValidationError("新版本缺少本次已记录的步骤，无法切换。")
+        conn.execute(
+            "UPDATE procedure_runs SET version_no=?,version_id=?,updated_at=? WHERE id=?",
+            (requested_version, target["id"], now, row["id"]),
+        )
+        row = _run_row(conn, run_id)
     version = _version_snapshot(conn, row["guide_id"], row["version_no"])
     if not version:
         raise ProcedureNotFound("这一版流程不存在。")
     valid_ids = {str(step.get("id")) for step in version["steps"]}
-    now = _now()
     status = data.get("status")
     if status is not None:
         if status not in {"active", "completed", "cancelled"}:

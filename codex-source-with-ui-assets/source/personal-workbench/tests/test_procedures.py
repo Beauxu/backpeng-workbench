@@ -139,6 +139,55 @@ class ProcedureServiceTests(unittest.TestCase):
         with self.assertRaises(procedures.ProcedureValidationError):
             procedures.create_guide(self.db, bad)
 
+    def test_run_switches_to_new_version_mid_run(self):
+        category = procedures.create_category(self.db, {"name": "办理中加分支"})["category"]
+        created = procedures.create_guide(self.db, guide_payload(category["id"]))
+        guide_id = created["guide"]["id"]
+        run = procedures.start_run(self.db, guide_id, {})["run"]
+        procedures.update_run(self.db, run["id"], {
+            "path": ["step-1"],
+            "steps": [{"step_id": "step-1", "done": True, "note": "已带齐"}],
+        })
+        payload = guide_payload(category["id"])
+        payload["base_version"] = 1
+        payload["steps"][0]["branches"] = [
+            {"id": "b-new", "label": "只收现金", "hint": "带零钱", "target_id": "step-3"}
+        ]
+        payload["steps"].append({
+            "id": "step-3", "title": "去取现金", "description": "", "materials": [],
+            "tips": [], "duration_minutes": 0, "next_id": "step-2", "branches": [],
+        })
+        saved = procedures.update_guide(self.db, guide_id, payload)
+        self.assertEqual(saved["guide"]["current_version_no"], 2)
+        switched = procedures.update_run(self.db, run["id"], {"version_no": 2})["run"]
+        self.assertEqual(switched["version_no"], 2)
+        self.assertEqual(switched["path"], ["step-1"])
+        self.assertEqual(switched["total_steps"], 1)
+        self.assertEqual(len(switched["version"]["steps"]), 3)
+        states = {item["step_id"]: item for item in switched["steps"]}
+        self.assertTrue(states["step-1"]["done"])
+        self.assertEqual(states["step-1"]["note"], "已带齐")
+        branches = switched["version"]["steps"][0]["branches"]
+        self.assertEqual(branches[0]["label"], "只收现金")
+        self.assertEqual(branches[0]["target_id"], "step-3")
+
+    def test_run_version_switch_rejects_missing_walked_step(self):
+        category = procedures.create_category(self.db, {"name": "切版本保护"})["category"]
+        created = procedures.create_guide(self.db, guide_payload(category["id"]))
+        guide_id = created["guide"]["id"]
+        run = procedures.start_run(self.db, guide_id, {})["run"]
+        procedures.update_run(self.db, run["id"], {
+            "path": ["step-1"], "steps": [{"step_id": "step-1", "done": True}],
+        })
+        payload = guide_payload(category["id"])
+        payload["base_version"] = 1
+        payload["attachments"] = []
+        payload["steps"][0]["id"] = "step-renamed"
+        procedures.update_guide(self.db, guide_id, payload)
+        with self.assertRaises(procedures.ProcedureValidationError):
+            procedures.update_run(self.db, run["id"], {"version_no": 2})
+        self.assertEqual(procedures.get_run(self.db, run["id"])["run"]["version_no"], 1)
+
     def test_start_run_returns_existing_active(self):
         category = procedures.create_category(self.db, {"name": "出入境"})["category"]
         guide_id = procedures.create_guide(self.db, guide_payload(category["id"]))["guide"]["id"]

@@ -1147,15 +1147,19 @@ function renderWizardRun() {
             </aside>
           </div>
 
-          ${(step.branches || []).length ? `<section class="proc-wizard-branches">
-            <div class="proc-wizard-branches-head"><span>${icon('link', 16)} 选择你遇到的情况</span><p>点一下，直接跳到对应步骤；没有命中就走默认下一步。</p></div>
-            <div class="proc-wizard-branch-grid">
+          <section class="proc-wizard-branches">
+            <div class="proc-wizard-branches-head">
+              <span>${icon('link', 16)} 选择你遇到的情况</span>
+              <p>点一下，直接跳到对应步骤；没有命中就走默认下一步。</p>
+              <button type="button" class="proc-btn ghost small proc-wizard-add-branch" data-proc-action="wizard-add-branch">${icon('plus', 14)} 添加分支</button>
+            </div>
+            ${(step.branches || []).length ? `<div class="proc-wizard-branch-grid">
               ${(step.branches || []).map((branch) => `<button type="button" class="proc-wizard-branch" data-wizard-branch="${esc(branch.id)}">
                 <span class="proc-wizard-branch-copy"><b>${esc(branch.label)}</b>${branch.hint ? `<small>${esc(branch.hint)}</small>` : ''}</span>
                 <span class="proc-wizard-branch-target">${esc(wizardTargetLabel(branch.target_id))} ${icon('arrow', 14)}</span>
               </button>`).join('')}
-            </div>
-          </section>` : ''}
+            </div>` : `<p class="proc-wizard-branch-empty">这一步还没有分支。遇到新情况？点「添加分支」补一条，保存后立即用于本次办理。</p>`}
+          </section>
 
           <div class="proc-wizard-actions">
             <button type="button" class="proc-btn ghost" data-wizard-back ${state.wizardTrail.length ? '' : 'disabled'}>${icon('back', 15)} 上一步</button>
@@ -1167,6 +1171,132 @@ function renderWizardRun() {
         </div>
       </section>
     </div>`;
+}
+
+/* ---------- 办理时补充分支 ---------- */
+
+async function openWizardBranch() {
+  const step = currentWizardStep();
+  const run = state.run;
+  if (!step || !run?.version) return;
+  const others = (run.version.steps || []).filter((item) => item.id !== step.id);
+  const content = `
+    ${modalHead('添加分支', `在「${esc(step.title)}」这一步补充一种情况：保存后立即用于本次办理，也会永久留在事项里。`)}
+    <form class="proc-wizard-branch-form" data-wizard-branch-form>
+      <label class="proc-field"><span>情况名称 <small>必填</small></span>
+        <input type="text" name="label" maxlength="40" placeholder="例如：只收现金 / 材料不齐" autocomplete="off" required></label>
+      <label class="proc-field"><span>提示 <small>选填</small></span>
+        <input type="text" name="hint" maxlength="80" placeholder="例如：窗口只收现金，记得带零钱" autocomplete="off"></label>
+      <label class="proc-field"><span>办完这种情况，去哪一步</span>
+        <select name="target_id">
+          ${others.map((item) => `<option value="${esc(item.id)}">${esc(item.title)}</option>`).join('')}
+          <option value="__new__">＋ 新建分支步骤（办完自动回到原下一步）</option>
+        </select></label>
+      <div class="proc-wizard-branch-new" data-new-step-fields hidden>
+        <label class="proc-field"><span>新步骤标题 <small>必填</small></span>
+          <input type="text" name="new_title" maxlength="60" placeholder="例如：去旁边银行取现金" autocomplete="off"></label>
+        <label class="proc-field"><span>新步骤说明 <small>选填</small></span>
+          <textarea name="new_desc" rows="2" maxlength="500" placeholder="补充这一步怎么做"></textarea></label>
+      </div>
+      <p class="proc-modal-status" data-wizard-branch-status></p>
+      <div class="proc-modal-footer">
+        <button type="button" class="proc-btn ghost" data-modal-close>取消</button>
+        <button type="submit" class="proc-btn primary" data-wizard-branch-save>${icon('plus', 15)} 保存并用于本次</button>
+      </div>
+    </form>`;
+  const handle = openModal(content);
+  const form = handle.el.querySelector('[data-wizard-branch-form]');
+  const status = handle.el.querySelector('[data-wizard-branch-status]');
+  const newFields = handle.el.querySelector('[data-new-step-fields]');
+  const targetSelect = form.querySelector('[name="target_id"]');
+  const syncNew = () => { newFields.hidden = targetSelect.value !== '__new__'; };
+  targetSelect.addEventListener('change', syncNew);
+  syncNew();
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const label = form.querySelector('[name="label"]').value.trim();
+    const hint = form.querySelector('[name="hint"]').value.trim();
+    const target = targetSelect.value;
+    const newTitle = form.querySelector('[name="new_title"]').value.trim();
+    const newDesc = form.querySelector('[name="new_desc"]').value.trim();
+    const fail = (message) => { status.textContent = message; status.dataset.kind = 'error'; };
+    if (!label) return fail('先填情况名称。');
+    if (target === '__new__' && !newTitle) return fail('先填新步骤标题。');
+    const saveBtn = form.querySelector('[data-wizard-branch-save]');
+    saveBtn.disabled = true;
+    status.textContent = '正在保存…';
+    status.dataset.kind = '';
+    try {
+      await saveWizardBranch({ stepId: step.id, label, hint, target, newTitle, newDesc });
+      closeModal();
+      toast('分支已添加，本次办理立即可用', 'success');
+    } catch (error) {
+      fail(error.message);
+      saveBtn.disabled = false;
+    }
+  });
+}
+
+async function saveWizardBranch({ stepId, label, hint, target, newTitle, newDesc }) {
+  const run = state.run;
+  const guideId = run.guide_id;
+  const detail = await api(`/api/procedures/${guideId}`);
+  const guide = detail.guide;
+  const current = detail.current;
+  if (!guide || !current) throw new Error('事项内容加载失败。');
+  const steps = (current.steps || []).map((item) => ({
+    ...item,
+    materials: [...(item.materials || [])],
+    tips: [...(item.tips || [])],
+    branches: (item.branches || []).map((branch) => ({ ...branch })),
+  }));
+  const index = steps.findIndex((item) => item.id === stepId);
+  if (index < 0) throw new Error('当前步骤在最新流程里已不存在，请到编辑器补充分支。');
+  const step = steps[index];
+  let targetId = target;
+  if (target === '__new__') {
+    const inheritedNext = defaultNextId(step, index, { steps });
+    const fresh = newStep();
+    fresh.title = newTitle;
+    fresh.description = newDesc || '';
+    fresh.next_id = inheritedNext;
+    if (!step.next_id) step.next_id = inheritedNext;
+    steps.splice(index + 1, 0, fresh);
+    targetId = fresh.id;
+  }
+  if (!step.branches) step.branches = [];
+  step.branches.push({ ...newBranch(targetId), label, hint: hint || '' });
+  const payload = {
+    category_id: Number(guide.category_id),
+    title: current.title,
+    summary: current.summary || '',
+    source_url: current.source_url || '',
+    steps: steps.map((item) => ({
+      id: item.id,
+      title: item.title,
+      description: item.description || '',
+      materials: item.materials || [],
+      tips: item.tips || [],
+      duration_minutes: Number(item.duration_minutes) || 0,
+      next_id: item.next_id || '',
+      branches: (item.branches || []).map((branch) => ({
+        id: branch.id, label: branch.label, hint: branch.hint || '', target_id: branch.target_id,
+      })),
+    })),
+    attachments: (current.attachments || []).filter((item) => item.url).map((item) => ({
+      step_id: item.step_id || '', url: item.url, caption: item.caption || '',
+    })),
+    change_note: '办理时补充分支',
+    base_version: guide.current_version_no,
+  };
+  const saved = await api(`/api/procedures/${guideId}`, { method: 'PUT', body: JSON.stringify(payload) });
+  const newVersion = saved.guide?.current_version_no;
+  if (!newVersion) throw new Error('保存后未返回新版本号。');
+  const updated = await api(`/api/procedure-runs/${run.id}`, { method: 'PUT', body: JSON.stringify({ version_no: newVersion }) });
+  state.run = updated.run;
+  state.wizardStepId = stepId;
+  state.wizardFinished = false;
+  renderRun();
 }
 
 function renderRun() {
@@ -1195,6 +1325,10 @@ function renderRun() {
       <div class="proc-detail-top">
         <button type="button" class="proc-back" data-proc-action="back-detail">${icon('back', 16)} ${esc(run.title)}</button>
         <div class="proc-detail-actions">
+          <div class="proc-mode-switch" role="tablist" aria-label="办理视图">
+            <button type="button" data-run-mode="wizard">逐步引导</button>
+            <button type="button" class="active" data-run-mode="list">清单</button>
+          </div>
           <span class="proc-save-status" data-run-save></span>
           ${active ? `<button type="button" class="proc-btn ghost small" data-proc-action="cancel-run">取消本次</button>` : ''}
         </div>
@@ -1702,6 +1836,7 @@ function onClick(event) {
     else if (action === 'add-step') { collectDraftFromDOM(); state.draft.steps.push(newStep()); renderEditor(); }
     else if (action === 'add-branch') addBranch(actionEl.dataset.stepId);
     else if (action === 'add-branch-step') addBranchStep(actionEl.dataset.stepId);
+    else if (action === 'wizard-add-branch') openWizardBranch();
     else if (action === 'remove-branch') removeBranch(actionEl.dataset.stepId, actionEl.dataset.branchId);
     else if (action === 'remove-step') removeStep(actionEl);
     else if (action === 'move-step') moveStep(actionEl);
