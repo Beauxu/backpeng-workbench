@@ -17,6 +17,7 @@ from typing import Any
 DEFAULT_CATEGORY = "未分类"
 MAX_STEPS = 60
 MAX_ATTACHMENTS = 120
+MAX_BRANCHES = 20
 STEP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,48}$")
 
 SCHEMA = """
@@ -73,6 +74,7 @@ CREATE TABLE IF NOT EXISTS procedure_runs (
     title TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'cancelled')),
     note TEXT NOT NULL DEFAULT '',
+    path_json TEXT NOT NULL DEFAULT '[]',
     started_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     completed_at TEXT
@@ -110,6 +112,9 @@ def _now() -> str:
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    run_columns = {row[1] for row in conn.execute("PRAGMA table_info(procedure_runs)")}
+    if "path_json" not in run_columns:
+        conn.execute("ALTER TABLE procedure_runs ADD COLUMN path_json TEXT NOT NULL DEFAULT '[]'")
     if conn.execute("SELECT COUNT(*) FROM procedure_categories").fetchone()[0] == 0:
         now = _now()
         conn.execute(
@@ -229,7 +234,46 @@ def _build_content(data: dict[str, Any]) -> dict[str, Any]:
             "materials": _lines(raw.get("materials"), f"第 {index + 1} 个步骤材料", 30, 120),
             "tips": _lines(raw.get("tips"), f"第 {index + 1} 个步骤提醒", 30, 240),
             "duration_minutes": duration,
+            "next_id": "",
+            "branches": [],
         })
+    branch_ids: set[str] = set()
+    for index, raw in enumerate(raw_steps):
+        step = steps[index]
+        next_id = _text(raw.get("next_id"), f"第 {index + 1} 个步骤的下一步", 48)
+        if next_id:
+            if next_id not in used_ids:
+                raise ProcedureValidationError(f"第 {index + 1} 个步骤的下一步不存在。")
+            if next_id == step["id"]:
+                raise ProcedureValidationError("步骤不能把下一步指向自己。")
+        step["next_id"] = next_id
+        raw_branches = raw.get("branches") or []
+        if not isinstance(raw_branches, list):
+            raise ProcedureValidationError(f"第 {index + 1} 个步骤的分支格式不正确。")
+        if len(raw_branches) > MAX_BRANCHES:
+            raise ProcedureValidationError(f"每个步骤最多 {MAX_BRANCHES} 个分支。")
+        for branch_index, branch in enumerate(raw_branches):
+            if not isinstance(branch, dict):
+                raise ProcedureValidationError(f"第 {index + 1} 个步骤的第 {branch_index + 1} 个分支格式不正确。")
+            branch_id = _text(branch.get("id"), "分支标识", 48)
+            if not branch_id:
+                branch_id = "b_" + secrets.token_hex(6)
+            if not STEP_ID_RE.fullmatch(branch_id):
+                raise ProcedureValidationError("分支标识不合法。")
+            if branch_id in branch_ids:
+                raise ProcedureValidationError("分支标识重复，请重新打开编辑。")
+            branch_ids.add(branch_id)
+            target_id = _text(branch.get("target_id") or branch.get("target"), f"第 {index + 1} 个步骤的分支去向", 48, required=True)
+            if target_id not in used_ids:
+                raise ProcedureValidationError(f"第 {index + 1} 个步骤有分支指向了不存在的步骤。")
+            if target_id == step["id"]:
+                raise ProcedureValidationError("分支不能指向当前步骤自己。")
+            step["branches"].append({
+                "id": branch_id,
+                "label": _text(branch.get("label") or branch.get("title"), f"第 {index + 1} 个步骤的分支名称", 80, required=True),
+                "hint": _text(branch.get("hint") or branch.get("condition"), f"第 {index + 1} 个步骤的分支说明", 300),
+                "target_id": target_id,
+            })
     raw_attachments = data.get("attachments") or []
     if not isinstance(raw_attachments, list):
         raise ProcedureValidationError("附件格式不正确。")
@@ -593,6 +637,19 @@ def _run_summary(conn: sqlite3.Connection, row) -> dict[str, Any]:
             step_ids = [str(step.get("id")) for step in json.loads(version["steps_json"] or "[]") if step.get("id")]
         except (TypeError, ValueError):
             pass
+    path_ids: list[str] = []
+    try:
+        raw_path = json.loads(row["path_json"] or "[]") if "path_json" in row.keys() else []
+        seen_path: set[str] = set()
+        for item in raw_path if isinstance(raw_path, list) else []:
+            step_id = str(item)
+            if step_id in step_ids and step_id not in seen_path:
+                path_ids.append(step_id)
+                seen_path.add(step_id)
+    except (TypeError, ValueError):
+        path_ids = []
+    if path_ids:
+        step_ids = path_ids
     states = {
         state["step_id"]: state for state in conn.execute(
             "SELECT step_id,done,note,updated_at FROM procedure_run_steps WHERE run_id=?",
@@ -615,6 +672,7 @@ def _run_summary(conn: sqlite3.Connection, row) -> dict[str, Any]:
         "total_steps": total,
         "done_steps": done_count,
         "progress": round(done_count * 100 / total) if total else 0,
+        "path": path_ids,
         "steps": [
             {
                 "step_id": step_id,
@@ -701,6 +759,21 @@ def update_run(conn: sqlite3.Connection, run_id: Any, data: dict[str, Any]) -> d
     note = data.get("note")
     if note is not None:
         note = _text(note, "办理备注", 2000)
+    path = data.get("path")
+    if path is not None:
+        if not isinstance(path, list):
+            raise ProcedureValidationError("办理路径格式不正确。")
+        clean_path: list[str] = []
+        for item in path:
+            step_id = str(item)
+            if step_id not in valid_ids:
+                raise ProcedureValidationError("办理路径里含有未知步骤。")
+            if step_id not in clean_path:
+                clean_path.append(step_id)
+        conn.execute(
+            "UPDATE procedure_runs SET path_json=?,updated_at=? WHERE id=?",
+            (json.dumps(clean_path, ensure_ascii=False, separators=(",", ":")), now, row["id"]),
+        )
     steps = data.get("steps")
     if steps is not None:
         if not isinstance(steps, list):

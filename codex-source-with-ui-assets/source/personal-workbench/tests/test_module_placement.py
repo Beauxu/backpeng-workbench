@@ -15,7 +15,7 @@ EXPECTED = {
     'notes': ['overview', 'identity'],
     'options-builder': ['identity'],
     'plans': ['overview'],
-    'procedures': ['toolbox'],
+    'procedures': ['identity'],
     'progress': ['identity'],
     'remittance': ['toolbox'],
     'shifts': ['identity'],
@@ -106,10 +106,15 @@ class PlacementTests(unittest.TestCase):
     def test_toolbox_contains_only_tools(self):
         cards = {item['key']: item for item in cs.registered_cards('toolbox', 'admin')}
         self.assertIn('remittance', cards)
-        self.assertIn('procedures', cards)
+        self.assertNotIn('procedures', cards)
         self.assertNotIn('x-feed', cards)
         self.assertNotIn('notes', cards)
         self.assertNotIn('mail', cards)
+
+    def test_identity_contains_procedures(self):
+        cards = {item['key']: item for item in cs.registered_cards('identity', 'admin')}
+        self.assertIn('procedures', cards)
+        self.assertEqual(cards['procedures']['placement'], ['identity'])
 
 
 if __name__ == '__main__':

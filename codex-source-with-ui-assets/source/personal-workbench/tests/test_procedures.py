@@ -90,6 +90,55 @@ class ProcedureServiceTests(unittest.TestCase):
         self.assertEqual(result["progress"], 100)
         self.assertEqual(result["steps"][0]["note"], "已带齐")
 
+    def test_branch_graph_roundtrip_and_run_path(self):
+        category = procedures.create_category(self.db, {"name": "分支"})["category"]
+        payload = guide_payload(category["id"])
+        payload["steps"].append({
+            "id": "step-3",
+            "title": "共同后续",
+            "description": "两条路径汇合到这里",
+            "materials": [],
+            "tips": [],
+            "duration_minutes": 0,
+            "next_id": "",
+            "branches": [],
+        })
+        payload["steps"][0]["next_id"] = "step-2"
+        payload["steps"][0]["branches"] = [{
+            "id": "branch-a",
+            "label": "一方是港澳台居民",
+            "hint": "证件类型不同",
+            "target_id": "step-3",
+        }]
+        payload["steps"][2]["branches"] = [{
+            "id": "branch-b",
+            "label": "需要补材料",
+            "target_id": "step-2",
+        }]
+        created = procedures.create_guide(self.db, payload)
+        steps = created["current"]["steps"]
+        self.assertEqual(steps[0]["next_id"], "step-2")
+        self.assertEqual(steps[0]["branches"][0]["target_id"], "step-3")
+        self.assertEqual(steps[2]["branches"][0]["target_id"], "step-2")
+
+        run = procedures.start_run(self.db, created["guide"]["id"], {})["run"]
+        self.assertEqual(run["total_steps"], 3)
+        partial = procedures.update_run(self.db, run["id"], {"path": ["step-1", "step-3"]})["run"]
+        self.assertEqual(partial["total_steps"], 2)
+        self.assertEqual(partial["path"], ["step-1", "step-3"])
+        full = procedures.update_run(self.db, run["id"], {
+            "path": ["step-1", "step-3", "step-2"],
+            "steps": [{"step_id": "step-1", "done": True}, {"step_id": "step-3", "done": True}],
+        })["run"]
+        self.assertEqual(full["total_steps"], 3)
+        self.assertEqual(full["done_steps"], 2)
+        self.assertEqual(full["progress"], 67)
+
+        bad = guide_payload(category["id"])
+        bad["steps"][0]["branches"] = [{"label": "坏分支", "target_id": "missing"}]
+        with self.assertRaises(procedures.ProcedureValidationError):
+            procedures.create_guide(self.db, bad)
+
     def test_start_run_returns_existing_active(self):
         category = procedures.create_category(self.db, {"name": "出入境"})["category"]
         guide_id = procedures.create_guide(self.db, guide_payload(category["id"]))["guide"]["id"]

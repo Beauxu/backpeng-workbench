@@ -48,6 +48,11 @@ const state = {
   detail: null,
   run: null,
   draft: null,
+  runMode: 'wizard',
+  wizardStepId: null,
+  wizardTrail: [],
+  wizardBusy: false,
+  wizardFinished: false,
   runSaveChain: Promise.resolve(),
   runSaveTimer: 0,
 };
@@ -90,7 +95,32 @@ function newStep() {
     materials: [],
     tips: [],
     duration_minutes: 0,
+    next_id: '',
+    branches: [],
   };
+}
+
+function newBranch(targetId = '') {
+  return {
+    id: 'b_' + (globalThis.crypto?.randomUUID?.().replace(/-/g, '').slice(0, 16) || Math.random().toString(36).slice(2, 14)),
+    label: '新分支',
+    hint: '',
+    target_id: targetId,
+  };
+}
+
+function defaultNextId(step, index, draft) {
+  if (step.next_id) return step.next_id;
+  return draft.steps[index + 1]?.id || '';
+}
+
+function stepOptionsMarkup(currentId, selectedId, draft) {
+  return draft.steps
+    .filter((step) => step.id !== currentId)
+    .map((step) => {
+      const index = draft.steps.findIndex((item) => item.id === step.id);
+      return `<option value="${esc(step.id)}" ${step.id === selectedId ? 'selected' : ''}>${String(index + 1).padStart(2, '0')} · ${esc(step.title || '未命名步骤')}</option>`;
+    }).join('');
 }
 
 function isValidHttps(value) {
@@ -489,8 +519,17 @@ function stepMarkup(step, index, attachments) {
         <ul>${step.tips.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
       </div>` : ''}
       ${shots.length ? `<div class="proc-shot-grid">${shots.map(shotMarkup).join('')}</div>` : ''}
+      ${(step.branches || []).length ? `<div class="proc-branch-preview">
+        <strong>${icon('link', 14)} 遇到不同情况</strong>
+        <div>${(step.branches || []).map((branch) => `<span class="proc-branch-chip">${esc(branch.label)}${branch.hint ? ` · ${esc(branch.hint)}` : ''} <b>→ ${esc(branchTargetTitle(branch.target_id, attachments))}</b></span>`).join('')}</div>
+      </div>` : ''}
     </div>
   </article>`;
+}
+
+function branchTargetTitle(stepId, attachments) {
+  const steps = state.detail?.current?.steps || [];
+  return steps.find((step) => step.id === stepId)?.title || '未连接步骤';
 }
 
 function shotMarkup(shot) {
@@ -675,6 +714,31 @@ function editStepMarkup(step, index, draft) {
       </div>
     </div>
     ${draftAttachmentsMarkup(draft, step.id)}
+    <div class="proc-flow-editor">
+      <div class="proc-flow-editor-head">
+        <div><strong>${icon('link', 15)} 分支与下一步</strong><span>遇到不同情况时，让这一步跳到对应节点；后面的公共步骤不用重复做。</span></div>
+        <div class="proc-flow-actions">
+          <button type="button" class="proc-btn ghost small" data-proc-action="add-branch" data-step-id="${esc(step.id)}">${icon('plus', 14)} 连接分支</button>
+          <button type="button" class="proc-btn ghost small" data-proc-action="add-branch-step" data-step-id="${esc(step.id)}">${icon('spark', 14)} 新建分支步骤</button>
+        </div>
+      </div>
+      <label class="proc-field proc-flow-next">
+        <span>默认下一步 <small>不选则按列表顺序</small></span>
+        <select data-field="next_id">
+          <option value="">按顺序：${esc(draft.steps[index + 1]?.title || '结束本次办理')}</option>
+          ${stepOptionsMarkup(step.id, step.next_id || '', draft)}
+        </select>
+      </label>
+      ${(step.branches || []).length ? `<div class="proc-branch-list">
+        ${(step.branches || []).map((branch, branchIndex) => `<div class="proc-branch-row" data-branch-row data-branch-id="${esc(branch.id)}">
+          <div class="proc-branch-number">${String(branchIndex + 1).padStart(2, '0')}</div>
+          <label class="proc-field"><span>情况名称</span><input type="text" data-branch-field="label" value="${esc(branch.label)}" maxlength="80" placeholder="例如：一方是港澳台居民"></label>
+          <label class="proc-field"><span>补充说明 <small>选填</small></span><input type="text" data-branch-field="hint" value="${esc(branch.hint || '')}" maxlength="300" placeholder="出现这个情况时怎么判断"></label>
+          <label class="proc-field"><span>跳到</span><select data-branch-field="target_id">${stepOptionsMarkup(step.id, branch.target_id, draft)}</select></label>
+          <button type="button" class="proc-icon-btn danger" data-proc-action="remove-branch" data-step-id="${esc(step.id)}" data-branch-id="${esc(branch.id)}" aria-label="删除这个分支">${icon('trash', 15)}</button>
+        </div>`).join('')}
+      </div>` : `<p class="proc-flow-empty">还没有分支。遇到“如果…就…”的情况时，加一个分支；以后在引导模式里点它就会跳到对应步骤。</p>`}
+    </div>
   </section>`;
 }
 
@@ -706,6 +770,16 @@ function collectDraftFromDOM() {
   const attachments = [];
   root.querySelectorAll('[data-edit-step]').forEach((section) => {
     const value = (name) => section.querySelector(`[data-field="${name}"]`)?.value || '';
+    const branches = [];
+    section.querySelectorAll('[data-branch-row]').forEach((row) => {
+      const branchValue = (name) => row.querySelector(`[data-branch-field="${name}"]`)?.value || '';
+      branches.push({
+        id: row.dataset.branchId,
+        label: branchValue('label').trim(),
+        hint: branchValue('hint').trim(),
+        target_id: branchValue('target_id'),
+      });
+    });
     steps.push({
       id: section.dataset.stepId,
       title: value('title').trim(),
@@ -713,6 +787,8 @@ function collectDraftFromDOM() {
       materials: splitLines(value('materials')),
       tips: splitLines(value('tips')),
       duration_minutes: Number(value('duration_minutes')) || 0,
+      next_id: value('next_id'),
+      branches,
     });
   });
   root.querySelectorAll('[data-attachment-row]').forEach((row) => {
@@ -749,6 +825,10 @@ async function saveDraft() {
   if (!draft.steps.length) return fail('至少保留一个步骤。');
   for (const [index, step] of draft.steps.entries()) {
     if (!step.title.trim()) return fail(`第 ${index + 1} 步还没有标题。`);
+    for (const [branchIndex, branch] of (step.branches || []).entries()) {
+      if (!branch.label.trim()) return fail(`第 ${index + 1} 步的第 ${branchIndex + 1} 个分支还没有情况名称。`);
+      if (!branch.target_id) return fail(`第 ${index + 1} 步的第 ${branchIndex + 1} 个分支还没有选择去向。`);
+    }
   }
   if (draft.source_url && !isValidHttps(draft.source_url)) return fail('官方来源只支持 https 地址。');
   for (const attachment of draft.attachments) {
@@ -766,6 +846,13 @@ async function saveDraft() {
       materials: step.materials,
       tips: step.tips,
       duration_minutes: Number(step.duration_minutes) || 0,
+      next_id: step.next_id || '',
+      branches: (step.branches || []).map((branch) => ({
+        id: branch.id,
+        label: branch.label,
+        hint: branch.hint || '',
+        target_id: branch.target_id,
+      })),
     })),
     attachments: draft.attachments.filter((item) => item.url).map((item) => ({
       step_id: item.step_id || '',
@@ -816,6 +903,9 @@ async function startRun() {
     const data = await api(`/api/procedures/${state.detail.guide.id}/runs`, { method: 'POST', body: '{}' });
     state.run = data.run;
     state.view = 'run';
+    state.runMode = 'wizard';
+    initWizard();
+    initWizardPath();
     renderRun();
     if (data.existing) toast('继续上次没办完的记录', 'success');
   } catch (error) {
@@ -843,6 +933,8 @@ async function openRunRecord(id, resume = false) {
       closeModal();
       state.run = run;
       state.view = 'run';
+      state.runMode = 'wizard';
+      initWizard();
       renderRun();
       return;
     }
@@ -853,6 +945,250 @@ async function openRunRecord(id, resume = false) {
   }
 }
 
+function initWizard() {
+  const run = state.run;
+  state.wizardBusy = false;
+  state.wizardFinished = false;
+  const steps = run?.version?.steps || [];
+  if (!steps.length) { state.wizardStepId = null; state.wizardTrail = []; return; }
+  const known = new Set(steps.map((step) => step.id));
+  const path = (run.path || []).filter((id) => known.has(id));
+  if (path.length) {
+    state.wizardStepId = path[path.length - 1];
+    state.wizardTrail = path.slice(0, -1);
+    return;
+  }
+  const states = new Map((run.steps || []).map((item) => [item.step_id, item]));
+  const firstUndone = steps.find((step) => !states.get(step.id)?.done) || steps[0];
+  state.wizardStepId = firstUndone.id;
+  state.wizardTrail = [];
+}
+
+function currentWizardStep() {
+  const steps = state.run?.version?.steps || [];
+  return steps.find((step) => step.id === state.wizardStepId) || null;
+}
+
+function wizardDefaultTarget(step) {
+  const steps = state.run?.version?.steps || [];
+  if (!step) return null;
+  if (step.next_id && steps.some((item) => item.id === step.next_id)) return step.next_id;
+  const index = steps.findIndex((item) => item.id === step.id);
+  return steps[index + 1]?.id || null;
+}
+
+function wizardPathWithCurrent(extraId = null) {
+  const run = state.run;
+  const known = new Set((run?.version?.steps || []).map((step) => step.id));
+  let path = (run?.path || []).filter((id) => known.has(id));
+  if (state.wizardStepId && known.has(state.wizardStepId) && !path.includes(state.wizardStepId)) path.push(state.wizardStepId);
+  if (extraId && known.has(extraId)) {
+    const existing = path.indexOf(extraId);
+    if (existing >= 0) {
+      path = path.slice(0, existing + 1);
+    } else {
+      const current = path.indexOf(state.wizardStepId);
+      if (current >= 0) path = path.slice(0, current + 1);
+      path.push(extraId);
+    }
+  }
+  return path;
+}
+
+function wizardStepIndex(stepId) {
+  return (state.run?.version?.steps || []).findIndex((step) => step.id === stepId);
+}
+
+function wizardTargetLabel(stepId) {
+  const steps = state.run?.version?.steps || [];
+  const step = steps.find((item) => item.id === stepId);
+  if (!step) return '结束本次办理';
+  return `${String(steps.indexOf(step) + 1).padStart(2, '0')} · ${step.title}`;
+}
+
+function initWizardPath() {
+  if (!state.run?.id || state.run.status !== 'active') return;
+  if ((state.run.path || []).length) return;
+  if (!state.wizardStepId) return;
+  const path = [state.wizardStepId];
+  queueRunSave({ path });
+}
+
+async function advanceWizard(targetId) {
+  const step = currentWizardStep();
+  if (!step || state.wizardBusy) return;
+  const note = root.querySelector('[data-run-note]')?.value || '';
+  const path = wizardPathWithCurrent(targetId);
+  const button = root.querySelector('[data-wizard-next]');
+  if (button) button.disabled = true;
+  state.wizardBusy = true;
+  try {
+    await state.runSaveChain.catch(() => {});
+    const data = await api(`/api/procedure-runs/${state.run.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        path,
+        steps: [{ step_id: step.id, done: true, note }],
+      }),
+    });
+    state.run = data.run;
+    state.wizardTrail = targetId ? path.slice(0, -1) : path;
+    state.wizardStepId = targetId || null;
+    state.wizardFinished = !targetId;
+    state.wizardBusy = false;
+    renderRun();
+  } catch (error) {
+    state.wizardBusy = false;
+    if (button) button.disabled = false;
+    toast(error.message, 'error');
+  }
+}
+
+function wizardBack() {
+  if (!state.wizardTrail.length) return;
+  const trail = [...state.wizardTrail];
+  const previous = trail.pop();
+  state.wizardTrail = trail;
+  state.wizardStepId = previous;
+  state.wizardFinished = false;
+  renderRun();
+}
+
+function renderWizardComplete() {
+  const run = state.run;
+  const active = run.status === 'active';
+  const steps = run.version?.steps || [];
+  const path = run.path || [];
+  const pathSteps = path.map((id) => steps.find((step) => step.id === id)).filter(Boolean);
+  root.innerHTML = `
+    <div class="proc-run-page proc-wizard-page">
+      <div class="proc-detail-top">
+        <button type="button" class="proc-back" data-proc-action="back-detail">${icon('back', 16)} ${esc(run.title)}</button>
+        <div class="proc-detail-actions">
+          <div class="proc-mode-switch" role="tablist" aria-label="办理视图">
+            <button type="button" data-run-mode="wizard">逐步引导</button>
+            <button type="button" class="active" data-run-mode="list">清单</button>
+          </div>
+          <span class="proc-save-status" data-run-save></span>
+          ${active ? `<button type="button" class="proc-btn ghost small" data-proc-action="cancel-run">取消本次</button>` : ''}
+        </div>
+      </div>
+      <section class="proc-wizard-complete">
+        <div class="proc-wizard-complete-mark">${icon('checkCircle', 42)}</div>
+        <span class="proc-eyebrow">路径已走完</span>
+        <h1>${run.status === 'completed' ? '这次办理已经完成' : '所有步骤都走完了'}</h1>
+        <p>本次沿着 ${pathSteps.length} 个节点办理，记录会固定保留第 ${run.version_no} 版的内容。</p>
+        <div class="proc-wizard-path">
+          ${pathSteps.map((step) => `<span class="proc-path-chip done">${icon('check', 13)} ${esc(step.title)}</span>`).join('')}
+        </div>
+        ${active ? `<label class="proc-field proc-wizard-final-note"><span>最后记一笔 <small>选填</small></span><textarea data-run-overall rows="3" maxlength="2000" placeholder="例如：窗口只收现金、下次要带复印件">${esc(run.note || '')}</textarea></label>
+        <div class="proc-wizard-actions center">
+          <button type="button" class="proc-btn ghost" data-run-mode="list">查看清单</button>
+          <button type="button" class="proc-btn primary" data-proc-action="finish-run">${icon('checkCircle', 17)} 完成本次办理</button>
+        </div>` : `<div class="proc-wizard-actions center">
+          <button type="button" class="proc-btn primary" data-proc-action="back-detail">返回事项</button>
+          <button type="button" class="proc-btn ghost" data-proc-action="open-runs">查看办理记录</button>
+        </div>`}
+      </section>
+    </div>`;
+}
+
+function renderWizardRun() {
+  const run = state.run;
+  const step = currentWizardStep();
+  if (!step) { renderWizardComplete(); return; }
+  const version = run.version;
+  const active = run.status === 'active';
+  if (!active) { state.runMode = 'list'; renderRun(); return; }
+  const index = wizardStepIndex(step.id);
+  const path = wizardPathWithCurrent();
+  const states = new Map((run.steps || []).map((item) => [item.step_id, item]));
+  const shots = (version.attachments || []).filter((item) => item.step_id === step.id);
+  const stepState = states.get(step.id);
+  const nextTarget = wizardDefaultTarget(step);
+  const doneOnPath = path.filter((id) => states.get(id)?.done).length;
+  const pathSteps = path.map((id) => version.steps.find((item) => item.id === id)).filter(Boolean);
+  root.innerHTML = `
+    <div class="proc-run-page proc-wizard-page">
+      <div class="proc-detail-top">
+        <button type="button" class="proc-back" data-proc-action="back-detail">${icon('back', 16)} ${esc(run.title)}</button>
+        <div class="proc-detail-actions">
+          <div class="proc-mode-switch" role="tablist" aria-label="办理视图">
+            <button type="button" class="active" data-run-mode="wizard">逐步引导</button>
+            <button type="button" data-run-mode="list">清单</button>
+          </div>
+          <span class="proc-save-status" data-run-save></span>
+          <button type="button" class="proc-btn ghost small" data-proc-action="cancel-run">取消本次</button>
+        </div>
+      </div>
+
+      <div class="proc-wizard-rail">
+        <div class="proc-wizard-rail-copy"><span>办理路径</span><b>已完成 ${doneOnPath} 步</b></div>
+        <div class="proc-wizard-rail-line">
+          ${pathSteps.map((item, i) => `<span class="proc-rail-node ${states.get(item.id)?.done ? 'done' : ''} ${item.id === step.id ? 'current' : ''}" ${item.id === step.id ? 'aria-current="step"' : ''} title="${esc(item.title)}">${states.get(item.id)?.done ? icon('check', 11) : String(i + 1).padStart(2, '0')}</span>`).join('')}
+          <span class="proc-rail-node next">${nextTarget ? icon('arrow', 12) : icon('check', 12)}</span>
+        </div>
+      </div>
+
+      <section class="proc-wizard-stage">
+        <div class="proc-wizard-stepno"><span>STEP</span><b>${String(state.wizardTrail.length + 1).padStart(2, '0')}</b><i></i></div>
+        <div class="proc-wizard-content">
+          <div class="proc-wizard-title-row">
+            <div>
+              <span class="proc-eyebrow">${stepState?.done ? '这一步已完成，可回看或继续' : '当前步骤'}</span>
+              <h1>${esc(step.title)}</h1>
+            </div>
+            <div class="proc-wizard-meta">
+              <span>节点 ${String(index + 1).padStart(2, '0')}</span>
+              ${step.duration_minutes ? `<span>${icon('clock', 14)} ${formatMinutes(step.duration_minutes)}</span>` : ''}
+            </div>
+          </div>
+          ${step.description ? `<p class="proc-wizard-desc">${esc(step.description)}</p>` : ''}
+
+          <div class="proc-wizard-columns">
+            <div class="proc-wizard-main ${!step.materials?.length && !step.tips?.length && !shots.length ? 'is-empty' : ''}">
+              ${step.materials?.length ? `<section class="proc-wizard-block materials">
+                <div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('checkCircle', 18)}</span><div><h3>先备齐这些</h3><p>缺一项就先别出门</p></div></div>
+                <ul class="proc-wizard-materials">${step.materials.map((item) => `<li><span>${icon('check', 13)}</span>${esc(item)}</li>`).join('')}</ul>
+              </section>` : ''}
+              ${step.tips?.length ? `<section class="proc-wizard-block tips">
+                <div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('alert', 18)}</span><div><h3>现场提醒</h3><p>容易白跑一趟的地方</p></div></div>
+                <ul class="proc-wizard-tips">${step.tips.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
+              </section>` : ''}
+              ${shots.length ? `<section class="proc-wizard-block"><div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('image', 18)}</span><div><h3>参考图</h3><p>点开可以放大核对</p></div></div><div class="proc-shot-grid">${shots.map(shotMarkup).join('')}</div></section>` : ''}
+              ${!step.materials?.length && !step.tips?.length && !shots.length ? `<section class="proc-wizard-block proc-wizard-empty"><div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('spark', 18)}</span><div><h3>按说明办理即可</h3><p>这一步没有单独列材料和提醒</p></div></div></section>` : ''}
+            </div>
+            <aside class="proc-wizard-side">
+              <section class="proc-wizard-note-card">
+                <div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('edit', 17)}</span><div><h3>这一步的备注</h3><p>现场情况、窗口电话、下次要补的材料</p></div></div>
+                <textarea data-run-note="${esc(step.id)}" maxlength="2000" placeholder="边办边记，完成本步时会一起保存">${esc(stepState?.note || '')}</textarea>
+              </section>
+              <div class="proc-wizard-tip-line">${icon('spark', 14)} 做完这一步，才会进入下一步。</div>
+            </aside>
+          </div>
+
+          ${(step.branches || []).length ? `<section class="proc-wizard-branches">
+            <div class="proc-wizard-branches-head"><span>${icon('link', 16)} 选择你遇到的情况</span><p>点一下，直接跳到对应步骤；没有命中就走默认下一步。</p></div>
+            <div class="proc-wizard-branch-grid">
+              ${(step.branches || []).map((branch) => `<button type="button" class="proc-wizard-branch" data-wizard-branch="${esc(branch.id)}">
+                <span class="proc-wizard-branch-copy"><b>${esc(branch.label)}</b>${branch.hint ? `<small>${esc(branch.hint)}</small>` : ''}</span>
+                <span class="proc-wizard-branch-target">${esc(wizardTargetLabel(branch.target_id))} ${icon('arrow', 14)}</span>
+              </button>`).join('')}
+            </div>
+          </section>` : ''}
+
+          <div class="proc-wizard-actions">
+            <button type="button" class="proc-btn ghost" data-wizard-back ${state.wizardTrail.length ? '' : 'disabled'}>${icon('back', 15)} 上一步</button>
+            <div class="proc-wizard-next-wrap">
+              <span>${nextTarget ? `下一步：${esc(wizardTargetLabel(nextTarget))}` : '这是最后一个节点'}</span>
+              <button type="button" class="proc-btn primary" data-wizard-next>${icon('checkCircle', 17)} ${nextTarget ? '完成本步，继续' : '完成本步，结束'}</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>`;
+}
+
 function renderRun() {
   const run = state.run;
   if (!run?.version) {
@@ -861,6 +1197,12 @@ function renderRun() {
     return;
   }
   const version = run.version;
+  if (state.runMode === 'wizard') {
+    if (!state.wizardStepId && !state.wizardFinished) initWizard();
+    if (state.wizardFinished || run.status !== 'active') { renderWizardComplete(); return; }
+    renderWizardRun();
+    return;
+  }
   const states = new Map((run.steps || []).map((item) => [item.step_id, item]));
   const active = run.status === 'active';
   const shotsByStep = new Map();
@@ -940,10 +1282,12 @@ function runStepMarkup(step, index, stateInfo, shots, active) {
 
 function collectRunSteps() {
   const states = new Map((state.run?.steps || []).map((item) => [item.step_id, item]));
-  return [...root.querySelectorAll('[data-run-card]')].map((card) => {
+  const cards = [...root.querySelectorAll('[data-run-card]')];
+  if (!cards.length) return (state.run?.steps || []).map((item) => ({ step_id: item.step_id, done: Boolean(item.done), note: item.note || '' }));
+  return cards.map((card) => {
     const stepId = card.dataset.runCard;
     const done = Boolean(card.querySelector('[data-run-step]')?.checked);
-    const note = card.querySelector('[data-run-note]')?.value || states.get(stepId)?.note || '';
+    const note = card.querySelector('[data-run-note]')?.value ?? states.get(stepId)?.note ?? '';
     return { step_id: stepId, done, note };
   });
 }
@@ -997,7 +1341,9 @@ function queueRunSave(payload) {
 
 async function finishRun() {
   const steps = collectRunSteps();
-  const remaining = steps.filter((item) => !item.done).length;
+  const pathSet = new Set(state.run?.path || []);
+  const relevant = pathSet.size ? steps.filter((item) => pathSet.has(item.step_id)) : steps;
+  const remaining = relevant.filter((item) => !item.done).length;
   if (remaining) {
     const yes = await confirmDialog(`还有 ${remaining} 步没有勾选，仍然标记为完成？`, '仍然完成', false);
     if (!yes) return;
@@ -1136,6 +1482,11 @@ function showRunRecord(run) {
   const version = run.version;
   if (!version) return;
   const states = new Map((run.steps || []).map((item) => [item.step_id, item]));
+  const stepMap = new Map(version.steps.map((step) => [step.id, step]));
+  const visitedIds = (run.path || []).map((stepId) => String(stepId));
+  const shownSteps = visitedIds.length
+    ? visitedIds.map((stepId) => stepMap.get(stepId)).filter(Boolean)
+    : version.steps;
   const content = `
     ${modalHead(run.title, `${statusLabel(run.status)} · 第 ${run.version_no} 版 · ${fmtDate(run.started_at, true)}`)}
     <div class="proc-record-summary">
@@ -1145,7 +1496,7 @@ function showRunRecord(run) {
     </div>
     ${run.note ? `<div class="proc-record-note"><b>本次备注</b><p>${esc(run.note)}</p></div>` : ''}
     <div class="proc-version-reader">
-      ${version.steps.map((step, index) => {
+      ${shownSteps.map((step, index) => {
         const info = states.get(step.id);
         return `<article class="proc-reader-step ${info?.done ? 'done' : ''}">
           <div class="proc-step-index">${info?.done ? icon('check', 15) : String(index + 1).padStart(2, '0')}</div>
@@ -1330,6 +1681,29 @@ function openImage(url, caption) {
 /* ---------- events ---------- */
 
 function onClick(event) {
+  const modeEl = event.target.closest('[data-run-mode]');
+  if (modeEl) {
+    state.runMode = modeEl.dataset.runMode === 'wizard' ? 'wizard' : 'list';
+    state.wizardFinished = false;
+    if (state.runMode === 'wizard') { initWizard(); initWizardPath(); }
+    renderRun();
+    return;
+  }
+  const nextEl = event.target.closest('[data-wizard-next]');
+  if (nextEl) {
+    const step = currentWizardStep();
+    advanceWizard(wizardDefaultTarget(step));
+    return;
+  }
+  const backEl = event.target.closest('[data-wizard-back]');
+  if (backEl) { wizardBack(); return; }
+  const branchEl = event.target.closest('[data-wizard-branch]');
+  if (branchEl) {
+    const step = currentWizardStep();
+    const branch = (step?.branches || []).find((item) => item.id === branchEl.dataset.wizardBranch);
+    if (branch) advanceWizard(branch.target_id);
+    return;
+  }
   const actionEl = event.target.closest('[data-proc-action]');
   if (actionEl) {
     const action = actionEl.dataset.procAction;
@@ -1346,6 +1720,9 @@ function onClick(event) {
     else if (action === 'open-versions') openVersions();
     else if (action === 'cancel-edit') cancelEdit();
     else if (action === 'add-step') { collectDraftFromDOM(); state.draft.steps.push(newStep()); renderEditor(); }
+    else if (action === 'add-branch') addBranch(actionEl.dataset.stepId);
+    else if (action === 'add-branch-step') addBranchStep(actionEl.dataset.stepId);
+    else if (action === 'remove-branch') removeBranch(actionEl.dataset.stepId, actionEl.dataset.branchId);
     else if (action === 'remove-step') removeStep(actionEl);
     else if (action === 'move-step') moveStep(actionEl);
     else if (action === 'add-attachment') addAttachment(actionEl.dataset.stepId || '');
@@ -1431,9 +1808,62 @@ function removeStep(button) {
   if (!state.draft || state.draft.steps.length <= 1) return;
   collectDraftFromDOM();
   const section = button.closest('[data-edit-step]');
-  const index = state.draft.steps.findIndex((step) => step.id === section?.dataset.stepId);
-  if (index >= 0) state.draft.steps.splice(index, 1);
+  const removed = section?.dataset.stepId;
+  const index = state.draft.steps.findIndex((step) => step.id === removed);
+  if (index < 0) return;
+  state.draft.steps.splice(index, 1);
+  for (const step of state.draft.steps) {
+    if (step.next_id === removed) step.next_id = '';
+    step.branches = (step.branches || []).filter((branch) => branch.target_id !== removed);
+  }
   state.draft.attachments = state.draft.attachments.filter((item) => state.draft.steps.some((step) => step.id === item.step_id) || !item.step_id);
+  renderEditor();
+}
+
+function addBranch(stepId) {
+  if (!state.draft) return;
+  collectDraftFromDOM();
+  const index = state.draft.steps.findIndex((step) => step.id === stepId);
+  if (index < 0) return;
+  const step = state.draft.steps[index];
+  const fallback = state.draft.steps.find((item) => item.id !== step.id)?.id || '';
+  const target = defaultNextId(step, index, state.draft) || fallback;
+  if (!target) { toast('先有另一个步骤，才能连接分支。'); return; }
+  if (!step.branches) step.branches = [];
+  step.branches.push(newBranch(target));
+  renderEditor();
+  const row = root.querySelector(`[data-edit-step][data-step-id="${CSS.escape(step.id)}"] [data-branch-row]:last-child`);
+  row?.querySelector('[data-branch-field="label"]')?.focus();
+  row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+function addBranchStep(stepId) {
+  if (!state.draft) return;
+  collectDraftFromDOM();
+  const index = state.draft.steps.findIndex((step) => step.id === stepId);
+  if (index < 0) return;
+  const step = state.draft.steps[index];
+  const inheritedNext = defaultNextId(step, index, state.draft);
+  const fresh = newStep();
+  fresh.title = '新分支步骤';
+  fresh.next_id = inheritedNext;
+  if (!step.next_id) step.next_id = inheritedNext;
+  state.draft.steps.splice(index + 1, 0, fresh);
+  if (!step.branches) step.branches = [];
+  step.branches.push({ ...newBranch(fresh.id), label: '新分支' });
+  renderEditor();
+  const section = root.querySelector(`[data-edit-step][data-step-id="${CSS.escape(fresh.id)}"]`);
+  section?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  section?.querySelector('[data-field="title"]')?.focus();
+  toast('已插入分支步骤，并保留原来的默认下一步。');
+}
+
+function removeBranch(stepId, branchId) {
+  if (!state.draft) return;
+  collectDraftFromDOM();
+  const step = state.draft.steps.find((item) => item.id === stepId);
+  if (!step) return;
+  step.branches = (step.branches || []).filter((branch) => branch.id !== branchId);
   renderEditor();
 }
 
