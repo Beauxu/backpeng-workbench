@@ -20,7 +20,7 @@ export function observeBackgroundStatus(
   const namespace = transport === 'global-agent' ? '/global-agent' : '/chat-run'
   const socket = io(socketEndpoint(getBaseUrlValue(), namespace).url, {
     path: socketEndpoint(getBaseUrlValue(), namespace).path,
-    auth: { token: getApiKey() },
+    auth: (cb) => cb({ token: getApiKey() }),
     query: { profile },
     transports: ['websocket', 'polling'],
     reconnection: true,

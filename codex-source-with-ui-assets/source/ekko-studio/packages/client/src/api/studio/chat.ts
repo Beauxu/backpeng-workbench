@@ -823,7 +823,6 @@ export function connectChatRun(requestedProfile?: string | null, transport: Chat
   }
 
   const baseUrl = getBaseUrlValue()
-  const token = getApiKey()
 
   // Get active profile from store (authoritative source)
   let profile = normalizedRequestedProfile || 'default'
@@ -843,7 +842,7 @@ export function connectChatRun(requestedProfile?: string | null, transport: Chat
   const namespace = transport === 'global-agent' ? '/global-agent' : '/chat-run'
   chatRunSocket = io(socketEndpoint(baseUrl, namespace).url, {
     path: socketEndpoint(baseUrl, namespace).path,
-    auth: { token },
+    auth: (cb) => cb({ token: getApiKey() }),
     query: { profile },
     transports: ['websocket', 'polling'],
     reconnection: true,

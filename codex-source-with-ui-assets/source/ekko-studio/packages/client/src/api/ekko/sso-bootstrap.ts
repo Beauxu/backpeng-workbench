@@ -67,10 +67,26 @@ async function requestSsoToken(): Promise<SsoTokenResult> {
   }
 }
 
+let tokenExpiresAt = 0
+let activeController: SsoRefreshController | null = null
+
 export async function bootstrapEkkoSso(): Promise<SsoTokenResult> {
   const result = await requestSsoToken()
   setApiKey(result.token)
+  tokenExpiresAt = Date.now() + result.expiresInSeconds * 1000
   return result
+}
+
+/**
+ * Refresh the SSO token only when it has expired or is within `marginMs` of
+ * expiry. Used on foreground/wake so a token that expired while the page was
+ * frozen is renewed before sockets reconnect — without disturbing a healthy
+ * session whose token is still valid.
+ */
+export async function refreshEkkoSsoIfStale(marginMs = 15_000): Promise<void> {
+  if (!activeController) return
+  if (Date.now() < tokenExpiresAt - marginMs) return
+  await activeController.refresh()
 }
 
 export function scheduleEkkoSsoRefresh(
@@ -88,6 +104,7 @@ export function scheduleEkkoSsoRefresh(
     try {
       const result = await requestSsoToken()
       setApiKey(result.token)
+      tokenExpiresAt = Date.now() + result.expiresInSeconds * 1000
       schedule(result.expiresInSeconds)
     } catch (error) {
       if (error instanceof SsoUnauthenticatedError) return
@@ -96,11 +113,24 @@ export function scheduleEkkoSsoRefresh(
     }
   }
   schedule(initial.expiresInSeconds)
-  return {
+  tokenExpiresAt = Date.now() + initial.expiresInSeconds * 1000
+  // A frozen/throttled page (mobile background, hidden iframe) can miss the
+  // scheduled refresh; renew on return to foreground if the token is stale.
+  const onVisible = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      void refreshEkkoSsoIfStale()
+    }
+  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+  const controller: SsoRefreshController = {
     stop: () => {
       stopped = true
       if (timer !== undefined) clearTimeout(timer)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+      if (activeController === controller) activeController = null
     },
     refresh,
   }
+  activeController = controller
+  return controller
 }

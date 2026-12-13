@@ -49,7 +49,7 @@ export function connectWorkflowSocket(profile?: string | null): Socket {
   socketProfile = nextProfile
   socket = io(socketEndpoint(getBaseUrlValue(), '/workflow').url, {
     path: socketEndpoint(getBaseUrlValue(), '/workflow').path,
-    auth: { token: getApiKey() },
+    auth: (cb) => cb({ token: getApiKey() }),
     query: { profile: nextProfile },
     transports: ['websocket', 'polling'],
     reconnection: true,

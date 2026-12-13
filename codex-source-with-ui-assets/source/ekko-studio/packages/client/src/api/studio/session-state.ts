@@ -8,7 +8,7 @@ export function connectSessionState() {
     // Other namespaces already use this origin. A shared Manager keeps its
     // original query, dropping session_state and silently skipping subscription.
     forceNew: true,
-    path: endpoint.path, auth: { token: getApiKey() },
+    path: endpoint.path, auth: (cb) => cb({ token: getApiKey() }),
     query: { session_state: '1', profile: localStorage.getItem('hermes_active_profile_name') || 'default' },
     transports: ['websocket', 'polling'], reconnection: true,
     reconnectionDelay: 1000, reconnectionDelayMax: 30000,

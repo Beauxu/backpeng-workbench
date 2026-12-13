@@ -56,10 +56,10 @@ export function connectGlobalAgent(profile?: string | null): Socket {
   socketProfile = nextProfile
   socket = io(socketEndpoint(getBaseUrlValue(), '/global-agent').url, {
     path: socketEndpoint(getBaseUrlValue(), '/global-agent').path,
-    auth: {
+    auth: (cb) => cb({
       token: getApiKey(),
       profile: nextProfile,
-    },
+    }),
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: Infinity,

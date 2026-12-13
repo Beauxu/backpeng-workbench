@@ -331,20 +331,19 @@ export function connectGroupChat(opts?: {
     if (socket) return socket
 
     const inviteCode = opts?.inviteCode?.trim() || ''
-    const token = inviteCode ? '' : getApiKey()
     const userId = opts?.userId || localStorage.getItem('gc_user_id') || generateUUID()
     if (!opts?.userId) localStorage.setItem('gc_user_id', userId)
 
     socket = io(socketEndpoint(getBaseUrlValue(), '/group-chat').url, {
     path: socketEndpoint(getBaseUrlValue(), '/group-chat').path,
-        auth: {
-            token: token || undefined,
+        auth: (cb) => cb({
+            token: (inviteCode ? '' : getApiKey()) || undefined,
             userId,
             name: opts?.userName || localStorage.getItem('gc_user_name') || undefined,
             description: opts?.description || localStorage.getItem('gc_user_description') || undefined,
             authUserId: opts?.authUserId,
             inviteCode: inviteCode || undefined,
-        },
+        }),
         transports: ['websocket', 'polling'],
         reconnection: true,
         reconnectionAttempts: Infinity,

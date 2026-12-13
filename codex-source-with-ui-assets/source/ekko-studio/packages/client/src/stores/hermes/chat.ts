@@ -17,6 +17,7 @@ import { startRunViaSocket, onUnobservedRunStarted, resumeSession, registerSessi
 import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPushEnabled as persistSessionPushEnabled, setSessionApprovalMode as persistSessionApprovalMode, setSessionTerminalBinding as persistSessionTerminalBinding, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
 import { getActiveProfileName } from '@/api/client'
 import { onAuthInvalidated } from '@/api/auth-invalidation'
+import { refreshEkkoSsoIfStale } from '@/api/ekko/sso-bootstrap'
 import { inferCodingAgentApiMode, normalizeCodingAgentApiMode, type ChatCodingAgentId } from '@/api/coding-agents'
 import { getDownloadUrl } from '@/api/studio/download'
 import type { ProviderApiMode } from '@/api/studio/provider-api-mode'
@@ -5901,12 +5902,18 @@ function createChatState(scopedSessionId?: string) {
         // Telegram, another device) appear without a manual reload.
         void refreshSessionListOnly()
       }
-      if (document.visibilityState === 'visible' && activeSessionId.value && !isStreaming.value) {
+      if (document.visibilityState === 'visible' && activeSessionId.value) {
         const sid = activeSessionId.value
-        if (sid && !streamStates.value.has(sid)) {
-          // Re-load messages via resume (server loads from DB)
-          const generation = runtimeGeneration
-          resumeSession(sid, (data) => {
+        const wakeSocket = getChatRunSocket(runtimeTransport())
+        const wakeDisconnected = !wakeSocket || !wakeSocket.connected
+        if (sid && !streamStates.value.has(sid) && (!isStreaming.value || wakeDisconnected)) {
+          // Re-load messages via resume (server loads from DB). Renew the SSO
+          // token first if it expired while hidden, so the reconnect authenticates.
+          void (async () => {
+            await refreshEkkoSsoIfStale()
+            if (wakeDisconnected) serverWorking.value.delete(sid)
+            const generation = runtimeGeneration
+            resumeSession(sid, (data) => {
             if (generation !== runtimeGeneration || data.session_id !== sid || activeSessionId.value !== sid) return
             if (data.isWorking) {
               serverWorking.value.add(sid)
@@ -5937,12 +5944,26 @@ function createChatState(scopedSessionId?: string) {
               activeSession.value.hasMoreBefore = data.hasMoreBefore ?? activeSession.value.loadedMessageCount < activeSession.value.messageTotal
             }
             resumeServerWorkingRun(sid, (data.backgroundPending || 0) > 0, !data.isWorking)
-          }, activeSession.value?.profile, runtimeTransport())
+            }, activeSession.value?.profile, runtimeTransport())
+          })()
         }
       }
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
     onScopeDispose(() => document.removeEventListener('visibilitychange', onVisibilityChange))
+    // The Workbench hides this iframe with display:none on tab switches, which
+    // does NOT fire visibilitychange inside the iframe. This visible-only
+    // watchdog reconnects + resumes the active session once the tab is shown
+    // again, so produced messages appear without a manual reload.
+    const wakeTimer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      const sid = activeSessionId.value
+      if (!sid || streamStates.value.has(sid)) return
+      const sock = getChatRunSocket(runtimeTransport())
+      if (sock?.connected) return
+      onVisibilityChange()
+    }, 5_000)
+    onScopeDispose(() => window.clearInterval(wakeTimer))
   }
 
   // Mild background polling for live session-list sync (covers sessions created

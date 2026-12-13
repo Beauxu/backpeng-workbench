@@ -8,7 +8,7 @@ export interface PersonPresenceSnapshot { state: PersonPresenceState; background
 export function connectPersonPresence() {
   const endpoint = socketEndpoint(getBaseUrlValue(), '/person-presence')
   return io(endpoint.url, {
-    path: endpoint.path, auth: { token: getApiKey() },
+    path: endpoint.path, auth: (cb) => cb({ token: getApiKey() }),
     transports: ['websocket', 'polling'], reconnection: true,
     reconnectionDelay: 1000, reconnectionDelayMax: 30000,
   })
