@@ -104,8 +104,10 @@ class ShellChromeBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate("() => document.querySelector('#appShell').classList.contains('sidebar-collapsed')"))
         self.assertTrue(page.locator(".sidebar").is_visible())
         self.assertLessEqual(page.locator(".sidebar").bounding_box()["width"], 80)
-        # 窄栏顶部仍保留展开按钮。
-        page.locator("#sidebarToggle").click()
+        # 窄栏不显示收展按钮，改用图标上方的 ››› 引导展开。
+        self.assertFalse(page.locator("#sidebarToggle").is_visible())
+        self.assertTrue(page.locator("#railExpand").is_visible())
+        page.locator("#railExpand").click()
         page.wait_for_function("() => !document.querySelector('#appShell').classList.contains('sidebar-collapsed')")
         self.assertTrue(page.locator(".sidebar").is_visible())
         self.assertEqual(errors, [])
