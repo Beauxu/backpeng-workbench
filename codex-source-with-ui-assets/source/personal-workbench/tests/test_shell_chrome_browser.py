@@ -90,18 +90,22 @@ class ShellChromeBrowserTests(unittest.TestCase):
         before = main.bounding_box()["width"]
         page.locator("#sidebarToggle").click()
         page.wait_for_function("() => document.querySelector('#appShell').classList.contains('sidebar-collapsed')")
-        self.assertFalse(sidebar.is_visible())
+        # 收起态=图标窄栏：侧栏仍在，宽度收窄到一列图标。
+        self.assertTrue(sidebar.is_visible())
+        self.assertLessEqual(sidebar.bounding_box()["width"], 80)
         after = main.bounding_box()["width"]
         self.assertGreater(after, before + 100)
+        text_label = page.locator('.nav-item[data-route="overview"] > span[data-i18n]')
+        self.assertEqual(text_label.evaluate("el => getComputedStyle(el).display"), "none")
+        self.assertTrue(page.locator('.nav-item[data-route="overview"] .nav-icon').is_visible())
         # 持久化：重载后仍收起。
         page.reload()
         page.wait_for_selector("#appShell:not([hidden])", timeout=15000)
         self.assertTrue(page.evaluate("() => document.querySelector('#appShell').classList.contains('sidebar-collapsed')"))
-        self.assertFalse(page.locator(".sidebar").is_visible())
-        # 收起后侧栏内按钮不可见，用左缘展开把手恢复。
-        self.assertFalse(page.locator("#sidebarToggle").is_visible())
-        self.assertTrue(page.locator("#sidebarExpand").is_visible())
-        page.locator("#sidebarExpand").click()
+        self.assertTrue(page.locator(".sidebar").is_visible())
+        self.assertLessEqual(page.locator(".sidebar").bounding_box()["width"], 80)
+        # 窄栏顶部仍保留展开按钮。
+        page.locator("#sidebarToggle").click()
         page.wait_for_function("() => !document.querySelector('#appShell').classList.contains('sidebar-collapsed')")
         self.assertTrue(page.locator(".sidebar").is_visible())
         self.assertEqual(errors, [])
@@ -150,7 +154,7 @@ class ShellChromeBrowserTests(unittest.TestCase):
         page = context.new_page()
         self.login(page)
         self.assertFalse(page.locator("#sidebarToggle").is_visible())
-        self.assertFalse(page.locator("#sidebarExpand").is_visible())
+        self.assertEqual(page.locator("#sidebarExpand").count(), 0)
         page.evaluate("() => document.body.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, clientX: 100, clientY: 300}))")
         page.wait_for_timeout(400)
         self.assertEqual(page.locator(".wb-ctx-menu").count(), 0)

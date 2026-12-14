@@ -2198,22 +2198,28 @@
   // ---- 侧栏收展（最大化主内容） ----
   const SIDEBAR_KEY='workbench-sidebar-collapsed';
   const sidebarToggle=$('#sidebarToggle');
-  const sidebarExpand=$('#sidebarExpand');
   let sidebarCollapsed=false;
   try{sidebarCollapsed=localStorage.getItem(SIDEBAR_KEY)==='1';}catch(err){}
   const applySidebarCollapsed=(collapsed)=>{
     $('#appShell').classList.toggle('sidebar-collapsed',collapsed);
-    for(const btn of [sidebarToggle,sidebarExpand]){
-      if(!btn)continue;
+    if(sidebarToggle){
       const label=collapsed?'展开侧栏':'收起侧栏';
-      btn.setAttribute('aria-label',label);btn.title=label;
-      btn.setAttribute('aria-pressed',collapsed?'true':'false');
+      sidebarToggle.setAttribute('aria-label',label);sidebarToggle.title=label;
+      sidebarToggle.setAttribute('aria-pressed',collapsed?'true':'false');
     }
   };
   applySidebarCollapsed(sidebarCollapsed);
   const toggleSidebar=()=>{sidebarCollapsed=!sidebarCollapsed;try{localStorage.setItem(SIDEBAR_KEY,sidebarCollapsed?'1':'0');}catch(err){}applySidebarCollapsed(sidebarCollapsed);};
   sidebarToggle?.addEventListener('click',toggleSidebar);
-  sidebarExpand?.addEventListener('click',toggleSidebar);
+  // 窄栏里文字隐藏，hover 时用原生 title 显示名称（动态身份项也能覆盖）
+  $('.sidebar')?.addEventListener('pointerover',(e)=>{
+    if(!sidebarCollapsed)return;
+    const item=e.target.closest('.nav-item,.language-trigger');
+    if(!item)return;
+    const nameEl=item.querySelector('.identity-nav-name');
+    const label=(nameEl?nameEl.textContent:item.textContent||'').trim().replace(/\s+/g,' ');
+    if(label)item.title=label;
+  });
 
   // ---- 桌面自定义右键菜单（移动端/可编辑/链接/图片/有选区时保留原生） ----
   let ctxMenu=null;
