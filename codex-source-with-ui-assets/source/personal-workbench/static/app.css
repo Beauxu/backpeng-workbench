@@ -113,7 +113,7 @@ html[data-wb-theme="night"] .hand-status.online{color:#6fbf9d}
 .sidebar-collapse:hover{background:#fcf7f0;color:#d19d50}
 .sidebar-collapse svg{width:18px;height:18px}
 /* 收起态=图标窄栏：方框 App 图标，顶部 ››› 展开引导 */
-.rail-expand{display:none;width:42px;height:42px;margin:0 auto 10px;border:0;border-radius:12px;background:transparent;color:#b3aca1;cursor:pointer;align-items:center;justify-content:center;padding:0}
+.rail-expand{display:none;width:30px;height:22px;margin:0 auto 6px;border:0;border-radius:8px;background:transparent;color:#c6bfb4;cursor:pointer;align-items:center;justify-content:center;padding:0}
 .rail-expand:hover{background:#fcf7f0;color:#d19d50}
 .app-shell.sidebar-collapsed .sidebar{width:64px;flex:0 0 64px;padding:20px 8px 18px}
 .app-shell.sidebar-collapsed .main-content{max-width:none}
@@ -123,8 +123,8 @@ html[data-wb-theme="night"] .hand-status.online{color:#6fbf9d}
 .app-shell.sidebar-collapsed .nav-item{justify-content:center;gap:0;padding:0}
 .app-shell.sidebar-collapsed .nav-item>span:not(.nav-icon):not(.nav-dot):not(.identity-mini-icon){display:none}
 .rail-logo{display:none}
-.app-shell.sidebar-collapsed .rail-logo{display:grid;place-items:center;width:38px;height:38px;margin:2px auto 12px}
-.rail-logo img{width:28px;height:28px;border-radius:8px;display:block}
+.app-shell.sidebar-collapsed .rail-logo{display:grid;place-items:center;width:48px;height:48px;margin:0 auto 14px}
+.rail-logo img{width:40px;height:40px;border-radius:11px;display:block}
 .app-shell.sidebar-collapsed .nav-section-label{display:none}
 .app-shell.sidebar-collapsed .nav-divider{margin:12px 8px 8px}
 .app-shell.sidebar-collapsed .sidebar-bottom{padding:10px 0 0;display:flex;justify-content:center}
