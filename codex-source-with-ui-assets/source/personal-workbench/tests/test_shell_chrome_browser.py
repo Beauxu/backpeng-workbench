@@ -98,8 +98,10 @@ class ShellChromeBrowserTests(unittest.TestCase):
         page.wait_for_selector("#appShell:not([hidden])", timeout=15000)
         self.assertTrue(page.evaluate("() => document.querySelector('#appShell').classList.contains('sidebar-collapsed')"))
         self.assertFalse(page.locator(".sidebar").is_visible())
-        # 再点展开。
-        page.locator("#sidebarToggle").click()
+        # 收起后侧栏内按钮不可见，用左缘展开把手恢复。
+        self.assertFalse(page.locator("#sidebarToggle").is_visible())
+        self.assertTrue(page.locator("#sidebarExpand").is_visible())
+        page.locator("#sidebarExpand").click()
         page.wait_for_function("() => !document.querySelector('#appShell').classList.contains('sidebar-collapsed')")
         self.assertTrue(page.locator(".sidebar").is_visible())
         self.assertEqual(errors, [])
@@ -113,6 +115,7 @@ class ShellChromeBrowserTests(unittest.TestCase):
         self.login(page)
         page.locator("[data-identity-route]").first.click()
         page.wait_for_selector("[data-mc-add]", timeout=15000)
+        page.wait_for_timeout(800)  # 等模块定义加载完，picker 才有项
         grid = page.locator("[data-mc-grid]").first
         box = grid.bounding_box()
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 8, button="right")
@@ -147,6 +150,7 @@ class ShellChromeBrowserTests(unittest.TestCase):
         page = context.new_page()
         self.login(page)
         self.assertFalse(page.locator("#sidebarToggle").is_visible())
+        self.assertFalse(page.locator("#sidebarExpand").is_visible())
         page.evaluate("() => document.body.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, clientX: 100, clientY: 300}))")
         page.wait_for_timeout(400)
         self.assertEqual(page.locator(".wb-ctx-menu").count(), 0)

@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261214a';
+  const ASSET_VERSION = '20261214b';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -2198,24 +2198,27 @@
   // ---- 侧栏收展（最大化主内容） ----
   const SIDEBAR_KEY='workbench-sidebar-collapsed';
   const sidebarToggle=$('#sidebarToggle');
+  const sidebarExpand=$('#sidebarExpand');
   let sidebarCollapsed=false;
   try{sidebarCollapsed=localStorage.getItem(SIDEBAR_KEY)==='1';}catch(err){}
   const applySidebarCollapsed=(collapsed)=>{
     $('#appShell').classList.toggle('sidebar-collapsed',collapsed);
-    if(sidebarToggle){
+    for(const btn of [sidebarToggle,sidebarExpand]){
+      if(!btn)continue;
       const label=collapsed?'展开侧栏':'收起侧栏';
-      sidebarToggle.setAttribute('aria-label',label);sidebarToggle.title=label;
-      sidebarToggle.setAttribute('aria-pressed',collapsed?'true':'false');
+      btn.setAttribute('aria-label',label);btn.title=label;
+      btn.setAttribute('aria-pressed',collapsed?'true':'false');
     }
   };
   applySidebarCollapsed(sidebarCollapsed);
   const toggleSidebar=()=>{sidebarCollapsed=!sidebarCollapsed;try{localStorage.setItem(SIDEBAR_KEY,sidebarCollapsed?'1':'0');}catch(err){}applySidebarCollapsed(sidebarCollapsed);};
   sidebarToggle?.addEventListener('click',toggleSidebar);
+  sidebarExpand?.addEventListener('click',toggleSidebar);
 
   // ---- 桌面自定义右键菜单（移动端/可编辑/链接/图片/有选区时保留原生） ----
   let ctxMenu=null;
   const closeCtxMenu=()=>{if(ctxMenu){ctxMenu.remove();ctxMenu=null;}};
-  const finePointer=()=>window.matchMedia('(pointer: fine)').matches&&window.innerWidth>640;
+  const finePointer=()=>window.innerWidth>640;
   function openCtxMenu(x,y,target){
     closeCtxMenu();
     const q=(sel)=>document.querySelector('#mainContent '+sel);
@@ -2262,8 +2265,9 @@
     if(t.closest('input,textarea,select,[contenteditable="true"],a[href],img,iframe,.modal-backdrop'))return;
     if(String(window.getSelection?.()||''))return;
     e.preventDefault();
+    e.stopPropagation();
     openCtxMenu(e.clientX,e.clientY,t);
-  });
+  },true);
   document.addEventListener('pointerdown',(e)=>{if(ctxMenu&&!ctxMenu.contains(e.target))closeCtxMenu();},true);
   document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeCtxMenu();});
   window.addEventListener('scroll',closeCtxMenu,true);
