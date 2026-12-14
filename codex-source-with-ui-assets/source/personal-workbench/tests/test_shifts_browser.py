@@ -205,5 +205,134 @@ class ShiftsBrowserTests(unittest.TestCase):
         context.close()
 
 
+
+class ShiftDayNoteBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        cls.url = f"http://127.0.0.1:{port}"
+        cls.log = open(Path(cls.tmp.name) / "server.log", "w")
+        cls.proc = subprocess.Popen(
+            ["/tmp/wbvenv/bin/python", str(ROOT / "server.py")],
+            cwd=ROOT,
+            env={
+                **os.environ,
+                "PORT": str(port),
+                "WORKBENCH_HOST": "127.0.0.1",
+                "WORKBENCH_DATA_DIR": cls.tmp.name,
+                "WORKBENCH_COOKIE_SECURE": "0",
+                "WORKBENCH_TRUSTED_PROXIES": "",
+                "WORKBENCH_HERMES_AUTOSTART": "0",
+            },
+            stdin=subprocess.DEVNULL,
+            stdout=cls.log,
+            stderr=cls.log,
+        )
+        for _ in range(80):
+            try:
+                urllib.request.urlopen(cls.url + "/health")
+                break
+            except OSError:
+                time.sleep(0.1)
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        cls.proc.terminate()
+        cls.proc.wait(timeout=10)
+        cls.log.close()
+        cls.tmp.cleanup()
+
+    def open_calendar(self, page):
+        page.goto(self.url)
+        page.wait_for_selector("#authScreen:not([hidden])")
+        page.locator("#authPassword").fill("canvas-test-password")
+        if page.locator("#authConfirm").is_visible():
+            page.locator("#authConfirm").fill("canvas-test-password")
+        page.locator("#authSubmit").click()
+        page.wait_for_selector("[data-identity-route]", timeout=15000)
+        page.wait_for_selector("[data-mc-grid]", timeout=15000)
+        page.locator("[data-identity-route]").first.click()
+        page.wait_for_selector("[data-mc-add]", timeout=15000)
+        page.wait_for_timeout(500)
+        page.locator("[data-mc-add]").first.click()
+        page.wait_for_selector(".mcp-item", timeout=5000)
+        page.locator(".mcp-item", has_text="日历").first.click()
+        page.wait_for_selector(".shift-card .shift-day[data-shift-day]", timeout=15000)
+
+    def test_day_note_hover_and_persist(self):
+        context = self.browser.new_context(viewport={"width": 1280, "height": 900})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.open_calendar(page)
+        cell = page.locator(".shift-day[data-shift-day]").nth(9)
+        day = cell.get_attribute("data-shift-day")
+        target = page.locator(f'[data-shift-day="{day}"]')
+
+        # 点天 → 选择器里有当天备注框；写备注保存 → 角标出现。
+        target.click()
+        page.wait_for_selector(".shift-popover")
+        note_box = page.locator("[data-shift-note]")
+        self.assertTrue(note_box.is_visible())
+        note_box.fill("交物业费+停车费")
+        page.locator("[data-shift-note-save]").click()
+        page.wait_for_function(
+            "(day) => document.querySelector(`[data-shift-day='${day}']`).classList.contains('has-note')",
+            arg=day,
+        )
+        self.assertEqual(target.locator(".shift-note-dot").count(), 1)
+        page.locator("[data-shift-pop-close]").click()
+        page.wait_for_selector(".shift-popover", state="detached")
+
+        # 鼠标移到该天 → 浮层显示备注；移开 → 浮层消失。
+        target.scroll_into_view_if_needed()
+        page.wait_for_timeout(200)
+        box = target.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_selector(".shift-tip", timeout=5000)
+        self.assertIn("交物业费+停车费", page.locator(".shift-tip").inner_text())
+        page.mouse.move(10, 10)
+        page.wait_for_selector(".shift-tip", state="detached")
+
+        # 重载后备注仍在（持久化），hover 仍显示。
+        page.reload()
+        page.wait_for_selector("[data-identity-route]", timeout=15000)
+        page.wait_for_selector("[data-mc-grid]", timeout=15000)
+        page.wait_for_timeout(500)
+        page.locator("[data-identity-route]").first.click()
+        page.wait_for_selector(".shift-card .shift-day[data-shift-day]", timeout=15000)
+        page.wait_for_timeout(800)
+        target = page.locator(f'[data-shift-day="{day}"]')
+        self.assertTrue(target.evaluate("el => el.classList.contains('has-note')"))
+        target.scroll_into_view_if_needed()
+        page.wait_for_timeout(200)
+        box = target.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_selector(".shift-tip", timeout=5000)
+        self.assertIn("交物业费+停车费", page.locator(".shift-tip").inner_text())
+        page.mouse.move(10, 10)
+        page.wait_for_selector(".shift-tip", state="detached")
+
+        # 清空备注保存 → 角标消失。
+        target.click()
+        page.wait_for_selector(".shift-popover")
+        page.locator("[data-shift-note]").fill("")
+        page.locator("[data-shift-note-save]").click()
+        page.wait_for_function(
+            "(day) => !document.querySelector(`[data-shift-day='${day}']`).classList.contains('has-note')",
+            arg=day,
+        )
+        self.assertEqual(target.locator(".shift-note-dot").count(), 0)
+        self.assertEqual(errors, [])
+        context.close()
+
+
 if __name__ == "__main__":
     unittest.main()

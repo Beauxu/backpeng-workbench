@@ -103,6 +103,7 @@ export default {
 
     let types = [];
     let days = {};
+    let notes = {};
     let viewYear;
     let viewMonth;
     let selectedDate = localDay();
@@ -227,10 +228,10 @@ export default {
       stateEl.className = 'shift-state';
     }
 
-    function dayLabel(day, shift) {
+    function dayLabel(day, shift, note) {
       const date = parseDay(day);
       const today = day === localDay();
-      return `${date.getMonth() + 1}月${date.getDate()}日 ${weekdayLong(day)}${today ? '，今天' : ''}，${shift ? `班次：${shift.name}` : '未排班'}`;
+      return `${date.getMonth() + 1}月${date.getDate()}日 ${weekdayLong(day)}${today ? '，今天' : ''}，${shift ? `班次：${shift.name}` : '未排班'}${note ? `，备注：${note}` : ''}`;
     }
 
     function dayButtonHtml(day, d) {
@@ -239,12 +240,13 @@ export default {
       const isSelected = day === selectedDate;
       const date = parseDay(day);
       const weekend = date.getDay() === 0 || date.getDay() === 6;
-      return `<button type="button" class="shift-day ${isToday ? 'today' : ''} ${shift ? 'marked' : ''} ${isSelected ? 'is-selected' : ''} ${weekend ? 'weekend' : ''}"
+      return `<button type="button" class="shift-day ${isToday ? 'today' : ''} ${shift ? 'marked' : ''} ${isSelected ? 'is-selected' : ''} ${weekend ? 'weekend' : ''} ${notes[day] ? 'has-note' : ''}"
         role="button" data-shift-day="${day}"${shift ? ` data-shift-color="${esc(shift.color)}"` : ''}
-        aria-label="${esc(dayLabel(day, shift))}"${isToday ? ' aria-current="date"' : ''} aria-selected="${isSelected ? 'true' : 'false'}"
+        aria-label="${esc(dayLabel(day, shift, notes[day]))}"${isToday ? ' aria-current="date"' : ''} aria-selected="${isSelected ? 'true' : 'false'}"
         tabindex="${isSelected ? '0' : '-1'}">
         <span class="shift-num">${d}</span>
         ${shift ? `<span class="shift-tag">${esc(shift.name)}</span>` : ''}
+        ${notes[day] ? '<span class="shift-note-dot" aria-hidden="true"></span>' : ''}
       </button>`;
     }
 
@@ -254,6 +256,18 @@ export default {
       const shift = days[day];
       btn.classList.toggle('marked', Boolean(shift));
       btn.classList.toggle('is-selected', day === selectedDate);
+      btn.classList.toggle('has-note', Boolean(notes[day]));
+      let dot = btn.querySelector('.shift-note-dot');
+      if (notes[day]) {
+        if (!dot) {
+          dot = document.createElement('span');
+          dot.className = 'shift-note-dot';
+          dot.setAttribute('aria-hidden', 'true');
+          btn.appendChild(dot);
+        }
+      } else {
+        dot?.remove();
+      }
       if (shift) {
         btn.dataset.shiftColor = shift.color;
         let tag = btn.querySelector('.shift-tag');
@@ -269,7 +283,7 @@ export default {
         btn.style.removeProperty('--shift-color');
         btn.style.removeProperty('--shift-ink');
       }
-      btn.setAttribute('aria-label', dayLabel(day, shift));
+      btn.setAttribute('aria-label', dayLabel(day, shift, notes[day]));
       btn.setAttribute('aria-selected', day === selectedDate ? 'true' : 'false');
       btn.tabIndex = day === selectedDate ? 0 : -1;
       paintColors(btn);
@@ -381,6 +395,7 @@ export default {
         const result = await ctx.api(`/api/shifts/month?identity=${identityId}&year=${viewYear}&month=${viewMonth}`);
         if (disposed || seq !== loadSeq) return;
         days = result.days || {};
+        notes = result.notes || {};
         loading = false;
         render();
         updateState();
@@ -612,6 +627,11 @@ export default {
             data-shift-pick="${t.id}" data-shift-color="${esc(t.color)}"><i aria-hidden="true"></i><span>${esc(t.name)}</span>${t.note ? `<small>${esc(t.note)}</small>` : ''}</button>`).join('')
             || '<p class="shift-pop-empty">还没有班种，先添加一个。</p>'}
         </div>
+        <div class="shift-popover-note">
+          <label class="shift-pop-note-label">当天备注</label>
+          <textarea class="module-input shift-pop-note" data-shift-note rows="2" maxlength="200" placeholder="给这一天写点备注，鼠标移上来就能看到">${esc(notes[day] || '')}</textarea>
+          <button type="button" class="shift-pop-note-save" data-shift-note-save>保存备注</button>
+        </div>
         <div class="shift-popover-foot">
           <button type="button" class="shift-pop-clear" data-shift-clear>清除这一天</button>
           <button type="button" class="shift-pop-manage" data-shift-manage>管理班种</button>
@@ -637,6 +657,7 @@ export default {
         if (event.target.closest('[data-shift-pop-close]')) { closePicker(true); return; }
         if (event.target.closest('[data-shift-manage]')) { closePicker(); openTypeManage(); return; }
         if (event.target.closest('[data-shift-clear]')) { applySingle(day, null); return; }
+        if (event.target.closest('[data-shift-note-save]')) { saveDayNote(day, el.querySelector('[data-shift-note]')?.value || ''); return; }
         const pick = event.target.closest('[data-shift-pick]');
         if (pick) applySingle(day, Number(pick.dataset.shiftPick));
       });
@@ -657,6 +678,7 @@ export default {
         viewYear = next.getFullYear();
         viewMonth = next.getMonth() + 1;
         days = {};
+        notes = {};
         focusAfterLoad = target;
         render();
         loadMonth();
@@ -677,6 +699,7 @@ export default {
       viewMonth = next;
       selectedDate = `${viewYear}-${String(viewMonth).padStart(2, '0')}-01`;
       days = {};
+      notes = {};
       loadSeq += 1;
       render();
       loadMonth();
@@ -692,9 +715,61 @@ export default {
       selectedDate = today;
       focusAfterLoad = today;
       days = {};
+      notes = {};
       loadSeq += 1;
       render();
       loadMonth();
+    }
+
+    /* ---------- 单天备注 hover 提示 ---------- */
+    let tipEl = null;
+    function hideTip() { if (tipEl) { tipEl.remove(); tipEl = null; } }
+    function showTip(day, anchor) {
+      const note = notes[day];
+      const shift = days[day];
+      if (!note && !shift) { hideTip(); return; }
+      if (tipEl && tipEl.dataset.day === day) return;
+      hideTip();
+      tipEl = document.createElement('div');
+      tipEl.className = 'shift-tip';
+      tipEl.dataset.day = day;
+      tipEl.setAttribute('role', 'tooltip');
+      tipEl.innerHTML = `<b>${parseDay(day).getMonth() + 1}月${parseDay(day).getDate()}日${shift ? ` · ${esc(shift.name)}` : ''}</b>${note ? `<p>${esc(note)}</p>` : ''}`;
+      document.body.appendChild(tipEl);
+      const rect = anchor.getBoundingClientRect();
+      const w = tipEl.offsetWidth; const h = tipEl.offsetHeight;
+      let left = rect.left + rect.width / 2 - w / 2;
+      left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+      let top = rect.top - h - 8;
+      if (top < 8) top = rect.bottom + 8;
+      tipEl.style.left = `${left}px`;
+      tipEl.style.top = `${top}px`;
+    }
+    grid.addEventListener('mouseover', (event) => {
+      if (batchMode || dragState) return;
+      const dayBtn = event.target.closest('[data-shift-day]');
+      if (!dayBtn) return;
+      showTip(dayBtn.dataset.shiftDay, dayBtn);
+    });
+    grid.addEventListener('mouseout', (event) => {
+      const dayBtn = event.target.closest('[data-shift-day]');
+      if (!dayBtn) return;
+      if (event.relatedTarget && dayBtn.contains(event.relatedTarget)) return;
+      hideTip();
+    });
+    grid.addEventListener('pointerdown', hideTip);
+    window.addEventListener('scroll', hideTip, true);
+
+    async function saveDayNote(day, value) {
+      const note = String(value || '').trim();
+      try {
+        await ctx.api('/api/shifts/day-note', 'PUT', { identity_id: identityId, day, note });
+        if (note) notes[day] = note; else delete notes[day];
+        updateDayCell(day);
+        showToast(note ? '备注已保存' : '备注已清除', 'success');
+      } catch (err) {
+        showToast(err.message || '保存失败');
+      }
     }
 
     grid.addEventListener('click', (event) => {

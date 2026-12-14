@@ -335,3 +335,18 @@
 @media (prefers-reduced-motion: reduce) {
   .shift-day, .shift-spinner { transition: none; animation: none; }
 }
+/* ---------- 单天备注 ---------- */
+.shift-day .shift-note-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--accent, #f99732); pointer-events: none; }
+.shift-tip { position: fixed; z-index: 80; max-width: 240px; padding: 8px 10px; border-radius: 8px;
+  background: var(--surface, #fff); border: 1px solid var(--line, #e6dccb);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .12); pointer-events: none; font-size: 12px; }
+.shift-tip b { display: block; font-size: 12px; color: var(--text, inherit); margin-bottom: 2px; }
+.shift-tip p { margin: 0; color: var(--muted, #8b7e6d); white-space: pre-wrap; word-break: break-word; }
+.shift-popover-note { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px;
+  border-top: 1px solid var(--line, #e6dccb); }
+.shift-pop-note-label { font-size: 11px; color: var(--muted, #8b7e6d); }
+.shift-pop-note { resize: vertical; min-height: 44px; font-size: 12px; }
+.shift-pop-note-save { align-self: flex-end; padding: 4px 12px; border-radius: 6px;
+  border: 1px solid var(--line, #e6dccb); background: var(--surface, transparent); cursor: pointer; font-size: 12px; }
+

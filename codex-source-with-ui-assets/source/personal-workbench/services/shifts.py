@@ -81,6 +81,29 @@ def set_days(conn, identity_id: int, entries: list[dict]) -> None:
     for entry in entries:
         set_day(conn, identity_id, entry["day"], entry.get("type_id"))
 
+def month_notes(conn, identity_id: int, year: int, month: int) -> dict:
+    """某月每天的备注：{ 'YYYY-MM-DD': note }（与是否标班无关）。"""
+    prefix = f"{year:04d}-{month:02d}-"
+    rows = conn.execute(
+        "SELECT day, note FROM shift_day_notes WHERE identity_id=? AND day LIKE ?",
+        (identity_id, prefix + "%"),
+    ).fetchall()
+    return {r["day"]: r["note"] for r in rows}
+
+
+def set_day_note(conn, identity_id: int, day: str, note: str) -> None:
+    """写单天备注；空备注表示删除该天备注（不影响标班）。"""
+    note = (note or "").strip()
+    if not note:
+        conn.execute("DELETE FROM shift_day_notes WHERE identity_id=? AND day=?", (identity_id, day))
+        return
+    conn.execute(
+        "INSERT INTO shift_day_notes(identity_id,day,note,updated_at) VALUES(?,?,?,?) "
+        "ON CONFLICT(identity_id,day) DO UPDATE SET note=excluded.note, updated_at=excluded.updated_at",
+        (identity_id, day, note, _now()),
+    )
+
+
 
 def day_state(conn, identity_id: int, day) -> tuple[bool, tuple[int, ...]]:
     """某天是否算工作日，以及这天排了哪些班种。

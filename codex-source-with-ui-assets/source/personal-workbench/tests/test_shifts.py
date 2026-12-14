@@ -51,5 +51,44 @@ class ShiftsTest(unittest.TestCase):
         self.assertEqual(rows, {"2026-12-10": day, "2026-12-11": day, "2026-12-15": day})
 
 
+class DayNoteTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA + """
+CREATE TABLE shift_day_notes(
+  identity_id INTEGER NOT NULL, day TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(identity_id, day)
+);
+""")
+
+    def test_set_and_read_note_upsert(self):
+        shifts.set_day_note(self.conn, 1, "2026-12-14", "交物业费")
+        shifts.set_day_note(self.conn, 1, "2026-12-14", "交物业费+停车费")
+        self.assertEqual(shifts.month_notes(self.conn, 1, 2026, 12), {"2026-12-14": "交物业费+停车费"})
+
+    def test_empty_note_deletes_row(self):
+        shifts.set_day_note(self.conn, 1, "2026-12-14", "x")
+        shifts.set_day_note(self.conn, 1, "2026-12-14", "   ")
+        self.assertEqual(shifts.month_notes(self.conn, 1, 2026, 12), {})
+
+    def test_note_independent_of_shift_clear(self):
+        t = shifts.add_type(self.conn, 1, "常班", "#f99732")
+        shifts.set_day(self.conn, 1, "2026-12-14", t)
+        shifts.set_day_note(self.conn, 1, "2026-12-14", "备注保留")
+        shifts.set_day(self.conn, 1, "2026-12-14", None)  # 清除标班
+        self.assertEqual(shifts.month_days(self.conn, 1, 2026, 12), {})
+        self.assertEqual(shifts.month_notes(self.conn, 1, 2026, 12), {"2026-12-14": "备注保留"})
+
+    def test_note_isolated_per_identity_and_month(self):
+        shifts.set_day_note(self.conn, 1, "2026-12-14", "甲")
+        shifts.set_day_note(self.conn, 2, "2026-12-14", "乙")
+        shifts.set_day_note(self.conn, 1, "2027-01-01", "明年")
+        self.assertEqual(shifts.month_notes(self.conn, 1, 2026, 12), {"2026-12-14": "甲"})
+        self.assertEqual(shifts.month_notes(self.conn, 2, 2026, 12), {"2026-12-14": "乙"})
+        self.assertEqual(shifts.month_notes(self.conn, 1, 2027, 1), {"2027-01-01": "明年"})
+
+
 if __name__ == "__main__":
     unittest.main()

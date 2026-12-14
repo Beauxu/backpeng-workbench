@@ -910,6 +910,13 @@ def initialize_db() -> None:
                 UNIQUE(identity_id, day)
             );
             CREATE INDEX IF NOT EXISTS idx_shift_days ON shift_days(identity_id, day);
+            CREATE TABLE IF NOT EXISTS shift_day_notes (
+                identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+                day TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (identity_id, day)
+            );
             CREATE INDEX IF NOT EXISTS idx_customers_node ON customers(identity_id, node_id);
         """)
         # 总览模块没有身份，module_data.identity_id 必须允许 NULL。
@@ -3017,6 +3024,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         elif path == "/api/shifts/day":
             self.shift_day_set(data)
+            return
+        elif path == "/api/shifts/day-note":
+            self.shift_day_note_set(data)
             return
         elif path.startswith("/api/shifts/types/"):
             try:
@@ -5328,7 +5338,10 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error_json(400, "参数无效。")
             return
         with db_connect() as conn:
-            self.send_json(200, {"days": shifts_service.month_days(conn, identity_id, year, month)})
+            self.send_json(200, {
+                "days": shifts_service.month_days(conn, identity_id, year, month),
+                "notes": shifts_service.month_notes(conn, identity_id, year, month),
+            })
 
     def shift_type_add(self, data: dict):
         identity_id = int(data.get("identity_id") or 0)
@@ -5369,6 +5382,25 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         with db_connect() as conn:
             shifts_service.set_day(conn, identity_id, day, type_id)
+        self.send_json(200, {"ok": True})
+
+    def shift_day_note_set(self, data: dict):
+        identity_id = int(data.get("identity_id") or 0)
+        day = str(data.get("day") or "").strip()
+        note = str(data.get("note") or "")
+        if not identity_id or not day:
+            self.send_error_json(400, "参数无效。")
+            return
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            self.send_error_json(400, "日期无效。")
+            return
+        if len(note) > 200:
+            self.send_error_json(400, "备注最长 200 字。")
+            return
+        with db_connect() as conn:
+            shifts_service.set_day_note(conn, identity_id, day, note)
         self.send_json(200, {"ok": True})
 
     def shift_days_set(self, data: dict):
