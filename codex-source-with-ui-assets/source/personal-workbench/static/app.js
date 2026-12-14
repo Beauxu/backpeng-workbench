@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261211f';
+  const ASSET_VERSION = '20261214a';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -138,6 +138,7 @@
   };
 
   const ICONS = {
+    panelLeft:'<rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><path d="M9 4v16" fill="none" stroke="currentColor" stroke-width="2"></path>',
     arrow:'<path d="M5 12h14m-7-7l7 7l-7 7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
     bell:'<path d="M10.268 21a2 2 0 0 0 3.464 0m-10.47-5.674A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
     book:'<path d="M16 12v4m0-10V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2m9 0a2 2 0 0 1 1.414.586l3 3A2 2 0 0 1 22 11v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 .586-1.414l3-3A2 2 0 0 1 7 6zM2 14h20M8 12v4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>',
@@ -2194,6 +2195,81 @@
     const pref=document.documentElement.dataset.wbThemePreference||'auto';
     applyWorkbenchTheme(pref==='auto'?'light':pref==='light'?'night':'auto');
   });
+  // ---- 侧栏收展（最大化主内容） ----
+  const SIDEBAR_KEY='workbench-sidebar-collapsed';
+  const sidebarToggle=$('#sidebarToggle');
+  let sidebarCollapsed=false;
+  try{sidebarCollapsed=localStorage.getItem(SIDEBAR_KEY)==='1';}catch(err){}
+  const applySidebarCollapsed=(collapsed)=>{
+    $('#appShell').classList.toggle('sidebar-collapsed',collapsed);
+    if(sidebarToggle){
+      const label=collapsed?'展开侧栏':'收起侧栏';
+      sidebarToggle.setAttribute('aria-label',label);sidebarToggle.title=label;
+      sidebarToggle.setAttribute('aria-pressed',collapsed?'true':'false');
+    }
+  };
+  applySidebarCollapsed(sidebarCollapsed);
+  const toggleSidebar=()=>{sidebarCollapsed=!sidebarCollapsed;try{localStorage.setItem(SIDEBAR_KEY,sidebarCollapsed?'1':'0');}catch(err){}applySidebarCollapsed(sidebarCollapsed);};
+  sidebarToggle?.addEventListener('click',toggleSidebar);
+
+  // ---- 桌面自定义右键菜单（移动端/可编辑/链接/图片/有选区时保留原生） ----
+  let ctxMenu=null;
+  const closeCtxMenu=()=>{if(ctxMenu){ctxMenu.remove();ctxMenu=null;}};
+  const finePointer=()=>window.matchMedia('(pointer: fine)').matches&&window.innerWidth>640;
+  function openCtxMenu(x,y,target){
+    closeCtxMenu();
+    const q=(sel)=>document.querySelector('#mainContent '+sel);
+    const canvasAdd=q('[data-mc-add]'),canvasEdit=q('[data-mc-edit]'),canvasOverlap=q('[data-mc-overlap]'),canvasReset=q('[data-mc-reset]');
+    const editing=canvasEdit&&/完成/.test(canvasEdit.textContent||'');
+    const tile=target?.closest?.('[data-instance-id]')||null;
+    const items=[];
+    if(canvasAdd)items.push({label:'添加模块',run:()=>canvasAdd.click()});
+    if(canvasEdit)items.push({label:editing?'完成调整':'调整布局',run:()=>canvasEdit.click()});
+    if(canvasOverlap)items.push({label:canvasOverlap.getAttribute('aria-pressed')==='true'?'关闭自由重叠':'开启自由重叠',run:()=>canvasOverlap.click()});
+    if(tile&&editing){
+      const up=tile.querySelector('[data-mc-layer="up"]'),down=tile.querySelector('[data-mc-layer="down"]');
+      if(up)items.push({label:'上移一层',run:()=>up.click()});
+      if(down)items.push({label:'下移一层',run:()=>down.click()});
+    }
+    if(tile){const rm=tile.querySelector('[data-mc-remove]');if(rm)items.push({label:'移除模块',danger:true,run:()=>rm.click()});}
+    if(canvasReset)items.push({label:'恢复默认布局',run:()=>canvasReset.click()});
+    items.push({sep:true});
+    items.push({label:sidebarCollapsed?'展开侧栏':'收起侧栏',run:toggleSidebar});
+    items.push({label:'命令面板',run:()=>$('#cmdkTrigger')?.click()});
+    items.push({label:'切换主题',run:()=>$('#themeToggle')?.click()});
+    ctxMenu=document.createElement('div');ctxMenu.className='wb-ctx-menu';ctxMenu.setAttribute('role','menu');
+    for(const it of items){
+      if(it.sep){const s=document.createElement('div');s.className='wb-ctx-sep';ctxMenu.appendChild(s);continue;}
+      const b=document.createElement('button');b.type='button';b.className='wb-ctx-item'+(it.danger?' danger':'');b.setAttribute('role','menuitem');b.textContent=it.label;
+      b.addEventListener('click',(ev)=>{ev.stopPropagation();closeCtxMenu();it.run();});
+      ctxMenu.appendChild(b);
+    }
+    document.body.appendChild(ctxMenu);
+    const w=ctxMenu.offsetWidth,h=ctxMenu.offsetHeight;
+    ctxMenu.style.left=Math.max(8,Math.min(x,window.innerWidth-w-8))+'px';
+    ctxMenu.style.top=Math.max(8,Math.min(y,window.innerHeight-h-8))+'px';
+    ctxMenu.addEventListener('keydown',(e)=>{
+      const nodes=[...ctxMenu.querySelectorAll('.wb-ctx-item')];
+      const i=nodes.indexOf(document.activeElement);
+      if(e.key==='ArrowDown'){e.preventDefault();nodes[(i+1)%nodes.length]?.focus();}
+      if(e.key==='ArrowUp'){e.preventDefault();nodes[(i-1+nodes.length)%nodes.length]?.focus();}
+    });
+    ctxMenu.querySelector('.wb-ctx-item')?.focus();
+  }
+  document.addEventListener('contextmenu',(e)=>{
+    if(!finePointer()||$('#appShell').hidden)return;
+    const t=e.target;
+    if(t.closest('input,textarea,select,[contenteditable="true"],a[href],img,iframe,.modal-backdrop'))return;
+    if(String(window.getSelection?.()||''))return;
+    e.preventDefault();
+    openCtxMenu(e.clientX,e.clientY,t);
+  });
+  document.addEventListener('pointerdown',(e)=>{if(ctxMenu&&!ctxMenu.contains(e.target))closeCtxMenu();},true);
+  document.addEventListener('keydown',(e)=>{if(e.key==='Escape')closeCtxMenu();});
+  window.addEventListener('scroll',closeCtxMenu,true);
+  window.addEventListener('resize',closeCtxMenu);
+  window.addEventListener('blur',closeCtxMenu);
+
   $('#topNotifications').addEventListener('click',openNotifications);
   $('#mobileIdentityNav').addEventListener('click',openMobileIdentityPicker);
   $('#languageTrigger').addEventListener('click',()=>{const menu=$('#languageMenu');menu.innerHTML=renderLanguageOptions();menu.hidden=!menu.hidden;menu.querySelectorAll('[data-language]').forEach(button=>button.addEventListener('click',async()=>{try{await api('/api/settings','PUT',{language:button.dataset.language});state.data.language=button.dataset.language;state.aiText='';menu.hidden=true;render();}catch(err){toast(err.message,'error');}}));});
