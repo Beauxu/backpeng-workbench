@@ -279,6 +279,45 @@ class ProcedureServiceTests(unittest.TestCase):
         self.assertEqual(by_id[child["id"]]["count"], 1)
         self.assertEqual(by_id[child["id"]]["parent_id"], root["id"])
 
+    def test_party_materials_roundtrip(self):
+        category = procedures.create_category(self.db, {"name": "物业"})["category"]
+        payload = guide_payload(category["id"])
+        payload["party_a"] = "物业管理处"
+        payload["party_b"] = "业主"
+        payload["steps"][0]["materials_a"] = ["申请表", "盖章文件"]
+        payload["steps"][0]["materials_b"] = ["身份证", "房产证"]
+        payload["steps"][1]["materials_b"] = ["身份证"]
+        created = procedures.create_guide(self.db, payload)
+        current = created["current"]
+        self.assertEqual(current["party_a"], "物业管理处")
+        self.assertEqual(current["party_b"], "业主")
+        self.assertEqual(current["steps"][0]["materials_a"], ["申请表", "盖章文件"])
+        self.assertEqual(current["steps"][0]["materials_b"], ["身份证", "房产证"])
+        self.assertEqual(current["steps"][0]["materials"], ["身份证", "照片"])
+        self.assertEqual(current["steps"][1]["materials_a"], [])
+        run = procedures.start_run(self.db, created["guide"]["id"], {})["run"]
+        self.assertEqual(run["version"]["party_a"], "物业管理处")
+        self.assertEqual(run["version"]["steps"][0]["materials_b"], ["身份证", "房产证"])
+
+    def test_party_defaults_when_absent(self):
+        category = procedures.create_category(self.db, {"name": "默认"})["category"]
+        current = procedures.create_guide(self.db, guide_payload(category["id"]))["current"]
+        self.assertEqual(current["party_a"], "办理方")
+        self.assertEqual(current["party_b"], "需要办理方")
+        self.assertEqual(current["steps"][0]["materials_a"], [])
+        self.assertEqual(current["steps"][0]["materials_b"], [])
+
+    def test_party_materials_validation(self):
+        category = procedures.create_category(self.db, {"name": "校验"})["category"]
+        bad = guide_payload(category["id"])
+        bad["steps"][0]["materials_a"] = [123]
+        with self.assertRaises(procedures.ProcedureValidationError):
+            procedures.create_guide(self.db, bad)
+        long = guide_payload(category["id"])
+        long["party_a"] = "超" * 25
+        with self.assertRaises(procedures.ProcedureValidationError):
+            procedures.create_guide(self.db, long)
+
 
 if __name__ == "__main__":
     unittest.main()

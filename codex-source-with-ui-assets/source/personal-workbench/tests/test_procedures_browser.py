@@ -212,6 +212,9 @@ class ProceduresBrowserTest(unittest.TestCase):
         self.page.click("[data-guide-id]")
         self.page.wait_for_selector('[data-proc-action="start-run"]', timeout=10000)
         self.page.click('[data-proc-action="start-run"]')
+        # a fresh run opens the overall-materials overview first
+        self.page.wait_for_selector(".proc-wizard-overview", timeout=10000)
+        self.page.click("[data-wizard-begin]")
         self.page.wait_for_selector(".proc-wizard-stage", timeout=10000)
 
     def test_mode_switch_round_trip(self):
@@ -229,7 +232,7 @@ class ProceduresBrowserTest(unittest.TestCase):
 
     def test_add_branch_during_wizard(self):
         self._open_wizard()
-        self.page.wait_for_selector(".proc-wizard-branch-empty", timeout=10000)
+        self.page.wait_for_selector('[data-proc-action="wizard-add-branch"]', timeout=10000)
         self.page.click('[data-proc-action="wizard-add-branch"]')
         self.page.wait_for_selector("[data-wizard-branch-form]", timeout=10000)
         self.page.fill('[data-wizard-branch-form] [name="label"]', "只收现金")
@@ -238,19 +241,25 @@ class ProceduresBrowserTest(unittest.TestCase):
         self.page.wait_for_selector("[data-new-step-fields]:not([hidden])", timeout=10000)
         self.page.fill('[data-wizard-branch-form] [name="new_title"]', "去取现金")
         self.page.click("[data-wizard-branch-save]")
-        # modal closes, wizard re-renders with the new branch usable immediately
+        # modal closes; step view now shows the branch as a tag + a choose-destination button
         self.page.wait_for_selector("[data-wizard-branch-form]", state="detached", timeout=15000)
-        branch = self.page.locator("[data-wizard-branch]", has_text="只收现金")
-        branch.wait_for(timeout=10000)
-        self.assertEqual(branch.count(), 1)
+        tag = self.page.locator(".proc-wizard-branch-tag", has_text="只收现金")
+        tag.wait_for(timeout=10000)
+        self.assertEqual(tag.count(), 1)
         # persisted: guide bumped to v2 and the run re-pointed to v2
         with self.lock:
             guide_row = self.db.execute("SELECT current_version_no FROM procedure_guides").fetchone()
             run_row = self.db.execute("SELECT version_no FROM procedure_runs").fetchone()
         self.assertEqual(guide_row["current_version_no"], 2)
         self.assertEqual(run_row["version_no"], 2)
-        # clicking the new branch jumps to the freshly created step
-        branch.click()
+        # clicking next opens the choice screen: normal flow vs branch flow
+        self.page.click("[data-wizard-next]")
+        self.page.wait_for_selector(".proc-wizard-choice", timeout=10000)
+        self.assertEqual(self.page.locator(".proc-wizard-choice-opt.is-normal").count(), 1)
+        branch_opt = self.page.locator(".proc-wizard-choice-opt.is-branch", has_text="只收现金")
+        self.assertEqual(branch_opt.count(), 1)
+        # choosing the branch jumps to the freshly created step
+        branch_opt.click()
         self.page.wait_for_function(
             "document.querySelector('.proc-wizard-stage')?.innerText.includes('去取现金')",
             timeout=10000,
@@ -330,6 +339,72 @@ class ProceduresBrowserTest(unittest.TestCase):
         self.page.wait_for_selector(".proc-cats", timeout=10000)
         child_btn = self.page.locator(".proc-cat", has_text="护照")
         self.assertIn("--cat-depth:1", child_btn.get_attribute("style"))
+
+
+    def test_wizard_overview_at_start(self):
+        self.page.wait_for_selector("[data-guide-id]", timeout=10000)
+        self.page.click("[data-guide-id]")
+        self.page.wait_for_selector('[data-proc-action="start-run"]', timeout=10000)
+        self.page.click('[data-proc-action="start-run"]')
+        self.page.wait_for_selector(".proc-wizard-overview", timeout=10000)
+        text = self.page.locator(".proc-wizard-overview").inner_text()
+        self.assertIn("总体备齐", text)
+        self.assertIn("身份证", text)
+        self.page.click("[data-wizard-begin]")
+        self.page.wait_for_selector(".proc-wizard-stage", timeout=10000)
+
+    def test_two_party_materials_and_overall_summary(self):
+        with self.lock:
+            cat = procedures.create_category(self.db, {"name": "物业"})["category"]
+            procedures.create_guide(self.db, {
+                "category_id": cat["id"], "title": "装修备案", "summary": "", "source_url": "",
+                "party_a": "物业管理处", "party_b": "业主",
+                "steps": [
+                    {"id": "s1", "title": "提交申请", "description": "", "materials": ["身份证"],
+                     "materials_a": ["申请表"], "materials_b": ["房产证"], "tips": [],
+                     "duration_minutes": 10, "next_id": "s2", "branches": []},
+                    {"id": "s2", "title": "现场核验", "description": "", "materials": [],
+                     "materials_a": ["盖章文件"], "materials_b": ["身份证"], "tips": [],
+                     "duration_minutes": 20, "next_id": "", "branches": []},
+                ],
+                "attachments": [], "change_note": "初稿",
+            })
+        self.page.reload()
+        self.page.wait_for_function("window.__mounted===true || window.__mountError", timeout=15000)
+        self.assertIsNone(self.page.evaluate("window.__mountError||null"))
+        self.page.locator("[data-guide-id]", has_text="装修备案").click()
+        overall = self.page.locator(".proc-overall-materials")
+        overall.wait_for(timeout=10000)
+        text = overall.inner_text()
+        for token in ["物业管理处", "业主", "申请表", "盖章文件", "房产证", "通用"]:
+            self.assertIn(token, text)
+        self.assertEqual(overall.locator(".proc-mat-group.is-a").count(), 1)
+        self.assertEqual(overall.locator(".proc-mat-group.is-b").count(), 1)
+        # per-step materials are grouped by party too
+        self.assertGreaterEqual(self.page.locator(".proc-step .proc-mat-group").count(), 2)
+        # editor exposes editable party labels + per-step party material fields
+        self.page.click('[data-proc-action="edit-guide"]')
+        self.page.wait_for_selector('[data-draft-field="party_a"]', timeout=10000)
+        self.assertEqual(self.page.input_value('[data-draft-field="party_a"]'), "物业管理处")
+        self.assertEqual(self.page.input_value('[data-draft-field="party_b"]'), "业主")
+        self.assertEqual(self.page.locator('[data-field="materials_a"]').count(), 2)
+        self.assertEqual(self.page.locator('[data-field="materials_b"]').count(), 2)
+
+    def test_category_tree_plain_no_icons(self):
+        with self.lock:
+            root = procedures.create_category(self.db, {"name": "证件"})["category"]
+            procedures.create_category(self.db, {"name": "护照", "parent_id": root["id"]})
+        self.page.reload()
+        self.page.wait_for_function("window.__mounted===true || window.__mountError", timeout=15000)
+        self.assertIsNone(self.page.evaluate("window.__mountError||null"))
+        self.page.wait_for_selector(".proc-cats", timeout=10000)
+        self.assertEqual(self.page.locator(".proc-cat svg").count(), 0)
+        child = self.page.locator(".proc-cat.is-child", has_text="护照")
+        self.assertEqual(child.count(), 1)
+        self.assertEqual(child.locator(".proc-cat-twig").count(), 1)
+        root_btn = self.page.locator(".proc-cat.is-root", has_text="证件")
+        self.assertEqual(root_btn.count(), 1)
+        self.assertEqual(root_btn.locator(".proc-cat-twig").count(), 0)
 
 
 if __name__ == "__main__":

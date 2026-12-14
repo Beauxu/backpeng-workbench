@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS procedure_versions (
     summary TEXT NOT NULL DEFAULT '',
     source_url TEXT NOT NULL DEFAULT '',
     steps_json TEXT NOT NULL DEFAULT '[]',
+    parties_json TEXT NOT NULL DEFAULT '{}',
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     UNIQUE(guide_id, version_no)
@@ -120,6 +121,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     cat_columns = {row[1] for row in conn.execute("PRAGMA table_info(procedure_categories)")}
     if "parent_id" not in cat_columns:
         conn.execute("ALTER TABLE procedure_categories ADD COLUMN parent_id INTEGER")
+    ver_columns = {row[1] for row in conn.execute("PRAGMA table_info(procedure_versions)")}
+    if "parties_json" not in ver_columns:
+        conn.execute("ALTER TABLE procedure_versions ADD COLUMN parties_json TEXT NOT NULL DEFAULT '{}'")
     if conn.execute("SELECT COUNT(*) FROM procedure_categories").fetchone()[0] == 0:
         now = _now()
         conn.execute(
@@ -205,6 +209,8 @@ def _build_content(data: dict[str, Any]) -> dict[str, Any]:
     title = _text(data.get("title"), "事项名称", 80, required=True)
     summary = _text(data.get("summary"), "一句话说明", 1000)
     source_url = _https_url(data.get("source_url"), "官方来源链接")
+    party_a = _text(data.get("party_a"), "办理方名称", 24) or "办理方"
+    party_b = _text(data.get("party_b"), "需要办理方名称", 24) or "需要办理方"
     raw_steps = data.get("steps")
     if not isinstance(raw_steps, list) or not raw_steps:
         raise ProcedureValidationError("至少需要 1 个办理步骤。")
@@ -237,6 +243,8 @@ def _build_content(data: dict[str, Any]) -> dict[str, Any]:
             "title": _text(raw.get("title"), f"第 {index + 1} 个步骤标题", 120, required=True),
             "description": _text(raw.get("description") or raw.get("detail"), f"第 {index + 1} 个步骤说明", 4000),
             "materials": _lines(raw.get("materials"), f"第 {index + 1} 个步骤材料", 30, 120),
+            "materials_a": _lines(raw.get("materials_a"), f"第 {index + 1} 个步骤办理方材料", 30, 120),
+            "materials_b": _lines(raw.get("materials_b"), f"第 {index + 1} 个步骤需要办理方材料", 30, 120),
             "tips": _lines(raw.get("tips"), f"第 {index + 1} 个步骤提醒", 30, 240),
             "duration_minutes": duration,
             "next_id": "",
@@ -307,6 +315,8 @@ def _build_content(data: dict[str, Any]) -> dict[str, Any]:
         "source_url": source_url,
         "steps": steps,
         "attachments": attachments,
+        "party_a": party_a,
+        "party_b": party_b,
         "note": _text(data.get("change_note") or data.get("note"), "版本说明", 200),
     }
 
@@ -331,8 +341,8 @@ def _guide_row(conn: sqlite3.Connection, guide_id: int):
 
 def _insert_version(conn: sqlite3.Connection, guide_id: int, version_no: int, content: dict[str, Any]) -> int:
     cursor = conn.execute(
-        "INSERT INTO procedure_versions(guide_id,version_no,title,summary,source_url,steps_json,note,created_at) "
-        "VALUES(?,?,?,?,?,?,?,?)",
+        "INSERT INTO procedure_versions(guide_id,version_no,title,summary,source_url,steps_json,parties_json,note,created_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?)",
         (
             guide_id,
             version_no,
@@ -340,6 +350,7 @@ def _insert_version(conn: sqlite3.Connection, guide_id: int, version_no: int, co
             content["summary"],
             content["source_url"],
             json.dumps(content["steps"], ensure_ascii=False, separators=(",", ":")),
+            json.dumps({"party_a": content.get("party_a") or "办理方", "party_b": content.get("party_b") or "需要办理方"}, ensure_ascii=False),
             content["note"],
             _now(),
         ),
@@ -364,6 +375,12 @@ def _version_snapshot(conn: sqlite3.Connection, guide_id: int, version_no: int) 
         steps = json.loads(row["steps_json"] or "[]")
     except (TypeError, ValueError):
         steps = []
+    try:
+        parties = json.loads((row["parties_json"] if "parties_json" in row.keys() else "{}") or "{}")
+    except (TypeError, ValueError):
+        parties = {}
+    if not isinstance(parties, dict):
+        parties = {}
     attachments = [
         dict(item) for item in conn.execute(
             "SELECT id,step_id,url,caption,sort FROM procedure_attachments "
@@ -379,6 +396,8 @@ def _version_snapshot(conn: sqlite3.Connection, guide_id: int, version_no: int) 
         "source_url": row["source_url"],
         "steps": steps,
         "attachments": attachments,
+        "party_a": parties.get("party_a") or "办理方",
+        "party_b": parties.get("party_b") or "需要办理方",
         "note": row["note"],
         "created_at": row["created_at"],
         "step_count": len(steps),

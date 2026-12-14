@@ -53,6 +53,8 @@ const state = {
   wizardTrail: [],
   wizardBusy: false,
   wizardFinished: false,
+  wizardOverview: false,
+  wizardChoice: null,
   runSaveChain: Promise.resolve(),
   runSaveTimer: 0,
 };
@@ -188,6 +190,8 @@ function newStep() {
     title: '',
     description: '',
     materials: [],
+    materials_a: [],
+    materials_b: [],
     tips: [],
     duration_minutes: 0,
     next_id: '',
@@ -378,12 +382,12 @@ function renderLibrary() {
           </label>
           <div class="proc-side-label">分类</div>
           <nav class="proc-cats" aria-label="事项分类">
-            <button type="button" class="proc-cat ${state.filter === 'all' ? 'active' : ''}" data-category-filter="all">
-              <span>${icon('folder', 16)} 全部事项</span><b>${state.guides.length}</b>
+            <button type="button" class="proc-cat is-root is-all ${state.filter === 'all' ? 'active' : ''}" data-category-filter="all">
+              <span class="proc-cat-label">全部事项</span><b>${state.guides.length}</b>
             </button>
             ${orderedCategories().map((category) => `
-              <button type="button" class="proc-cat ${Number(state.filter) === Number(category.id) ? 'active' : ''}" data-category-filter="${category.id}" style="--cat-depth:${category.depth}" title="${esc(categoryFullName(category.id))}">
-                <span>${icon('folder', 16)} ${esc(category.name)}</span><b>${subtreeCount(category.id)}</b>
+              <button type="button" class="proc-cat ${category.depth > 0 ? 'is-child' : 'is-root'} ${Number(state.filter) === Number(category.id) ? 'active' : ''}" data-category-filter="${category.id}" style="--cat-depth:${category.depth}" title="${esc(categoryFullName(category.id))}">
+                <span class="proc-cat-label">${category.depth > 0 ? '<i class="proc-cat-twig" aria-hidden="true"></i>' : ''}${esc(category.name)}</span><b>${subtreeCount(category.id)}</b>
               </button>`).join('')}
           </nav>
           <button type="button" class="proc-side-manage" data-proc-action="manage-categories">${icon('edit', 15)} 管理分类</button>
@@ -524,6 +528,11 @@ function renderDetail() {
         </div>` : ''}
       </section>
 
+      ${aggregateHasMaterials(current.steps) ? `<section class="proc-overall-materials">
+        <div class="proc-section-head"><h2>${icon('checkCircle', 16)} 总体备齐 · 出发前核对</h2><span>已自动汇总各步材料并去重，按双方分好</span></div>
+        ${materialsGroupsMarkup(current.steps, partyLabels(current), { check: true })}
+      </section>` : ''}
+
       <div class="proc-detail-grid">
         <main class="proc-steps">
           <div class="proc-section-head">
@@ -573,6 +582,52 @@ function formatMinutes(minutes) {
   return rest ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`;
 }
 
+function partyLabels(source) {
+  return {
+    a: (source && source.party_a) || '办理方',
+    b: (source && source.party_b) || '需要办理方',
+  };
+}
+
+function aggregateMaterials(steps) {
+  const dedup = (arr) => {
+    const seen = new Set(); const out = [];
+    for (const s of arr) { const t = String(s ?? '').trim(); if (t && !seen.has(t)) { seen.add(t); out.push(t); } }
+    return out;
+  };
+  const list = steps || [];
+  return {
+    general: dedup(list.flatMap((s) => s.materials || [])),
+    a: dedup(list.flatMap((s) => s.materials_a || [])),
+    b: dedup(list.flatMap((s) => s.materials_b || [])),
+  };
+}
+
+function stepHasMaterials(step) {
+  return Boolean(step.materials?.length || step.materials_a?.length || step.materials_b?.length);
+}
+
+function aggregateHasMaterials(steps) {
+  const agg = aggregateMaterials(steps);
+  return Boolean(agg.general.length || agg.a.length || agg.b.length);
+}
+
+function materialsGroupsMarkup(steps, labels, opts = {}) {
+  const agg = aggregateMaterials(steps);
+  const groups = [];
+  if (agg.general.length) groups.push({ label: '通用（双方都要）', items: agg.general, kind: 'general' });
+  if (agg.a.length) groups.push({ label: labels.a, items: agg.a, kind: 'a' });
+  if (agg.b.length) groups.push({ label: labels.b, items: agg.b, kind: 'b' });
+  if (!groups.length) return '';
+  const check = opts.check ? `<span class="proc-mat-check">${icon('check', 13)}</span>` : '';
+  return `<div class="proc-mat-groups">
+    ${groups.map((g) => `<section class="proc-mat-group is-${g.kind}">
+      <h4>${esc(g.label)}</h4>
+      <ul>${g.items.map((item) => `<li>${check}${esc(item)}</li>`).join('')}</ul>
+    </section>`).join('')}
+  </div>`;
+}
+
 function stepMarkup(step, index, attachments) {
   const shots = (attachments || []).filter((item) => item.step_id === step.id);
   return `<article class="proc-step">
@@ -583,9 +638,9 @@ function stepMarkup(step, index, attachments) {
         ${step.duration_minutes ? `<span class="proc-duration">${icon('clock', 14)} ${formatMinutes(step.duration_minutes)}</span>` : ''}
       </div>
       ${step.description ? `<p class="proc-step-desc">${esc(step.description)}</p>` : ''}
-      ${step.materials?.length ? `<div class="proc-info-block">
+      ${stepHasMaterials(step) ? `<div class="proc-info-block">
         <strong>${icon('checkCircle', 15)} 准备材料</strong>
-        <ul class="proc-material-list">${step.materials.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
+        ${materialsGroupsMarkup([step], partyLabels(state.detail?.current))}
       </div>` : ''}
       ${step.tips?.length ? `<div class="proc-tip-block">
         <strong>${icon('alert', 15)} 提醒</strong>
@@ -637,6 +692,8 @@ function startNewGuide() {
     title: '',
     summary: '',
     source_url: '',
+    party_a: '办理方',
+    party_b: '需要办理方',
     steps: [newStep()],
     attachments: [],
     base_version: null,
@@ -658,6 +715,8 @@ function startEditGuide() {
     title: current.title,
     summary: current.summary,
     source_url: current.source_url,
+    party_a: current.party_a || '办理方',
+    party_b: current.party_b || '需要办理方',
     steps: clone(current.steps || []),
     attachments: clone(current.attachments || []),
     base_version: guide.current_version_no,
@@ -713,6 +772,17 @@ function renderEditor() {
           <span>官方来源 <small>选填，只支持 https</small></span>
           <input type="url" data-draft-field="source_url" value="${esc(draft.source_url)}" maxlength="2048" placeholder="https://…">
         </label>
+        <div class="proc-form-grid proc-party-labels">
+          <label class="proc-field">
+            <span>材料归属 · 甲方名称</span>
+            <input type="text" data-draft-field="party_a" value="${esc(draft.party_a || '办理方')}" maxlength="24" placeholder="办理方">
+          </label>
+          <label class="proc-field">
+            <span>材料归属 · 乙方名称</span>
+            <input type="text" data-draft-field="party_b" value="${esc(draft.party_b || '需要办理方')}" maxlength="24" placeholder="需要办理方">
+          </label>
+        </div>
+        <p class="proc-party-hint">${icon('spark', 13)} 办理是双方的事：每一步可分别填两方各自要准备的材料；开始办理时会自动汇总成「总体备齐」清单。</p>
       </section>
 
       <div class="proc-editor-section-head">
@@ -768,12 +838,22 @@ function editStepMarkup(step, index, draft) {
     </label>
     <div class="proc-form-grid">
       <label class="proc-field">
-        <span>准备材料 <small>每行一项</small></span>
-        <textarea data-field="materials" rows="3" placeholder="身份证&#10;户口簿">${esc((step.materials || []).join('\n'))}</textarea>
+        <span>通用材料 <small>双方都要，每行一项，选填</small></span>
+        <textarea data-field="materials" rows="2" placeholder="身份证&#10;户口簿">${esc((step.materials || []).join('\n'))}</textarea>
       </label>
       <label class="proc-field">
         <span>提醒 <small>每行一项</small></span>
-        <textarea data-field="tips" rows="3" placeholder="提前预约&#10;不要穿浅色上衣">${esc((step.tips || []).join('\n'))}</textarea>
+        <textarea data-field="tips" rows="2" placeholder="提前预约&#10;不要穿浅色上衣">${esc((step.tips || []).join('\n'))}</textarea>
+      </label>
+    </div>
+    <div class="proc-form-grid proc-party-materials">
+      <label class="proc-field">
+        <span>${esc(draft.party_a || '办理方')} · 需准备 <small>每行一项</small></span>
+        <textarea data-field="materials_a" rows="3" placeholder="例如：申请表&#10;盖章文件">${esc((step.materials_a || []).join('\n'))}</textarea>
+      </label>
+      <label class="proc-field">
+        <span>${esc(draft.party_b || '需要办理方')} · 需准备 <small>每行一项</small></span>
+        <textarea data-field="materials_b" rows="3" placeholder="例如：身份证&#10;房产证">${esc((step.materials_b || []).join('\n'))}</textarea>
       </label>
     </div>
     <div class="proc-form-grid proc-form-grid-narrow">
@@ -833,7 +913,7 @@ function draftAttachmentsMarkup(draft, stepId) {
 function collectDraftFromDOM() {
   if (!state.draft || state.view !== 'editor') return;
   const draft = state.draft;
-  for (const field of ['title', 'summary', 'source_url', 'change_note']) {
+  for (const field of ['title', 'summary', 'source_url', 'change_note', 'party_a', 'party_b']) {
     const input = root.querySelector(`[data-draft-field="${field}"]`);
     if (input) draft[field] = input.value;
   }
@@ -858,6 +938,8 @@ function collectDraftFromDOM() {
       title: value('title').trim(),
       description: value('description').trim(),
       materials: splitLines(value('materials')),
+      materials_a: splitLines(value('materials_a')),
+      materials_b: splitLines(value('materials_b')),
       tips: splitLines(value('tips')),
       duration_minutes: Number(value('duration_minutes')) || 0,
       next_id: value('next_id'),
@@ -912,11 +994,15 @@ async function saveDraft() {
     title: draft.title.trim(),
     summary: draft.summary.trim(),
     source_url: draft.source_url.trim(),
+    party_a: (draft.party_a || '办理方').trim(),
+    party_b: (draft.party_b || '需要办理方').trim(),
     steps: draft.steps.map((step) => ({
       id: step.id,
       title: step.title.trim(),
       description: step.description.trim(),
       materials: step.materials,
+      materials_a: step.materials_a || [],
+      materials_b: step.materials_b || [],
       tips: step.tips,
       duration_minutes: Number(step.duration_minutes) || 0,
       next_id: step.next_id || '',
@@ -979,6 +1065,7 @@ async function startRun() {
     state.runMode = 'wizard';
     initWizard();
     initWizardPath();
+    state.wizardOverview = !data.existing;
     renderRun();
     if (data.existing) toast('继续上次没办完的记录', 'success');
   } catch (error) {
@@ -1022,6 +1109,8 @@ function initWizard() {
   const run = state.run;
   state.wizardBusy = false;
   state.wizardFinished = false;
+  state.wizardChoice = null;
+  state.wizardOverview = false;
   const steps = run?.version?.steps || [];
   if (!steps.length) { state.wizardStepId = null; state.wizardTrail = []; return; }
   const known = new Set(steps.map((step) => step.id));
@@ -1087,10 +1176,11 @@ function initWizardPath() {
   queueRunSave({ path });
 }
 
-async function advanceWizard(targetId) {
+async function advanceWizard(targetId, noteOverride) {
   const step = currentWizardStep();
   if (!step || state.wizardBusy) return;
-  const note = root.querySelector('[data-run-note]')?.value || '';
+  const note = noteOverride !== undefined ? noteOverride : (root.querySelector('[data-run-note]')?.value || '');
+  state.wizardChoice = null;
   const path = wizardPathWithCurrent(targetId);
   const button = root.querySelector('[data-wizard-next]');
   if (button) button.disabled = true;
@@ -1125,6 +1215,74 @@ function wizardBack() {
   state.wizardStepId = previous;
   state.wizardFinished = false;
   renderRun();
+}
+
+function renderWizardOverview() {
+  const run = state.run;
+  const version = run.version;
+  const steps = version.steps || [];
+  const labels = partyLabels(version);
+  const totalMinutes = steps.reduce((sum, item) => sum + (Number(item.duration_minutes) || 0), 0);
+  root.innerHTML = `
+    <div class="proc-run-page proc-wizard-page">
+      <div class="proc-detail-top">
+        <button type="button" class="proc-back" data-proc-action="back-detail">${icon('back', 16)} ${esc(run.title)}</button>
+        <div class="proc-detail-actions">
+          <div class="proc-mode-switch" role="tablist" aria-label="办理视图">
+            <button type="button" class="active" data-run-mode="wizard">逐步引导</button>
+            <button type="button" data-run-mode="list">清单</button>
+          </div>
+          <button type="button" class="proc-btn ghost small" data-proc-action="cancel-run">取消本次</button>
+        </div>
+      </div>
+      <section class="proc-wizard-overview">
+        <span class="proc-eyebrow">开始办理前</span>
+        <h1>总体备齐 · 出发前核对</h1>
+        <p class="proc-wizard-overview-sub">已把各步材料自动汇总去重、按双方分好。共 ${steps.length} 步 · 约 ${formatMinutes(totalMinutes)}。</p>
+        ${aggregateHasMaterials(steps) ? materialsGroupsMarkup(steps, labels, { check: true }) : `<p class="proc-muted">这个事项还没有列材料，直接按步骤办理即可。</p>`}
+        <div class="proc-wizard-overview-actions">
+          <button type="button" class="proc-btn primary" data-wizard-begin>${icon('play', 16)} 开始逐步办理</button>
+          <button type="button" class="proc-btn ghost" data-run-mode="list">查看清单</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderWizardChoice(step) {
+  const run = state.run;
+  const normalTarget = wizardDefaultTarget(step);
+  const branches = step.branches || [];
+  root.innerHTML = `
+    <div class="proc-run-page proc-wizard-page">
+      <div class="proc-detail-top">
+        <button type="button" class="proc-back" data-proc-action="back-detail">${icon('back', 16)} ${esc(run.title)}</button>
+        <div class="proc-detail-actions">
+          <span class="proc-save-status" data-run-save></span>
+          <button type="button" class="proc-btn ghost small" data-proc-action="cancel-run">取消本次</button>
+        </div>
+      </div>
+      <section class="proc-wizard-choice">
+        <span class="proc-eyebrow">「${esc(step.title)}」已完成</span>
+        <h1>接下来怎么走？</h1>
+        <p class="proc-wizard-choice-sub">选择正常流程，或命中某种情况走分支流程。</p>
+        <div class="proc-wizard-choice-grid">
+          <button type="button" class="proc-wizard-choice-opt is-normal" data-wizard-choice="${esc(normalTarget || '')}">
+            <span class="proc-wizard-choice-tag">${icon('checkCircle', 16)} 正常流程</span>
+            <b>${normalTarget ? esc(wizardTargetLabel(normalTarget)) : '结束本次办理'}</b>
+            <small>${normalTarget ? '没有特殊情况，继续默认下一步' : '这是最后一个节点'}</small>
+          </button>
+          ${branches.map((branch) => `<button type="button" class="proc-wizard-choice-opt is-branch" data-wizard-choice="${esc(branch.target_id)}">
+            <span class="proc-wizard-choice-tag">${icon('link', 16)} 分支流程</span>
+            <b>${esc(branch.label)}</b>
+            <small>${branch.hint ? esc(branch.hint) + ' · ' : ''}→ ${esc(wizardTargetLabel(branch.target_id))}</small>
+          </button>`).join('')}
+        </div>
+        <div class="proc-wizard-choice-actions">
+          <button type="button" class="proc-btn ghost" data-wizard-choice-back>${icon('back', 15)} 返回修改本步</button>
+          <button type="button" class="proc-btn ghost small" data-proc-action="wizard-add-branch">${icon('plus', 14)} 添加分支</button>
+        </div>
+      </section>
+    </div>`;
 }
 
 function renderWizardComplete() {
@@ -1170,6 +1328,7 @@ function renderWizardRun() {
   const run = state.run;
   const step = currentWizardStep();
   if (!step) { renderWizardComplete(); return; }
+  if (state.wizardChoice && state.wizardChoice.stepId === step.id) { renderWizardChoice(step); return; }
   const version = run.version;
   const active = run.status === 'active';
   if (!active) { state.runMode = 'list'; renderRun(); return; }
@@ -1191,6 +1350,7 @@ function renderWizardRun() {
             <button type="button" data-run-mode="list">清单</button>
           </div>
           <span class="proc-save-status" data-run-save></span>
+          <button type="button" class="proc-btn ghost small" data-proc-action="wizard-overview">${icon('checkCircle', 14)} 总体备齐</button>
           <button type="button" class="proc-btn ghost small" data-proc-action="cancel-run">取消本次</button>
         </div>
       </div>
@@ -1219,17 +1379,17 @@ function renderWizardRun() {
           ${step.description ? `<p class="proc-wizard-desc">${esc(step.description)}</p>` : ''}
 
           <div class="proc-wizard-columns">
-            <div class="proc-wizard-main ${!step.materials?.length && !step.tips?.length && !shots.length ? 'is-empty' : ''}">
-              ${step.materials?.length ? `<section class="proc-wizard-block materials">
+            <div class="proc-wizard-main ${!stepHasMaterials(step) && !step.tips?.length && !shots.length ? 'is-empty' : ''}">
+              ${stepHasMaterials(step) ? `<section class="proc-wizard-block materials">
                 <div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('checkCircle', 18)}</span><div><h3>先备齐这些</h3><p>缺一项就先别出门</p></div></div>
-                <ul class="proc-wizard-materials">${step.materials.map((item) => `<li><span>${icon('check', 13)}</span>${esc(item)}</li>`).join('')}</ul>
+                ${materialsGroupsMarkup([step], partyLabels(version), { check: true })}
               </section>` : ''}
               ${step.tips?.length ? `<section class="proc-wizard-block tips">
                 <div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('alert', 18)}</span><div><h3>现场提醒</h3><p>容易白跑一趟的地方</p></div></div>
                 <ul class="proc-wizard-tips">${step.tips.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
               </section>` : ''}
               ${shots.length ? `<section class="proc-wizard-block"><div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('image', 18)}</span><div><h3>参考图</h3><p>点开可以放大核对</p></div></div><div class="proc-shot-grid">${shots.map(shotMarkup).join('')}</div></section>` : ''}
-              ${!step.materials?.length && !step.tips?.length && !shots.length ? `<section class="proc-wizard-block proc-wizard-empty"><div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('spark', 18)}</span><div><h3>按说明办理即可</h3><p>这一步没有单独列材料和提醒</p></div></div></section>` : ''}
+              ${!stepHasMaterials(step) && !step.tips?.length && !shots.length ? `<section class="proc-wizard-block proc-wizard-empty"><div class="proc-wizard-block-head"><span class="proc-wizard-block-icon">${icon('spark', 18)}</span><div><h3>按说明办理即可</h3><p>这一步没有单独列材料和提醒</p></div></div></section>` : ''}
             </div>
             <aside class="proc-wizard-side">
               <section class="proc-wizard-note-card">
@@ -1240,25 +1400,28 @@ function renderWizardRun() {
             </aside>
           </div>
 
-          <section class="proc-wizard-branches">
+          ${(step.branches || []).length ? `<section class="proc-wizard-branches has-branches">
             <div class="proc-wizard-branches-head">
-              <span>${icon('link', 16)} 选择你遇到的情况</span>
-              <p>点一下，直接跳到对应步骤；没有命中就走默认下一步。</p>
+              <span>${icon('link', 16)} 这一步有 ${step.branches.length} 种分支情况</span>
+              <p>完成本步后，会让你在「正常流程」和这些分支之间选择去向。</p>
               <button type="button" class="proc-btn ghost small proc-wizard-add-branch" data-proc-action="wizard-add-branch">${icon('plus', 14)} 添加分支</button>
             </div>
-            ${(step.branches || []).length ? `<div class="proc-wizard-branch-grid">
-              ${(step.branches || []).map((branch) => `<button type="button" class="proc-wizard-branch" data-wizard-branch="${esc(branch.id)}">
-                <span class="proc-wizard-branch-copy"><b>${esc(branch.label)}</b>${branch.hint ? `<small>${esc(branch.hint)}</small>` : ''}</span>
-                <span class="proc-wizard-branch-target">${esc(wizardTargetLabel(branch.target_id))} ${icon('arrow', 14)}</span>
-              </button>`).join('')}
-            </div>` : `<p class="proc-wizard-branch-empty">这一步还没有分支。遇到新情况？点「添加分支」补一条，保存后立即用于本次办理。</p>`}
-          </section>
+            <div class="proc-wizard-branch-tags">
+              ${(step.branches || []).map((branch) => `<span class="proc-wizard-branch-tag">${esc(branch.label)}${branch.hint ? ` · ${esc(branch.hint)}` : ''}</span>`).join('')}
+            </div>
+          </section>` : `<section class="proc-wizard-branches">
+            <div class="proc-wizard-branches-head">
+              <span>${icon('link', 16)} 分支</span>
+              <p>这一步还没有分支。遇到新情况？点「添加分支」补一条，保存后立即用于本次办理。</p>
+              <button type="button" class="proc-btn ghost small proc-wizard-add-branch" data-proc-action="wizard-add-branch">${icon('plus', 14)} 添加分支</button>
+            </div>
+          </section>`}
 
           <div class="proc-wizard-actions">
             <button type="button" class="proc-btn ghost" data-wizard-back ${state.wizardTrail.length ? '' : 'disabled'}>${icon('back', 15)} 上一步</button>
             <div class="proc-wizard-next-wrap">
-              <span>${nextTarget ? `下一步：${esc(wizardTargetLabel(nextTarget))}` : '这是最后一个节点'}</span>
-              <button type="button" class="proc-btn primary" data-wizard-next>${icon('checkCircle', 17)} ${nextTarget ? '完成本步，继续' : '完成本步，结束'}</button>
+              <span>${(step.branches || []).length ? '完成后选择去向' : (nextTarget ? `下一步：${esc(wizardTargetLabel(nextTarget))}` : '这是最后一个节点')}</span>
+              <button type="button" class="proc-btn primary" data-wizard-next>${icon('checkCircle', 17)} ${(step.branches || []).length ? '完成本步，选择去向' : (nextTarget ? '完成本步，继续' : '完成本步，结束')}</button>
             </div>
           </div>
         </div>
@@ -1364,11 +1527,15 @@ async function saveWizardBranch({ stepId, label, hint, target, newTitle, newDesc
     title: current.title,
     summary: current.summary || '',
     source_url: current.source_url || '',
+    party_a: current.party_a || '办理方',
+    party_b: current.party_b || '需要办理方',
     steps: steps.map((item) => ({
       id: item.id,
       title: item.title,
       description: item.description || '',
       materials: item.materials || [],
+      materials_a: item.materials_a || [],
+      materials_b: item.materials_b || [],
       tips: item.tips || [],
       duration_minutes: Number(item.duration_minutes) || 0,
       next_id: item.next_id || '',
@@ -1403,6 +1570,7 @@ function renderRun() {
   if (state.runMode === 'wizard') {
     if (!state.wizardStepId && !state.wizardFinished) initWizard();
     if (state.wizardFinished || run.status !== 'active') { renderWizardComplete(); return; }
+    if (state.wizardOverview) { renderWizardOverview(); return; }
     renderWizardRun();
     return;
   }
@@ -1650,6 +1818,8 @@ function restoreVersion(version) {
     title: version.title,
     summary: version.summary,
     source_url: version.source_url,
+    party_a: version.party_a || '办理方',
+    party_b: version.party_b || '需要办理方',
     steps: clone(version.steps || []),
     attachments: clone(version.attachments || []),
     base_version: guide.current_version_no,
@@ -1904,9 +2074,25 @@ function onClick(event) {
   const nextEl = event.target.closest('[data-wizard-next]');
   if (nextEl) {
     const step = currentWizardStep();
-    advanceWizard(wizardDefaultTarget(step));
+    if (step && (step.branches || []).length) {
+      const note = root.querySelector('[data-run-note]')?.value || '';
+      state.wizardChoice = { stepId: step.id, note };
+      renderRun();
+    } else {
+      advanceWizard(wizardDefaultTarget(step));
+    }
     return;
   }
+  const choiceEl = event.target.closest('[data-wizard-choice]');
+  if (choiceEl) {
+    const target = choiceEl.dataset.wizardChoice || '';
+    advanceWizard(target || null, state.wizardChoice?.note);
+    return;
+  }
+  const choiceBackEl = event.target.closest('[data-wizard-choice-back]');
+  if (choiceBackEl) { state.wizardChoice = null; renderRun(); return; }
+  const beginEl = event.target.closest('[data-wizard-begin]');
+  if (beginEl) { state.wizardOverview = false; renderRun(); return; }
   const backEl = event.target.closest('[data-wizard-back]');
   if (backEl) { wizardBack(); return; }
   const branchEl = event.target.closest('[data-wizard-branch]');
@@ -1934,6 +2120,7 @@ function onClick(event) {
     else if (action === 'add-branch') addBranch(actionEl.dataset.stepId);
     else if (action === 'add-branch-step') addBranchStep(actionEl.dataset.stepId);
     else if (action === 'wizard-add-branch') openWizardBranch();
+    else if (action === 'wizard-overview') { state.wizardOverview = true; renderRun(); }
     else if (action === 'remove-branch') removeBranch(actionEl.dataset.stepId, actionEl.dataset.branchId);
     else if (action === 'remove-step') removeStep(actionEl);
     else if (action === 'move-step') moveStep(actionEl);
