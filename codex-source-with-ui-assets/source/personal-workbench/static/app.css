@@ -133,6 +133,8 @@ html[data-wb-theme="night"] .hand-status.online{color:#6fbf9d}
 .app-shell.sidebar-collapsed .language-trigger>span:not(.nav-icon),
 .app-shell.sidebar-collapsed .language-caret{display:none}
 .app-shell.sidebar-collapsed .language-trigger{justify-content:center;gap:0;padding:0}
+.app-shell.sidebar-collapsed .language-menu{left:calc(100% + 10px);bottom:0;width:158px;padding:7px}
+.app-shell.sidebar-collapsed .language-option{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wb-ctx-menu{position:fixed;z-index:90;min-width:180px;max-width:260px;background:var(--surface,#fff);border:1px solid var(--line,#f2f0ec);border-radius:12px;box-shadow:0 16px 42px rgba(55,44,28,.16);padding:6px;display:flex;flex-direction:column;gap:2px}
 .wb-ctx-item{border:0;background:transparent;text-align:left;padding:8px 11px;border-radius:8px;color:var(--ink,#404457);cursor:pointer;font-size:13px}
 .wb-ctx-item:hover,.wb-ctx-item:focus-visible{background:var(--lavender,#fcf7f0);color:var(--purple-dark,#d19d50);outline:none}
