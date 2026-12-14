@@ -352,8 +352,7 @@ function filteredGuides() {
 
 function renderLibrary() {
   const filtered = filteredGuides();
-  const actions = `<button type="button" class="proc-btn ghost" data-proc-action="open-runs">${icon('history', 16)} 办理记录</button>
-          <button type="button" class="proc-btn primary" data-proc-action="new-guide">${icon('plus', 16)} 新增事项</button>`;
+  const actions = `<button type="button" class="proc-btn primary" data-proc-action="new-guide">${icon('plus', 16)} 新增事项</button>`;
   const heading = ctx?.mode === 'detail'
     ? `<div class="proc-library-actions">${actions}</div>`
     : `<header class="proc-head">
@@ -370,8 +369,6 @@ function renderLibrary() {
       <div class="proc-statline">
         ${statBlock(state.stats.guides || 0, '个事项')}
         ${statBlock(state.categories.length, '个分类')}
-        ${statBlock(state.stats.active_runs || 0, '次办理中')}
-        ${statBlock(state.stats.completed_runs || 0, '次已完成')}
       </div>
 
       <div class="proc-layout">
@@ -498,6 +495,7 @@ function renderDetail() {
         <div class="proc-detail-actions">
           <button type="button" class="proc-btn ghost small" data-proc-action="open-versions">${icon('history', 15)} 版本记录</button>
           <button type="button" class="proc-btn ghost small" data-proc-action="edit-guide">${icon('edit', 15)} 编辑</button>
+          <button type="button" class="proc-btn danger small" data-proc-action="delete-guide">${icon('trash', 15)} 删除</button>
           ${activeRun
             ? `<button type="button" class="proc-btn primary small" data-proc-action="continue-run">${icon('play', 15)} 继续办理 ${activeRun.done_steps}/${activeRun.total_steps}</button>`
             : `<button type="button" class="proc-btn primary small" data-proc-action="start-run">${icon('play', 15)} 开始办理</button>`}
@@ -565,10 +563,6 @@ function renderDetail() {
             <p class="proc-muted">办理前以官方最新要求为准。</p>
           </section>
 
-          <section class="proc-aside-card">
-            <div class="proc-aside-title-row"><h3>最近办理</h3><button type="button" class="proc-text-btn" data-proc-action="open-runs">全部</button></div>
-            ${(detail.runs || []).length ? `<div class="proc-run-list">${detail.runs.slice(0, 5).map(runRowMarkup).join('')}</div>` : `<p class="proc-muted">还没有办理记录。</p>`}
-          </section>
         </aside>
       </div>
     </div>`;
@@ -670,16 +664,6 @@ function shotMarkup(shot) {
   </figure>`;
 }
 
-function runRowMarkup(run) {
-  return `<button type="button" class="proc-run-row" data-run-record="${run.id}">
-    <span class="proc-run-dot ${esc(run.status)}"></span>
-    <span class="proc-run-row-main">
-      <b>${esc(statusLabel(run.status))}</b>
-      <small>第 ${run.version_no} 版 · ${fmtDate(run.started_at, true)}</small>
-    </span>
-    <span class="proc-run-row-progress">${run.done_steps}/${run.total_steps}</span>
-  </button>`;
-}
 
 /* ---------- create / edit ---------- */
 
@@ -1039,13 +1023,14 @@ async function saveDraft() {
 }
 
 async function deleteGuide() {
-  const draft = state.draft;
-  if (!draft || draft.isNew) return;
-  const yes = await confirmDialog('删除这个事项？事项会从列表移除，已有办理记录仍保留在数据库里。', '删除', true);
+  const id = (state.draft && !state.draft.isNew && state.draft.id) || state.detail?.guide?.id;
+  if (!id) return;
+  const yes = await confirmDialog('删除这个事项？事项会从列表移除，此操作不可撤销。', '删除', true);
   if (!yes) return;
   try {
-    await api(`/api/procedures/${draft.id}`, { method: 'DELETE' });
+    await api(`/api/procedures/${id}`, { method: 'DELETE' });
     state.detail = null;
+    state.draft = null;
     state.view = 'library';
     await loadLibrary();
     toast('事项已删除', 'success');
@@ -1318,7 +1303,6 @@ function renderWizardComplete() {
           <button type="button" class="proc-btn primary" data-proc-action="finish-run">${icon('checkCircle', 17)} 完成本次办理</button>
         </div>` : `<div class="proc-wizard-actions center">
           <button type="button" class="proc-btn primary" data-proc-action="back-detail">返回事项</button>
-          <button type="button" class="proc-btn ghost" data-proc-action="open-runs">查看办理记录</button>
         </div>`}
       </section>
     </div>`;
@@ -1626,7 +1610,6 @@ function renderRun() {
         <span>还剩 <b data-run-remaining>${run.total_steps - run.done_steps}</b> 步</span>
       </div>` : `<div class="proc-run-actions">
         <button type="button" class="proc-btn primary" data-proc-action="back-detail">返回事项</button>
-        <button type="button" class="proc-btn ghost" data-proc-action="open-runs">查看全部办理记录</button>
       </div>`}
     </div>`;
 }
@@ -1832,28 +1815,6 @@ function restoreVersion(version) {
 }
 
 /* ---------- runs modal ---------- */
-
-async function openAllRuns() {
-  try {
-    const data = await api('/api/procedure-runs');
-    const runs = data.runs || [];
-    const content = `
-      ${modalHead('办理记录', '每次办理都固定引用当时的版本')}
-      ${runs.length ? `<div class="proc-run-list proc-run-list-modal">
-        ${runs.map((run) => `<button type="button" class="proc-run-row" data-run-record="${run.id}">
-          <span class="proc-run-dot ${esc(run.status)}"></span>
-          <span class="proc-run-row-main"><b>${esc(run.guide_title || run.title)}</b><small>${statusLabel(run.status)} · 第 ${run.version_no} 版 · ${fmtDate(run.started_at, true)}</small></span>
-          <span class="proc-run-row-progress">${run.done_steps}/${run.total_steps}</span>
-        </button>`).join('')}
-      </div>` : `<div class="proc-empty"><div class="proc-empty-icon">${icon('history', 28)}</div><h3>还没有办理记录</h3><p>打开一个事项，点“开始办理”就会生成记录。</p></div>`}`;
-    const handle = openModal(content, { wide: true });
-    handle.el.querySelectorAll('[data-run-record]').forEach((button) => {
-      button.addEventListener('click', () => openRunRecord(Number(button.dataset.runRecord)));
-    });
-  } catch (error) {
-    toast(error.message, 'error');
-  }
-}
 
 function showRunRecord(run) {
   const version = run.version;
@@ -2109,7 +2070,6 @@ function onClick(event) {
     else if (action === 'new-guide') startNewGuide();
     else if (action === 'clear-filter') { state.filter = 'all'; state.query = ''; renderLibrary(); }
     else if (action === 'manage-categories') openCategoryManager();
-    else if (action === 'open-runs') openAllRuns();
     else if (action === 'back-library') { state.detail = null; state.view = 'library'; loadLibrary().catch(showFatal); }
     else if (action === 'start-run') startRun();
     else if (action === 'continue-run') continueRun();
@@ -2142,8 +2102,6 @@ function onClick(event) {
   if (guideEl) { openGuide(guideEl.dataset.guideId); return; }
   const imageEl = event.target.closest('[data-image-url]');
   if (imageEl) { openImage(imageEl.dataset.imageUrl, imageEl.dataset.imageCaption); return; }
-  const runEl = event.target.closest('[data-run-record]');
-  if (runEl) { openRunRecord(Number(runEl.dataset.runRecord)); return; }
 }
 
 function onInput(event) {

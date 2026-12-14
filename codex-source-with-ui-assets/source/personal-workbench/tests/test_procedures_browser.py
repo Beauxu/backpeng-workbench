@@ -407,5 +407,32 @@ class ProceduresBrowserTest(unittest.TestCase):
         self.assertEqual(root_btn.locator(".proc-cat-twig").count(), 0)
 
 
+    def test_no_run_history_surface(self):
+        self.page.wait_for_selector("[data-guide-id]", timeout=10000)
+        self.assertEqual(self.page.locator('[data-proc-action="open-runs"]').count(), 0)
+        lib = self.page.locator(".proc-shell").inner_text()
+        self.assertNotIn("次办理中", lib)
+        self.assertNotIn("次已完成", lib)
+        self.assertNotIn("办理记录", lib)
+        self.page.click("[data-guide-id]")
+        self.page.wait_for_selector(".proc-detail-page", timeout=10000)
+        detail = self.page.locator(".proc-detail-page").inner_text()
+        self.assertNotIn("最近办理", detail)
+        self.assertEqual(self.page.locator('[data-proc-action="open-runs"]').count(), 0)
+
+    def test_delete_guide_from_detail(self):
+        self.page.wait_for_selector("[data-guide-id]", timeout=10000)
+        self.page.click("[data-guide-id]")
+        self.page.wait_for_selector('.proc-detail-top [data-proc-action="delete-guide"]', timeout=10000)
+        self.page.click('.proc-detail-top [data-proc-action="delete-guide"]')
+        self.page.wait_for_selector("[data-confirm-yes]", timeout=10000)
+        self.page.click("[data-confirm-yes]")
+        self.page.wait_for_selector(".proc-cats", timeout=10000)
+        self.assertEqual(self.page.locator("[data-guide-id]").count(), 0)
+        with self.lock:
+            row = self.db.execute("SELECT status FROM procedure_guides").fetchone()
+        self.assertEqual(row["status"], "archived")
+
+
 if __name__ == "__main__":
     unittest.main()
