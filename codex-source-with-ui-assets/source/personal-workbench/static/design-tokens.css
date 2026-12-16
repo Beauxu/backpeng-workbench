@@ -1,6 +1,10 @@
 /* Workbench design tokens — the single source of truth for color, shape, motion.
    Change a value here and the whole app follows. Themes only swap tokens. */
 :root {
+  /* BACK raw palette additions used by tokenized shell CSS (phase 2). */
+  --back-palette-auth-glow-warm: #faf3e9;
+  --back-palette-auth-glow-cool: #e1f2eb;
+
   --wb-font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 
   /* Surfaces */

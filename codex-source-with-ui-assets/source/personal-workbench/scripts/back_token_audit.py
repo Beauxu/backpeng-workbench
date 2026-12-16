@@ -4,7 +4,7 @@ import re, sys, json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TARGETS = [ROOT / "static" / "app.css"] + sorted((ROOT / "modules").glob("*/module.css")) + sorted((ROOT / "modules").glob("*/module.js"))
+TARGETS = [ROOT / "static" / name for name in ("app.css", "base.css", "modules.css", "mobile.css", "module-shell.css", "notifications.css", "trusted-login.css")] + sorted((ROOT / "modules").glob("*/module.css")) + sorted((ROOT / "modules").glob("*/module.js"))
 HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGB = re.compile(r"rgba?\([^)]*\)")
 VARS = re.compile(r"--back-[a-z0-9-]+")
@@ -14,6 +14,13 @@ SHADOW = re.compile(r"box-shadow\s*:\s*[^;}]+")
 FONTSIZE = re.compile(r"font-size\s*:\s*[^;}]+")
 FONT_FAMILY = re.compile(r"font-family\s*:\s*[^;}]+")
 MOTION = re.compile(r"transition\s*:\s*[^;}]+|animation\s*:\s*[^;}]+")
+
+def is_literal(decl):
+    if "var(" in decl:
+        return False
+    value = decl.split(":", 1)[1].strip() if ":" in decl else ""
+    return value not in {"none", "0", "inherit", "initial", "unset"}
+
 
 def scan(path):
     try:
@@ -27,11 +34,11 @@ def scan(path):
         "rgb": len(RGB.findall(t)),
         "back_vars_defined": len(VARS.findall(t)),
         "var_uses": len(VAR_USE.findall(t)),
-        "literal_radius": len([m for m in RADIUS.findall(t) if "var(" not in m]),
-        "literal_shadow": len([m for m in SHADOW.findall(t) if "var(" not in m]),
-        "literal_font_size": len([m for m in FONTSIZE.findall(t) if "var(" not in m]),
-        "literal_font_family": len([m for m in FONT_FAMILY.findall(t) if "var(" not in m]),
-        "literal_motion": len([m for m in MOTION.findall(t) if "var(" not in m]),
+        "literal_radius": len([m for m in RADIUS.findall(t) if is_literal(m)]),
+        "literal_shadow": len([m for m in SHADOW.findall(t) if is_literal(m)]),
+        "literal_font_size": len([m for m in FONTSIZE.findall(t) if is_literal(m)]),
+        "literal_font_family": len([m for m in FONT_FAMILY.findall(t) if is_literal(m)]),
+        "literal_motion": len([m for m in MOTION.findall(t) if is_literal(m)]),
     }
     return out
 

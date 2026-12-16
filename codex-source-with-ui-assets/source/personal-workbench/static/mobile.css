@@ -12,77 +12,77 @@
 @media (max-width: 640px) {
   /* ---------- 1. 字号下限 ---------- */
   .mobile-nav-item {
-    font-size: 11px;
+    font-size: var(--back-font-size-xs);
   }
 
   .task-title {
-    font-size: 13px;
+    font-size: var(--back-font-size-base);
   }
 
   .identity-tag {
-    font-size: 11px;
+    font-size: var(--back-font-size-xs);
     padding: 4px 7px;
   }
 
   .section-heading h2 {
-    font-size: 16px;
+    font-size: var(--back-font-size-lg);
   }
 
   .ai-card-head h2 {
-    font-size: 16px;
+    font-size: var(--back-font-size-lg);
   }
 
   .ai-status {
-    font-size: 11px;
+    font-size: var(--back-font-size-xs);
     padding: 3px 7px;
   }
 
   .ai-description,
   .ai-summary {
-    font-size: 12px;
+    font-size: var(--back-font-size-sm);
   }
 
   .plan-name {
-    font-size: 13px;
+    font-size: var(--back-font-size-base);
   }
 
   .plan-desc {
-    font-size: 11px;
+    font-size: var(--back-font-size-xs);
     max-width: none;
   }
 
   .plan-metric span {
-    font-size: 11px;
+    font-size: var(--back-font-size-xs);
   }
 
   .plan-metric strong {
-    font-size: 13px;
+    font-size: var(--back-font-size-base);
   }
 
   .plan-percent {
-    font-size: 11px;
+    font-size: var(--back-font-size-xs);
   }
 
   .stat-label,
   .stat-caption {
-    font-size: 11px;
+    font-size: var(--back-font-size-xs);
   }
 
   .filter-pill {
-    font-size: 11px;
+    font-size: var(--back-font-size-xs);
     padding: 6px 9px;
   }
 
   .page-subtitle {
-    font-size: 13px;
+    font-size: var(--back-font-size-base);
   }
 
   .search-result-meta {
-    font-size: 12px;
+    font-size: var(--back-font-size-sm);
   }
 
   .toast {
-    font-size: 13px;
+    font-size: var(--back-font-size-base);
   }
 
   /* ---------- 2. 输入控件 16px，避免 iOS 聚焦缩放 ---------- */
@@ -92,7 +92,7 @@
   .text-input,
   .select-input,
   .textarea-input {
-    font-size: 16px;
+    font-size: var(--back-font-size-input);
   }
 
   /* ---------- 3. 触控热区 ≥44×44（视觉不变） ---------- */
@@ -146,7 +146,7 @@
      改为保留但压缩字号，标题靠 flex 收缩让位。 */
   .task-due {
     display: inline-flex;
-    font-size: 11px;
+    font-size: var(--back-font-size-xs);
   }
 
   /* 通知入口：手机上原本被隐藏，通知不可达。 */
@@ -170,7 +170,7 @@
   .task-title {
     flex: 1 1 calc(100% - 60px);
     min-width: 0;
-    font-size: 13px;
+    font-size: var(--back-font-size-base);
   }
 
   .row-arrow {
@@ -205,7 +205,7 @@
   .canvas-toolbar {
     margin: 8px 0;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--back-font-size-sm);
   }
 
   .canvas-toolbar [data-canvas-profile] {
@@ -215,7 +215,7 @@
   .canvas-toolbar .button {
     min-height: 32px;
     padding: 0 10px;
-    font-size: 12px;
+    font-size: var(--back-font-size-sm);
   }
 
   /* ---------- 8. 首屏高度：hero 与卡片内边距压缩 ----------
@@ -224,26 +224,26 @@
     min-height: 0;
     padding: 15px 18px;
     margin-bottom: 10px;
-    border-radius: 15px;
+    border-radius: var(--back-radius-card);
   }
 
   .hero h1 {
-    font-size: 23px;
+    font-size: var(--back-font-size-2xl);
     letter-spacing: -0.03em;
     margin-bottom: 3px;
   }
 
   .hero p {
-    font-size: 12px;
+    font-size: var(--back-font-size-sm);
     max-width: none;
   }
 
   .page-title {
-    font-size: 23px;
+    font-size: var(--back-font-size-2xl);
   }
 
   .card {
-    border-radius: 15px;
+    border-radius: var(--back-radius-card);
   }
 
   .section-card {
@@ -278,7 +278,7 @@
   .wb-layout-bar .wb-layout-btn {
     min-height: 28px;
     padding: 0 9px;
-    font-size: 12px;
+    font-size: var(--back-font-size-sm);
   }
 
   /* ---------- 11. 弹窗：手机上改成底部抽屉 ----------
@@ -292,7 +292,7 @@
     width: 100%;
     max-width: none;
     max-height: 92dvh;
-    border-radius: 20px 20px 0 0;
+    border-radius: var(--back-radius-dialog) var(--back-radius-dialog) 0 0;
     padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -303,7 +303,7 @@
 
   .modal-card .modal-title,
   .modal-card h2 {
-    font-size: 19px;
+    font-size: var(--back-font-size-xl);
   }
 
   /* ---------- 12. 底栏中央 ⊕：降低凸起与阴影，别让它压过其余 5 项 ---------- */
@@ -312,7 +312,7 @@
     height: 40px;
     flex: 0 0 40px;
     margin-top: -9px;
-    box-shadow: 0 3px 9px rgba(222, 172, 96, 0.25);
+    box-shadow: var(--back-shadow-fab);
   }
 
   .mobile-add svg {
@@ -344,7 +344,7 @@
 
   .theme-switcher .locale-choice {
     padding: 8px 6px;
-    font-size: 12px;
+    font-size: var(--back-font-size-sm);
     text-align: center;
   }
 

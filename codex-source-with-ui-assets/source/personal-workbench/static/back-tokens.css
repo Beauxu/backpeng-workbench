@@ -40,4 +40,28 @@
   --back-typography-font-sans: var(--wb-font-family);
   --back-motion-duration-base: var(--wb-motion-normal);
   --back-motion-duration-fast: var(--wb-motion-fast);
+  --back-color-focus-ring: var(--wb-focus-ring);
+  --back-color-auth-glow-warm: var(--back-palette-auth-glow-warm);
+  --back-color-auth-glow-cool: var(--back-palette-auth-glow-cool);
+  --back-gradient-banner: linear-gradient(110deg, var(--back-color-bg-surface-soft), var(--back-color-bg-canvas) 60%, var(--back-color-feedback-info-soft));
+  --back-radius-tight: 9px;
+  --back-radius-md: 12px;
+  --back-radius-card: 15px;
+  --back-radius-dialog: 20px;
+  --back-radius-modal: 24px;
+  --back-radius-pill: 999px;
+  --back-radius-round: 50%;
+  --back-shadow-icon: 0 8px 22px rgb(31 26 20 / 12%);
+  --back-shadow-edit: 0 5px 18px rgba(164, 129, 76, .08);
+  --back-shadow-fab: 0 3px 9px rgba(222, 172, 96, .25);
+  --back-border-module: var(--wb-module-border);
+  --back-font-size-caption: 10px;
+  --back-font-size-xs: 11px;
+  --back-font-size-sm: 12px;
+  --back-font-size-base: 13px;
+  --back-font-size-input: 16px;
+  --back-font-size-lg: 16px;
+  --back-font-size-xl: 19px;
+  --back-font-size-2xl: 23px;
+  --back-font-size-3xl: 27px;
 }
