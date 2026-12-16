@@ -176,6 +176,10 @@ export default defineBackPlugin({
 
 **红线**：外壳与模块 CSS 只允许 `var(--back-*)`，禁止裸 hex/rgb 与字面量圆角/阴影/字体；由 `scripts/back_token_audit.py` 检查。主题切换写入 `html[data-back-theme="<id>"]`，支持 `auto`（跟随系统）；设置页「外观」列出所有已安装主题包。
 
+**安装位置（阶段2 实现）**：主题包放在仓库根目录 `themes/<id>/theme.json`（目录名必须等于 `id`），由服务端 `discover_themes()` 读取、`GET /api/themes`（需登录）返回；前端 `static/back-theme.js` 提供主题运行时，把 `tokens` 写入 `--back-*` 并同步桥接 `--wb-*` 旧变量，通过 `settings.appearance` 槽位渲染设置页「外观」主题包列表。内置 `auto / light / night` 仍是基础外观模式；选中主题包时以主题包 `mode` 生效，再点内置模式或「默认外观」会清除主题包并恢复已保存的基础模式。
+
+**当前 token 状态**：`static/back-tokens.css` 已建立 `--back-*` 语义层并映射到现有 `--wb-*`；主题包可即时换色。现有 45 个 CSS/JS 文件仍含阶段0 盘点出的旧裸值（hex 1806 / rgb 217 / 半径 470 / 阴影 79 / 字号 1109），逐文件迁移到 `var(--back-*)` 属于阶段2 后续批次，尚未完成。
+
 ## 6. 版本与兼容
 
 - 协议版本写在 manifest `protocol`，破坏性变更才升 `back/4`；
