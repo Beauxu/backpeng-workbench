@@ -297,6 +297,20 @@ export function createBackCore() {
     return plugins.get(id) || null;
   }
 
+  // BACK/3 card modules declare their canvas card through
+  // ctx.slot('canvas.tile', { id, card: { render, mount, update, destroy, ... } }).
+  // Resolve that card contribution while registering the plugin on first use.
+  function resolveCard(plugin, base = {}) {
+    if (!plugin || typeof plugin !== 'object') return null;
+    if (typeof plugin.render === 'function' || typeof plugin.renderDetail === 'function') return plugin;
+    if (plugin.protocol === BACK_PROTOCOL && typeof plugin.apply === 'function' && plugin.id) {
+      if (!plugins.has(plugin.id)) registerPlugin(plugin, base);
+      const definition = slotDefinitions('canvas.tile').find((item) => item.pluginId === plugin.id && item.card);
+      if (definition) return definition.card;
+    }
+    return plugin.card || null;
+  }
+
   function hasPlugin(id) {
     return plugins.has(id);
   }
@@ -393,6 +407,7 @@ export function createBackCore() {
     registerPlugin,
     activatePlugin: registerPlugin,
     registerV2,
+    resolveCard,
     getPlugin,
     hasPlugin,
     context,

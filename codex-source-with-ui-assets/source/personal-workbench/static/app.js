@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261216b';
+  const ASSET_VERSION = '20261216g';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -504,6 +504,8 @@
     kernel.registerPlugin(shellPlugin,{api, getState:()=>state, notify:toast, locale:state.data?.language||'zh-CN', navigate:route=>{state.route=route;render();}});
     const themeMod=await getBackThemeModule();
     kernel.registerPlugin(themeMod.themePlugin,{api, getThemes:()=>backThemes, getActiveThemeId:()=>activeBackThemeId, selectTheme:id=>selectBackTheme(id), labels:{title:t('themePack'), sub:t('themePackSub'), defaultName:t('themePackDefault'), light:t('themePackLight'), dark:t('themePackDark')}});
+    const managerMod=await import(`/back-plugins.js?v=${ASSET_VERSION}`);
+    kernel.registerPlugin(managerMod.pluginManager,{api, getState:()=>state, notify:toast, locale:state.data?.language||'zh-CN', navigate:route=>{state.route=route;render();}});
     return kernel;
   }
   async function boot() {
@@ -582,16 +584,29 @@
   }
   async function loadStartupModules(generation) {
     try {
-      const registry=await api('/api/modules');
+      const [registry, pluginRegistry]=await Promise.all([
+        api('/api/modules'),
+        api('/api/plugins').catch(()=>({plugins:[]})),
+      ]);
       if(!startupStillActive(generation))return;
-      state.modules=registry.modules||[];
+      const disabledV3=new Set((pluginRegistry.plugins||[]).filter(item=>item.enabled===false).map(item=>item.id));
+      state.modules=(registry.modules||[]).filter(meta=>!disabledV3.has(meta.id));
+      const moduleBase={api, getState:()=>state, notify:toast, locale:state.data?.language||'zh-CN', navigate:route=>{state.route=route;render();}};
       await Promise.all(state.modules.map(async meta=>{
         try {
           const loaded=await import(meta.entry); const plugin=loaded.default;
           if(!startupStillActive(generation))return;
-          if(plugin&&plugin.id===meta.id&&(plugin.apiVersion===registry.api_version||plugin.apiVersion===2)&&typeof plugin.render==='function') {
-            state.moduleImplementations[meta.id]=plugin;
-            backCore?.registerV2?.(meta,plugin);
+          const isV3=Boolean(plugin&&plugin.id===meta.id&&plugin.protocol==='back/3'&&typeof plugin.apply==='function');
+          const isLegacy=Boolean(plugin&&plugin.id===meta.id&&(plugin.apiVersion===registry.api_version||plugin.apiVersion===2)&&typeof plugin.render==='function');
+          if(isV3||isLegacy) {
+            let implementation=plugin;
+            if(isV3){
+              await ensureBackCore();
+              implementation=backCore.resolveCard(plugin,moduleBase)||plugin;
+              if(typeof implementation.render!=='function'&&typeof implementation.renderDetail!=='function')throw new Error('v3 模块未声明 canvas.tile 卡片');
+            }
+            state.moduleImplementations[meta.id]=implementation;
+            if(isLegacy)backCore?.registerV2?.(meta,plugin);
             if(meta.style&&!document.querySelector(`link[data-module-style="${meta.id}"]`)) { const link=document.createElement('link'); link.rel='stylesheet'; link.href=meta.style; link.dataset.moduleStyle=meta.id; document.head.appendChild(link); }
             if(state.route.kind==='identity'&&identity(state.route.id)?.module_id===meta.id&&canRefreshStartupView())render();
           }

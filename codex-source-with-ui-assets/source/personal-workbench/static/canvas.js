@@ -1,7 +1,8 @@
 // Shared module canvas. State belongs to this mount, never to another account.
 import {normalizeModuleConfig, applyModuleConfigStyles} from '/layout.js';
 import {openModuleSettingsDialog} from '/module-settings.js';
-const ASSET_VERSION='20261211f';
+import backKernel from '/back-core.js?v=20261216g';
+const ASSET_VERSION='20261216g';
 const withVersion=url=>url.includes('?v=')?url:`${url}${url.includes('?')?'&':'?'}v=${ASSET_VERSION}`;
 const MODULE_STYLE_CACHE=new Set();
 async function ensureModuleStyle(definition){
@@ -103,7 +104,8 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     if(!def?.entry)throw new Error('该模块没有渲染入口');
     await ensureModuleStyle(def);
     const loaded=await import(withVersion(def.entry));
-    const plugin=loaded.default||loaded;
+    const rawPlugin=loaded.default||loaded;
+    const plugin=backKernel.resolveCard(rawPlugin,{api, locale:context.locale||'zh-CN', notify:context.notify})||rawPlugin;
     if(!plugin?.render)throw new Error('模块入口无效');
     const tile=document.createElement('section');tile.className='canvas-tile module-tile';tile.hidden=true;tile.dataset.canvasKey=def.key;tile.dataset.instanceId=item.instance_id;
     const controls=document.createElement('div');controls.className='canvas-controls module-tile-controls';controls.innerHTML=CANVAS_CONTROLS_HTML;

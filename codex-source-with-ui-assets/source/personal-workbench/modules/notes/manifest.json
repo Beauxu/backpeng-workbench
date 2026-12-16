@@ -1,11 +1,12 @@
 {
   "id": "notes",
   "name": "便签",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "随手记下一闪而过的想法：内容自动保存，按实例各自独立。",
   "category": "效率",
   "kind": "card",
-  "api_version": 2,
+  "protocol": "back/3",
+  "api_version": 3,
   "surface": [
     "identity",
     "overview"
@@ -15,7 +16,7 @@
     "w": 12,
     "h": 16
   },
-  "entry": "module.js",
+  "entry": "client.js",
   "style": "module.css",
   "settings": [
     {

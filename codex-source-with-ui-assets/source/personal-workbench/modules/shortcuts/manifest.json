@@ -1,11 +1,12 @@
 {
   "id": "shortcuts",
   "name": "快捷访问",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "把常用课程文件和文件夹固定在这里，一键打开。",
   "category": "工具",
   "kind": "card",
-  "api_version": 2,
+  "protocol": "back/3",
+  "api_version": 3,
   "surface": [
     "identity"
   ],
@@ -14,7 +15,7 @@
     "w": 10,
     "h": 16
   },
-  "entry": "module.js",
+  "entry": "client.js",
   "style": "module.css",
   "settings": [
     {

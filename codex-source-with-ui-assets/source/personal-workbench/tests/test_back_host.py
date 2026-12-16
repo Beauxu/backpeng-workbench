@@ -376,6 +376,113 @@ def register(ctx):
         finally:
             back_host._HOST = old_host
 
+    def test_enable_disable_reload_and_management_routes(self):
+        self._add_provider()
+        self.host.start()
+        member = {"id": 2, "username": "alice", "role": "member"}
+        admin = {"id": 1, "username": "owner", "role": "admin"}
+
+        disabled = self.host.set_enabled("zprovider", False)
+        self.assertEqual((disabled["status"], disabled["enabled"]), ("disabled", False))
+        self.assertTrue(self.host._allowed_manage("zprovider", enabled=False))
+        self.assertEqual(self.host.dispatch("zprovider", "GET", "/ping", user=admin).status, 503)
+        self.assertEqual(self.host.describe_plugin("zprovider")["status"], "disabled")
+        self.assertIsNone(self.host.plugins["zprovider"].ctx)
+
+        # Disabled state survives a restart and does not reload server.py.
+        restarted = back_host.BackPluginHost(self.modules, self.db_connect,
+                                             workspace_dir=lambda: self.workspace)
+        restarted.start()
+        info = restarted.describe_plugin("zprovider")
+        self.assertEqual((info["status"], info["enabled"]), ("disabled", False))
+        self.assertIsNone(restarted.plugins["zprovider"].ctx)
+        enabled = restarted.set_enabled("zprovider", True)
+        self.assertEqual((enabled["status"], enabled["enabled"]), ("active", True))
+        self.assertEqual(restarted.list_configs("zprovider", scope="plugin")["install_count"], 1)
+        self.assertEqual(restarted.dispatch("zprovider", "GET", "/ping", user=member).status, 200)
+        reloaded = restarted.reload_plugin("zprovider")
+        self.assertEqual(reloaded["status"], "active")
+        self.assertEqual(restarted.dispatch("zprovider", "GET", "/ping", user=member).status, 200)
+        with self.assertRaises(back_host.PluginHttpError) as ctx:
+            restarted.set_enabled("zprovider", "yes")
+        self.assertEqual(ctx.exception.status, 400)
+        with self.assertRaises(back_host.PluginHttpError) as ctx:
+            restarted.set_enabled("nope", True)
+        self.assertEqual(ctx.exception.status, 404)
+
+        old_host = back_host._HOST
+        back_host._HOST = restarted
+
+        class FakeHandler:
+            def __init__(self, path, command="GET", body=None, user=None):
+                self.path = path
+                self.command = command
+                self.headers = {"Content-Type": "application/json"}
+                self._auth_user = user
+                self._body = body or {}
+                self.sent = None
+                self.status = None
+            def authenticated(self):
+                return bool(self._auth_user)
+            def body_json(self):
+                return self._body
+            def send_json(self, status, payload, headers=None):
+                self.status = status
+                self.sent = payload
+            def send_error_json(self, status, message):
+                self.status = status
+                self.sent = {"error": message}
+
+        try:
+            listing = FakeHandler("/api/plugins", user=admin)
+            self.assertTrue(back_host.route_back_plugins(listing))
+            self.assertTrue(listing.sent["can_manage"])
+            non_admin_listing = FakeHandler("/api/plugins", user=member)
+            back_host.route_back_plugins(non_admin_listing)
+            self.assertFalse(non_admin_listing.sent["can_manage"])
+
+            forbidden = FakeHandler("/api/plugins/zprovider", "PATCH", {"enabled": False}, user=member)
+            self.assertTrue(back_host.route_back_plugins(forbidden))
+            self.assertEqual(forbidden.status, 403)
+
+            bad_body = FakeHandler("/api/plugins/zprovider", "PATCH", {"enabled": "no"}, user=admin)
+            back_host.route_back_plugins(bad_body)
+            self.assertEqual(bad_body.status, 400)
+
+            turn_off = FakeHandler("/api/plugins/zprovider", "PATCH", {"enabled": False}, user=admin)
+            back_host.route_back_plugins(turn_off)
+            self.assertEqual(turn_off.status, 200)
+            self.assertEqual(turn_off.sent["plugin"]["status"], "disabled")
+
+            reload_disabled = FakeHandler("/api/plugins/zprovider/_reload", "POST", {}, user=admin)
+            back_host.route_back_plugins(reload_disabled)
+            self.assertEqual(reload_disabled.status, 409)
+
+            turn_on = FakeHandler("/api/plugins/zprovider", "PATCH", {"enabled": True}, user=admin)
+            back_host.route_back_plugins(turn_on)
+            self.assertEqual(turn_on.sent["plugin"]["status"], "active")
+
+            reload_active = FakeHandler("/api/plugins/zprovider/_reload", "POST", {}, user=admin)
+            back_host.route_back_plugins(reload_active)
+            self.assertEqual(reload_active.status, 200)
+            self.assertEqual(reload_active.sent["plugin"]["status"], "active")
+        finally:
+            back_host._HOST = old_host
+            restarted.shutdown()
+
+        # A plugin with an active dependent refuses to be disabled.
+        self._add_dependents()
+        dependent_host = back_host.BackPluginHost(self.modules, self.db_connect,
+                                                  workspace_dir=lambda: self.workspace)
+        dependent_host.start()
+        try:
+            with self.assertRaises(back_host.PluginHttpError) as ctx:
+                dependent_host.set_enabled("zprovider", False)
+            self.assertEqual(ctx.exception.status, 409)
+            self.assertIn("aconsumer", ctx.exception.message)
+        finally:
+            dependent_host.shutdown()
+
     def test_invalid_manifest_is_reported(self):
         write_plugin(self.modules, "broken", {"name": "Broken", "version": "1.0.0",
                                              "contributes": {"routes": [{"method": "TRACE", "path": "/x"}]}},

@@ -913,6 +913,15 @@ class BackPluginHost:
     def _activate_plugin(self, record: _PluginRecord):
         if record.status == "invalid":
             return
+        with self._db_connect() as conn:
+            ensure_schema(conn)
+            state = self._state_row(conn, record.id)
+        if state is not None and not int(state[0]):
+            record.enabled = False
+            record.status = "disabled"
+            record.error = ""
+            record.installed_version = str(state[1] or "")
+            return
         # Check plugin dependencies first.
         for dep_id, constraint in self._dependencies(record):
             dep = self.plugins.get(dep_id)
@@ -994,20 +1003,56 @@ class BackPluginHost:
     def shutdown(self) -> None:
         with self._lock:
             for record in self.plugins.values():
-                if record.ctx is not None:
-                    try:
-                        dispose = getattr(record.module, "dispose", None) if record.module is not None else None
-                        if callable(dispose):
-                            dispose(record.ctx)
-                    except Exception:
-                        traceback.print_exc()
-                    record.ctx._dispose()
-                    record.ctx = None
-                record.routes.clear()
+                self._dispose_record(record)
             self.routes.clear()
             self._event_listeners.clear()
             self._provided_services.clear()
             self._started = False
+
+    def _dispose_record(self, record: _PluginRecord) -> None:
+        """Dispose one plugin instance while keeping discovery metadata intact."""
+        if record.ctx is not None:
+            try:
+                dispose = getattr(record.module, "dispose", None) if record.module is not None else None
+                if callable(dispose):
+                    dispose(record.ctx)
+            except Exception:
+                traceback.print_exc()
+            try:
+                record.ctx._dispose()
+            except Exception:
+                traceback.print_exc()
+            record.ctx = None
+        record.module = None
+        record.routes.clear()
+        self.routes = [route for route in self.routes if route.plugin_id != record.id]
+
+    def _describe_record(self, record: _PluginRecord) -> dict:
+        manifest = record.manifest
+        inject = manifest.get("inject") if isinstance(manifest.get("inject"), dict) else {}
+        return {
+            "protocol": PROTOCOL,
+            "id": record.id,
+            "name": str(manifest.get("name", record.id)),
+            "version": str(manifest.get("version", "0.0.0")),
+            "description": str(manifest.get("description", "")),
+            "icon": str(manifest.get("icon", "")),
+            "api_version": int(manifest.get("api_version", 3) or 3),
+            "status": record.status,
+            "enabled": bool(record.enabled),
+            "error": record.error,
+            "installed_version": record.installed_version,
+            "has_server": record.server_path is not None,
+            "services": {
+                "required": [s for s in inject.get("services", []) if isinstance(s, str)] if isinstance(inject, dict) else [],
+                "optional": [s for s in inject.get("optional", []) if isinstance(s, str)] if isinstance(inject, dict) else [],
+                "provided": sorted(record.provides),
+            },
+            "plugins": [dep_id for dep_id, _ in self._dependencies(record)],
+            "routes": [{"method": route.method, "path": route.path, "auth": route.auth}
+                       for route in record.routes],
+            "contributes": manifest.get("contributes", {}),
+        }
 
     # --------------------------------------------------------------- config
     def list_configs(self, plugin_id: str, *, scope: str, owner: str | None = None) -> dict:
@@ -1023,38 +1068,87 @@ class BackPluginHost:
         return _ConfigAPI(self, plugin_id).set(key, value, scope=scope, owner=owner)
 
     def _allowed_manage(self, plugin_id: str, *, enabled: bool) -> bool:
-        return bool(plugin_id and enabled is not None)
+        record = self.plugins.get(plugin_id)
+        return bool(record is not None and record.status != "invalid" and isinstance(enabled, bool))
 
     # -------------------------------------------------------------- dispatch
     def describe(self) -> list[dict]:
         with self._lock:
-            result = []
-            for record in sorted(self.plugins.values(), key=lambda item: item.id):
-                manifest = record.manifest
-                inject = manifest.get("inject") if isinstance(manifest.get("inject"), dict) else {}
-                result.append({
-                    "protocol": PROTOCOL,
-                    "id": record.id,
-                    "name": str(manifest.get("name", record.id)),
-                    "version": str(manifest.get("version", "0.0.0")),
-                    "description": str(manifest.get("description", "")),
-                    "icon": str(manifest.get("icon", "")),
-                    "api_version": int(manifest.get("api_version", 3) or 3),
-                    "status": record.status,
-                    "enabled": bool(record.enabled),
-                    "error": record.error,
-                    "installed_version": record.installed_version,
-                    "services": {
-                        "required": [s for s in inject.get("services", []) if isinstance(s, str)] if isinstance(inject, dict) else [],
-                        "optional": [s for s in inject.get("optional", []) if isinstance(s, str)] if isinstance(inject, dict) else [],
-                        "provided": sorted(record.provides),
-                    },
-                    "plugins": [dep_id for dep_id, _ in self._dependencies(record)],
-                    "routes": [{"method": route.method, "path": route.path, "auth": route.auth}
-                               for route in record.routes],
-                    "contributes": manifest.get("contributes", {}),
-                })
-            return result
+            return [self._describe_record(record)
+                    for record in sorted(self.plugins.values(), key=lambda item: item.id)]
+
+    def describe_plugin(self, plugin_id: str) -> dict:
+        with self._lock:
+            record = self.plugins.get(plugin_id)
+            if record is None:
+                raise PluginHttpError(404, "插件不存在。")
+            return self._describe_record(record)
+
+    def set_enabled(self, plugin_id: str, enabled: bool) -> dict:
+        """Enable or disable one backend plugin and persist the choice."""
+        if not isinstance(enabled, bool):
+            raise PluginHttpError(400, "enabled 必须是布尔值。")
+        with self._lock:
+            record = self.plugins.get(plugin_id)
+            if record is None:
+                raise PluginHttpError(404, "插件不存在。")
+            if record.status == "invalid":
+                raise PluginHttpError(409, "插件配置无效，无法启用。")
+            if enabled:
+                if record.enabled and record.status == "active":
+                    return self._describe_record(record)
+                record.enabled = True
+                record.status = "inactive"
+                record.error = ""
+                with self._db_connect() as conn:
+                    ensure_schema(conn)
+                    state = self._state_row(conn, plugin_id)
+                    installed = str(state[1] or "") if state is not None else str(record.installed_version or "")
+                    self._save_state(conn, plugin_id, enabled=True, installed_version=installed,
+                                     status="inactive", last_error="")
+                    conn.commit()
+                self._activate_plugin(record)
+                return self._describe_record(record)
+
+            if not record.enabled and record.status == "disabled":
+                return self._describe_record(record)
+            dependents = [
+                other.id for other in self.plugins.values()
+                if other.id != plugin_id and other.status == "active"
+                and any(dep_id == plugin_id for dep_id, _ in self._dependencies(other))
+            ]
+            if dependents:
+                raise PluginHttpError(409, "被其他插件依赖: " + "、".join(sorted(dependents)))
+            self._dispose_record(record)
+            record.enabled = False
+            record.status = "disabled"
+            record.error = ""
+            with self._db_connect() as conn:
+                ensure_schema(conn)
+                state = self._state_row(conn, plugin_id)
+                installed = str(state[1] or "") if state is not None else ""
+                if not installed:
+                    installed = str(record.manifest.get("version", "0.0.0"))[:40]
+                self._save_state(conn, plugin_id, enabled=False, installed_version=installed,
+                                 status="disabled", last_error="")
+                conn.commit()
+            return self._describe_record(record)
+
+    def reload_plugin(self, plugin_id: str) -> dict:
+        """Dispose and activate a plugin again without resetting install state."""
+        with self._lock:
+            record = self.plugins.get(plugin_id)
+            if record is None:
+                raise PluginHttpError(404, "插件不存在。")
+            if record.status == "invalid":
+                raise PluginHttpError(409, "插件配置无效，无法重新加载。")
+            if not record.enabled or record.status == "disabled":
+                raise PluginHttpError(409, "插件已停用，启用后才能重新加载。")
+            self._dispose_record(record)
+            record.status = "inactive"
+            record.error = ""
+            self._activate_plugin(record)
+            return self._describe_record(record)
 
     def find_route(self, plugin_id: str, method: str, subpath: str):
         with self._lock:
@@ -1282,7 +1376,11 @@ def route_back_plugins(handler) -> bool:
         if not user:
             handler.send_error_json(401, "Please sign in.")
             return True
-        handler.send_json(200, {"protocol": PROTOCOL, "plugins": host.describe()})
+        handler.send_json(200, {
+            "protocol": PROTOCOL,
+            "plugins": host.describe(),
+            "can_manage": str(user.get("role", "")) == "admin",
+        })
         return True
 
     rest = raw_path[len("/api/plugins/"):]
@@ -1310,6 +1408,45 @@ def route_back_plugins(handler) -> bool:
                 handler.send_error_json(400, str(exc) or "Invalid JSON")
                 return True
     user = _request_user(handler)
+    if raw_path == f"/api/plugins/{plugin_id}" and method in ("PATCH", "PUT"):
+        if not user:
+            handler.send_error_json(401, "Please sign in.")
+            return True
+        if str(user.get("role", "")) != "admin":
+            handler.send_error_json(403, "需要管理员权限。")
+            return True
+        if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+            handler.send_error_json(400, "请求体需要 enabled 布尔值。")
+            return True
+        try:
+            result = host.set_enabled(plugin_id, body["enabled"])
+        except PluginHttpError as exc:
+            handler.send_error_json(exc.status, exc.message)
+            return True
+        except Exception as exc:
+            traceback.print_exc()
+            handler.send_error_json(500, str(exc) or "插件状态更新失败。")
+            return True
+        handler.send_json(200, {"protocol": PROTOCOL, "plugin": result})
+        return True
+    if raw_path == f"/api/plugins/{plugin_id}/_reload" and method == "POST":
+        if not user:
+            handler.send_error_json(401, "Please sign in.")
+            return True
+        if str(user.get("role", "")) != "admin":
+            handler.send_error_json(403, "需要管理员权限。")
+            return True
+        try:
+            result = host.reload_plugin(plugin_id)
+        except PluginHttpError as exc:
+            handler.send_error_json(exc.status, exc.message)
+            return True
+        except Exception as exc:
+            traceback.print_exc()
+            handler.send_error_json(500, str(exc) or "插件重新加载失败。")
+            return True
+        handler.send_json(200, {"protocol": PROTOCOL, "plugin": result})
+        return True
     headers = getattr(handler, "headers", None)
     header_dict = {}
     if headers is not None:

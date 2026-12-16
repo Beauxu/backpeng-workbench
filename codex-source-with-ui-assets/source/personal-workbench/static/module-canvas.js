@@ -1,11 +1,11 @@
 import { applyModuleConfigStyles, normalizeModuleConfig } from '/layout.js';
 import { openModuleSettingsDialog } from '/module-settings.js';
-import backKernel from '/back-core.js?v=20261216b';
+import backKernel from '/back-core.js?v=20261216g';
 
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261216b';
+const ASSET_VERSION = '20261216g';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -271,11 +271,13 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
       await ensureStyle(node.definition);
       if (definitionFor(node.item.type_id)?.entry) {
         const module = await import(withVersion(node.definition.entry));
-        const plugin = module.default || module;
+        const rawPlugin = module.default || module;
         const ctx = moduleContext(node.definition, node.item);
+        const plugin = backKernel.resolveCard(rawPlugin, {api:ctx.api, locale:ctx.locale, notify:ctx.toast}) || rawPlugin;
+        if (typeof plugin.render !== 'function') throw new Error('模块入口缺少 render');
         // 通用实例数据的读写地址由运行时算好，模块不要自己拼 URL：
         // 身份画布 → 身份作用域；总览等无身份画布 → overview 作用域。
-        // 卡片生命周期交给 BACK 内核（v2 适配器），卸载时自动回收 ctx 作用域。
+        // 卡片生命周期交给 BACK 内核，卸载时自动回收 ctx 作用域。
         const card = backKernel.mountCard(node.definition.id, plugin, ctx);
         if (card.element) {
           content.replaceChildren(card.element);
@@ -480,7 +482,8 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
   async function restoreModuleData(definition, item, data) {
     if (definition?.data_scope !== 'instance') return;
     const module = await import(withVersion(definition.entry));
-    const plugin = module.default || module;
+    const rawPlugin = module.default || module;
+    const plugin = backKernel.resolveCard(rawPlugin, {api, locale:state.data?.language||'zh-CN'}) || rawPlugin;
     if (typeof plugin.importData === 'function') {
       await plugin.importData(backKernel.context(moduleContext(definition, item), { pluginId: definition.id }), data);
       return;

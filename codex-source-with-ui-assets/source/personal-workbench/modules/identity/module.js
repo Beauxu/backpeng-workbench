@@ -1,4 +1,4 @@
-import { mountModuleCanvas } from '/module-canvas.js?v=20261216b';
+import { mountModuleCanvas } from '/module-canvas.js?v=20261216g';
 
 function colorValue(value) {
   if (/^#[0-9a-fA-F]{6}$/.test(value || '')) return value;

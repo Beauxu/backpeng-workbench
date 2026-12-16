@@ -1,4 +1,5 @@
-import {mountCanvas} from '/canvas.js?v=20261211f';
+import {mountCanvas} from '/canvas.js?v=20261216g';
+import backKernel from '/back-core.js?v=20261216g';
  'use strict';
 
   const DEVICE_KEY = 'personal-workbench-device-id-v1';
@@ -158,11 +159,12 @@ import {mountCanvas} from '/canvas.js?v=20261211f';
       try{
         const module=await import(meta.entry);
         if(disposed)return;
-        const plugin=module.default||module;
+        const rawPlugin=module.default||module;
         const config=meta.config||{};
         const ctx={api:context.api,identity:null,instance:{instance_id:meta.instance_id,type_id:meta.type_id,config},config,settings:config.settings||{},locale:language,escape:esc,mode:'detail',
           dataUrl:`/api/overview/module-data/${encodeURIComponent(meta.instance_id)}`,toast:context.notify,icon:()=>'',
           updateSettings:patch=>{config.settings={...(config.settings||{}),...patch};}};
+        const plugin=backKernel.resolveCard(rawPlugin,{api:context.api, locale:language, notify:context.notify})||rawPlugin;
         const element=(plugin.renderDetail||plugin.render)(ctx);
         if(!(element instanceof Element))throw new Error('模块渲染入口无效');
         mount.append(element);

@@ -102,6 +102,7 @@ modules/<id>/
 - 前端 `client.js` 的 `apply(ctx)` 返回（或 `ctx.onCleanup` 注册）清理函数，卸载/禁用/切换身份时自动调用；
 - 迁移记录在 `plugin_migrations(plugin_id, version, applied_at)`；
 - 卸载时的数据处理遵循 `data_scope`：`instance`（可导出副本/清空）、`identity`（共享数据保留）、`none`。
+- 阶段 4 起，插件停用会持久化到 `plugin_state`，释放 `ctx` 的路由/服务/事件；重新启用时沿用已安装版本，不重复执行 `install`。
 
 ### 2.5 后端入口 `server.py`（阶段 3 实现约定）
 
@@ -120,7 +121,17 @@ modules/<id>/
 
 路由处理器签名为 `handler(request)` 或 `handler(request, ctx)`，返回 dict/list（JSON 200）、字符串（文本 200）、`PluginHttpResponse`、`(status, payload[, headers])` 或 `None`（204）。路由鉴权按 manifest 的 `auth`（`session` 默认 / `admin` / `public`）检查。
 
-宿主表（存在于每个工作区数据库）：`plugin_state`（启用状态/已安装版本/错误）、`plugin_migrations`（`plugin_id, version, applied_at`）、`plugin_config`。诊断接口 `GET /api/plugins` 返回协议版本与全部插件状态、路由及依赖信息。
+宿主表（存在于每个工作区数据库）：`plugin_state`（启用状态/已安装版本/错误）、`plugin_migrations`（`plugin_id, version, applied_at`）、`plugin_config`。诊断接口 `GET /api/plugins` 返回协议版本、全部插件状态、`has_server`、路由及依赖信息与 `can_manage`。
+
+**插件管理接口（阶段 4，仅管理员）**
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /api/plugins` | 列出全部 v3 插件；已登录用户可读，`can_manage` 标明管理员 |
+| `PATCH /api/plugins/<id>` | 请求体 `{"enabled": true/false}`；停用会释放路由并持久化，被其它活动插件依赖时返回 `409` |
+| `POST /api/plugins/<id>/_reload` | 释放当前实例后重新执行 `register`/`migrate`，不重置启用状态与安装版本 |
+
+设置页的「插件管理」分区本身也是一个 v3 前端插件（`static/back-plugins.js`，`id: back.manager`），通过 `settings.section` 插槽展示 v3 插件、前端内核插件与 `back/2` 兼容模块；管理员可直接在界面启用、停用和重新加载后端插件。停用某个 v3 模块后，前端再次加载 `/api/modules` 时会结合 `/api/plugins` 的启用状态隐藏该模块，刷新页面后生效。
 
 ## 3. 前端上下文 `ctx`
 
@@ -152,6 +163,22 @@ export default defineBackPlugin({
 | `ctx.onCleanup(fn)` | 注册释放函数，卸载/重挂时统一执行 |
 
 **兼容**：`api_version: 2` 的 `module.js` 由 v2 适配器包装成 `ctx`，`render/mount/update/destroy` 语义不变；删除模块仍调用 `exportData/importData/clearData`。
+
+**v3 画布卡片写法（阶段 4 约定）**：卡片模块的 `client.js` 在 `apply(ctx)` 里把旧卡片实现挂到 `canvas.tile` 插槽的 `card` 字段：
+
+```js
+import impl from './module.js?v=1.2.0';
+export default {
+  id: 'progress',
+  protocol: 'back/3',
+  apiVersion: 3,
+  apply(ctx) {
+    ctx.slot('canvas.tile', { id: 'progress', card: impl });
+  },
+};
+```
+
+宿主通过 `backCore.resolveCard()` 解析该插槽并继续交给 `mountCard` 管理生命周期，因此 `module.js` 里的 `render/mount/update/destroy/exportData/importData/clearData` 与 v2 完全一致，迁移不改变模块行为。首批迁移：`progress`（2.2.0）、`notes`（1.6.0）、`shortcuts`（1.2.0）；其余模块仍以 v2 适配器运行，后续可按同一写法逐个迁移。
 
 ## 4. 事件与能力缝隙
 
@@ -204,3 +231,4 @@ export default defineBackPlugin({
 - 协议版本写在 manifest `protocol`，破坏性变更才升 `back/4`；
 - v2 模块通过适配器继续运行，`MODULE_DEVELOPMENT.md` 保留为旧文档，新插件开发以本文件为准；
 - 迁移顺序：协议与盘点（阶段 0）→ 前端内核 + v2 适配器（阶段 1）→ token 化 + 主题包（阶段 2）→ 后端插件宿主（阶段 3）→ 插件管理界面与模块升级（阶段 4）。
+- 阶段 4 已完成：后端启用/停用/重载接口与持久化、设置页插件管理界面、`resolveCard` v3 卡片桥接，以及 `progress` / `notes` / `shortcuts` 三个首批 v3 模块升级。
