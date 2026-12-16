@@ -15,6 +15,7 @@
   --back-color-ink-strong: var(--wb-ink-strong);
   --back-color-ink-hero: var(--wb-ink-hero);
   --back-color-ink-muted: var(--wb-muted);
+  --back-color-ink-inverse: var(--back-color-bg-surface);
   --back-color-line-base: var(--wb-line);
   --back-color-line-soft: var(--wb-line-soft);
   --back-color-line-hover: var(--wb-line-hover);

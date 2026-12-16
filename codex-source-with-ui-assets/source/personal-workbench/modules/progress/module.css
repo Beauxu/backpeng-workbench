@@ -1,78 +1,54 @@
-.identity-progress-card {
+.identity-progress-card{
   align-items: stretch;
-}
-
-.progress-ring-wrap {
+}.progress-ring-wrap{
   display: grid;
   place-items: center;
   padding: 4px 0;
-}
-
-.progress-ring {
+}.progress-ring{
   --progress: 0;
   display: grid;
   place-items: center;
   width: 118px;
   height: 118px;
   border-radius: 50%;
-  background: conic-gradient(var(--accent, #f99732) calc(var(--progress) * 1%), var(--line, #ece2d2) 0);
+  background: conic-gradient(var(--accent, var(--back-color-accent-primary)) calc(var(--progress) * 1%), var(--line, var(--back-color-line-soft)) 0);
   transition: background .25s ease;
-}
-
-.progress-ring-inner {
+}.progress-ring-inner{
   display: grid;
   place-items: center;
   width: 90px;
   height: 90px;
   border-radius: 50%;
-  background: var(--card-bg, #fffdf9);
-  color: var(--text, #2a2119);
-}
-
-.progress-ring-inner strong {
+  background: var(--card-bg, var(--back-color-bg-surface));
+  color: var(--text, var(--back-color-ink-primary));
+}.progress-ring-inner strong{
   font-size: 30px;
   line-height: 1;
-}
-
-.progress-ring-inner span {
-  color: var(--muted, #8b7e6d);
+}.progress-ring-inner span{
+  color: var(--muted, var(--back-color-ink-muted));
   font-size: 12px;
-}
-
-.progress-metrics {
+}.progress-metrics{
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   text-align: center;
-}
-
-.progress-metrics > div {
+}.progress-metrics > div{
   display: grid;
   gap: 2px;
   padding: 8px 4px;
-  border-top: 1px solid var(--line, #ece2d2);
-}
-
-.progress-metrics strong {
-  color: var(--text, #2a2119);
+  border-top: 1px solid var(--line, var(--back-color-line-soft));
+}.progress-metrics strong{
+  color: var(--text, var(--back-color-ink-primary));
   font-size: 16px;
-}
-
-.progress-metrics span {
-  color: var(--muted, #8b7e6d);
+}.progress-metrics span{
+  color: var(--muted, var(--back-color-ink-muted));
   font-size: 11px;
-}
-
-.progress-metrics > div:last-child:nth-child(2) {
+}.progress-metrics > div:last-child:nth-child(2){
   grid-column: span 1;
-}
-
-@media (max-width: 760px) {
-  .progress-ring {
+}@media (max-width: 760px){.progress-ring{
     width: 104px;
     height: 104px;
-  }
-  .progress-ring-inner {
+  }.progress-ring-inner{
     width: 78px;
     height: 78px;
   }

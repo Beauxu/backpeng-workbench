@@ -1,7 +1,7 @@
 {
   "id": "remittance",
   "name": "iFAST Global Bank地址证明",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "category": "单证",
   "description": "按 iFAST 原版版式生成地址证明，导出 PNG / JPG。",
   "kind": "card",

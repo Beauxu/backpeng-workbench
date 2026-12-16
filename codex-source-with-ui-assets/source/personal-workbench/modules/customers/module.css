@@ -1,100 +1,11 @@
-.cust-card { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; }
-
-/* 头部操作按钮：统一尺寸、统一图标风格，不再用宽窄不一的字符 */
-.cust-actions { display: flex; gap: 6px; flex: none; align-items: center; }
-.cust-actions .module-icon-button { width: 30px; height: 30px; display: inline-grid; place-items: center; font-size: 13px; }
-.cust-actions .module-icon-button svg { width: 15px; height: 15px; display: block; }
-.cust-search { flex: none; }
-
-.cust-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(150px, 200px) 1fr; gap: 10px; overflow: hidden; }
-
-.cust-tree { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line, #e6dccb); padding-right: 8px; }
-.cust-node { text-align: left; border: none; background: transparent; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--text, inherit); cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.cust-node .cust-node-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cust-node:hover { background: var(--surface, #f5efe6); }
-.cust-node.active { background: var(--accent, #f99732); color: #fff; }
-.cust-node.active .cust-count { color: #ffe7cc; background: rgba(255,255,255,.18); }
-.cust-count { font-size: 11px; color: var(--muted, #8b7e6d); flex: none; min-width: 16px; text-align: center; }
-
-.cust-content { overflow-y: auto; min-height: 0; }
-
-.cust-item { padding: 8px 10px; border: 1px solid var(--line, #e6dccb); border-radius: 10px; margin-bottom: 6px; }
-.cust-item-head { display: flex; align-items: baseline; gap: 8px; }
-.cust-item-head strong { font-size: 14px; }
-.cust-phone { font-size: 12px; color: var(--muted, #8b7e6d); }
-.cust-fields-line { font-size: 12px; color: var(--text, #2a2119); margin-top: 3px; }
-.cust-note { font-size: 12px; color: var(--muted, #8b7e6d); margin-top: 2px; }
-.cust-item-actions { margin-top: 6px; display: flex; gap: 6px; }
-.cust-item-actions button { font-size: 11px; border: 1px solid var(--line, #e6dccb); background: transparent; border-radius: 6px; padding: 3px 10px; cursor: pointer; color: var(--text, inherit); }
-.cust-item-actions button:hover { border-color: var(--accent, #f99732); color: var(--accent, #f99732); }
-
-.cust-form { display: flex; flex-direction: column; gap: 8px; }
-.cust-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.cust-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted, #8b7e6d); }
-.cust-form-foot { display: flex; justify-content: space-between; align-items: center; }
-
-.cust-fields-tip { font-size: 12px; color: var(--muted, #8b7e6d); }
-.cust-field-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border: 1px solid var(--line, #e6dccb); border-radius: 8px; margin-bottom: 6px; font-size: 13px; }
-.cust-field-add { display: flex; gap: 6px; margin-top: 8px; }
-
-@media (max-width: 768px) {
-  .cust-main { grid-template-columns: 1fr; }
-  .cust-tree { border-right: none; border-bottom: 1px solid var(--line, #e6dccb); padding-bottom: 6px; flex-direction: row; flex-wrap: wrap; }
-}
-
-/* 树：层级缩进 + 展开/收起箭头 + 文件夹图标 */
-.cust-node-row { display: flex; align-items: center; gap: 2px; padding: 2px 0; }
-.cust-tw { width: 16px; flex: none; font-size: 11px; color: var(--muted, #8b7e6d); cursor: pointer; text-align: center; user-select: none; }
-.cust-tw:empty { cursor: default; }
-.cust-node-row .cust-node { flex: 1; min-width: 0; }
-.cust-node-icon { flex: none; display: inline-flex; }
-.cust-node-icon svg { width: 13px; height: 13px; display: block; }
-
-/* 字段管理：行 = 名字 + 类型徽章 + 操作 */
-.cust-field-name { flex: 1; min-width: 0; font-size: 13px; }
-.cust-field-type { flex: none; font-size: 11px; color: var(--muted, #8b7e6d); border: 1px solid var(--line, #e6dccb); border-radius: 999px; padding: 1px 8px; }
-.cust-field-ops { flex: none; display: flex; gap: 4px; }
-.cust-field-ops button { border: none; background: transparent; cursor: pointer; color: var(--muted, #8b7e6d); padding: 2px 4px; }
-.cust-field-ops button:hover { color: var(--accent, #f99732); }
-.cust-field-ops svg { width: 14px; height: 14px; display: block; }
-
-/* 树里所有 SVG 图标统一 13px（含「全部客户」里的图标），防止无尺寸 SVG 撑爆按钮 */
-.cust-tree svg { width: 13px; height: 13px; flex: none; }
-.cust-fields-manage .module-icon-button { white-space: nowrap; width: auto; padding: 0 10px; }
-.cust-fields-manage .module-icon-button svg { display: inline; vertical-align: -2px; }
-
-/* 树按层级分级：一级大且粗、二级中、三级小且淡，一眼看出谁是谁的下级 */
-.cust-lv1 { font-size: 14px; font-weight: 700; }
-.cust-lv1 .cust-node-icon svg { width: 15px; height: 15px; }
-.cust-lv2 { font-size: 13px; font-weight: 600; }
-.cust-lv2 .cust-node-icon svg { width: 13px; height: 13px; }
-.cust-lv3 { font-size: 12px; font-weight: 500; color: var(--muted, #8b7e6d); }
-.cust-lv3 .cust-node-icon svg { width: 12px; height: 12px; }
-.cust-lv3 .cust-count { font-size: 10px; }
-
-/* 字段管理底部按钮排 */
-.cust-field-manage-foot { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
-.cust-form-foot .button, .cust-field-manage-foot .button { display: inline-flex; align-items: center; gap: 6px; }
-.cust-form-foot .button svg, .cust-field-manage-foot .button svg { width: 14px; height: 14px; }
-
-/* AI 档案助手输入条 */
-.cust-ai-row { display: flex; gap: 6px; flex: none; }
-.cust-ai-row .module-input { flex: 1; }
-.cust-ai-reply { font-size: 12px; color: var(--muted, #8b7e6d); padding: 6px 10px; border: 1px solid var(--line, #e6dccb); border-radius: 8px; background: var(--surface, #f5efe6); white-space: pre-wrap; flex: none; }
-
-/* 树节点操作按钮（改名/删除）常显但低调，一眼能看到、不碍事 */
-.cust-node-ops { display: inline-flex; flex: none; gap: 2px; opacity: .45; }
-.cust-node-row:hover .cust-node-ops { opacity: 1; }
-.cust-node-ops button { border: none; background: transparent; cursor: pointer; color: var(--muted, #8b7e6d); padding: 2px; }
-.cust-node-ops button:hover { color: var(--accent, #f99732); }
-.cust-node-ops svg { width: 13px; height: 13px; display: block; }
-.cust-node.active .cust-node-ops button { color: #ffe7cc; }
-.cust-addnode { margin-top: 6px; flex: none; }
-.cust-addnode .module-input { font-size: 12px; padding: 6px 10px; }
-.cust-rename { font-size: 13px; padding: 2px 6px; }
-
-/* 分组管理视图的树状缩进 */
-.cust-fields-manage .cust-node-lv1 { font-weight: 600; }
-.cust-fields-manage .cust-node-lv2 { font-weight: 500; }
-.cust-fields-manage .cust-node-lv3 { font-size: 12px; color: var(--muted, #8b7e6d); }
-.cust-fields-manage .cust-field-name svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; }
+.cust-card{ display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; }/* 头部操作按钮：统一尺寸、统一图标风格，不再用宽窄不一的字符 */
+.cust-actions{ display: flex; gap: 6px; flex: none; align-items: center; }.cust-actions .module-icon-button{ width: 30px; height: 30px; display: inline-grid; place-items: center; font-size: 13px; }.cust-actions .module-icon-button svg{ width: 15px; height: 15px; display: block; }.cust-search{ flex: none; }.cust-main{ flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(150px, 200px) 1fr; gap: 10px; overflow: hidden; }.cust-tree{ overflow-y: auto; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line, var(--back-color-line-base)); padding-right: 8px; }.cust-node{ text-align: left; border: none; background: transparent; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: var(--text, inherit); cursor: pointer; display: flex; align-items: center; gap: 6px; }.cust-node .cust-node-name{ flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.cust-node:hover{ background: var(--surface, var(--back-color-accent-soft)); }.cust-node.active{ background: var(--accent, var(--back-color-accent-primary)); color: var(--back-color-bg-surface); }.cust-node.active .cust-count{ color: var(--back-color-accent-soft); background: color-mix(in srgb, var(--back-color-bg-surface) 18%, transparent); }.cust-count{ font-size: 11px; color: var(--muted, var(--back-color-ink-muted)); flex: none; min-width: 16px; text-align: center; }.cust-content{ overflow-y: auto; min-height: 0; }.cust-item{ padding: 8px 10px; border: 1px solid var(--line, var(--back-color-line-base)); border-radius: 10px; margin-bottom: 6px; }.cust-item-head{ display: flex; align-items: baseline; gap: 8px; }.cust-item-head strong{ font-size: 14px; }.cust-phone{ font-size: 12px; color: var(--muted, var(--back-color-ink-muted)); }.cust-fields-line{ font-size: 12px; color: var(--text, var(--back-color-ink-primary)); margin-top: 3px; }.cust-note{ font-size: 12px; color: var(--muted, var(--back-color-ink-muted)); margin-top: 2px; }.cust-item-actions{ margin-top: 6px; display: flex; gap: 6px; }.cust-item-actions button{ font-size: 11px; border: 1px solid var(--line, var(--back-color-line-base)); background: transparent; border-radius: 6px; padding: 3px 10px; cursor: pointer; color: var(--text, inherit); }.cust-item-actions button:hover{ border-color: var(--accent, var(--back-color-accent-primary)); color: var(--accent, var(--back-color-accent-primary)); }.cust-form{ display: flex; flex-direction: column; gap: 8px; }.cust-two{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }.cust-field{ display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted, var(--back-color-ink-muted)); }.cust-form-foot{ display: flex; justify-content: space-between; align-items: center; }.cust-fields-tip{ font-size: 12px; color: var(--muted, var(--back-color-ink-muted)); }.cust-field-row{ display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border: 1px solid var(--line, var(--back-color-line-base)); border-radius: 8px; margin-bottom: 6px; font-size: 13px; }.cust-field-add{ display: flex; gap: 6px; margin-top: 8px; }@media (max-width: 768px){.cust-main{ grid-template-columns: 1fr; }.cust-tree{ border-right: none; border-bottom: 1px solid var(--line, var(--back-color-line-base)); padding-bottom: 6px; flex-direction: row; flex-wrap: wrap; }
+}/* 树：层级缩进 + 展开/收起箭头 + 文件夹图标 */
+.cust-node-row{ display: flex; align-items: center; gap: 2px; padding: 2px 0; }.cust-tw{ width: 16px; flex: none; font-size: 11px; color: var(--muted, var(--back-color-ink-muted)); cursor: pointer; text-align: center; user-select: none; }.cust-tw:empty{ cursor: default; }.cust-node-row .cust-node{ flex: 1; min-width: 0; }.cust-node-icon{ flex: none; display: inline-flex; }.cust-node-icon svg{ width: 13px; height: 13px; display: block; }/* 字段管理：行 = 名字 + 类型徽章 + 操作 */
+.cust-field-name{ flex: 1; min-width: 0; font-size: 13px; }.cust-field-type{ flex: none; font-size: 11px; color: var(--muted, var(--back-color-ink-muted)); border: 1px solid var(--line, var(--back-color-line-base)); border-radius: 999px; padding: 1px 8px; }.cust-field-ops{ flex: none; display: flex; gap: 4px; }.cust-field-ops button{ border: none; background: transparent; cursor: pointer; color: var(--muted, var(--back-color-ink-muted)); padding: 2px 4px; }.cust-field-ops button:hover{ color: var(--accent, var(--back-color-accent-primary)); }.cust-field-ops svg{ width: 14px; height: 14px; display: block; }/* 树里所有 SVG 图标统一 13px（含「全部客户」里的图标），防止无尺寸 SVG 撑爆按钮 */
+.cust-tree svg{ width: 13px; height: 13px; flex: none; }.cust-fields-manage .module-icon-button{ white-space: nowrap; width: auto; padding: 0 10px; }.cust-fields-manage .module-icon-button svg{ display: inline; vertical-align: -2px; }/* 树按层级分级：一级大且粗、二级中、三级小且淡，一眼看出谁是谁的下级 */
+.cust-lv1{ font-size: 14px; font-weight: 700; }.cust-lv1 .cust-node-icon svg{ width: 15px; height: 15px; }.cust-lv2{ font-size: 13px; font-weight: 600; }.cust-lv2 .cust-node-icon svg{ width: 13px; height: 13px; }.cust-lv3{ font-size: 12px; font-weight: 500; color: var(--muted, var(--back-color-ink-muted)); }.cust-lv3 .cust-node-icon svg{ width: 12px; height: 12px; }.cust-lv3 .cust-count{ font-size: 10px; }/* 字段管理底部按钮排 */
+.cust-field-manage-foot{ display: flex; gap: 8px; margin-top: 10px; align-items: center; }.cust-form-foot .button, .cust-field-manage-foot .button{ display: inline-flex; align-items: center; gap: 6px; }.cust-form-foot .button svg, .cust-field-manage-foot .button svg{ width: 14px; height: 14px; }/* AI 档案助手输入条 */
+.cust-ai-row{ display: flex; gap: 6px; flex: none; }.cust-ai-row .module-input{ flex: 1; }.cust-ai-reply{ font-size: 12px; color: var(--muted, var(--back-color-ink-muted)); padding: 6px 10px; border: 1px solid var(--line, var(--back-color-line-base)); border-radius: 8px; background: var(--surface, var(--back-color-accent-soft)); white-space: pre-wrap; flex: none; }/* 树节点操作按钮（改名/删除）常显但低调，一眼能看到、不碍事 */
+.cust-node-ops{ display: inline-flex; flex: none; gap: 2px; opacity: .45; }.cust-node-row:hover .cust-node-ops{ opacity: 1; }.cust-node-ops button{ border: none; background: transparent; cursor: pointer; color: var(--muted, var(--back-color-ink-muted)); padding: 2px; }.cust-node-ops button:hover{ color: var(--accent, var(--back-color-accent-primary)); }.cust-node-ops svg{ width: 13px; height: 13px; display: block; }.cust-node.active .cust-node-ops button{ color: var(--back-color-accent-soft); }.cust-addnode{ margin-top: 6px; flex: none; }.cust-addnode .module-input{ font-size: 12px; padding: 6px 10px; }.cust-rename{ font-size: 13px; padding: 2px 6px; }/* 分组管理视图的树状缩进 */
+.cust-fields-manage .cust-node-lv1{ font-weight: 600; }.cust-fields-manage .cust-node-lv2{ font-weight: 500; }.cust-fields-manage .cust-node-lv3{ font-size: 12px; color: var(--muted, var(--back-color-ink-muted)); }.cust-fields-manage .cust-field-name svg{ width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; }

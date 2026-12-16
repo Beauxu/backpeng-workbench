@@ -1,7 +1,7 @@
 {
   "id": "learner",
   "name": "学习者",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "以用户自定的学习方向、每周节奏和学习安排为核心的身份模块。",
   "entry": "module.js",
   "style": "module.css",

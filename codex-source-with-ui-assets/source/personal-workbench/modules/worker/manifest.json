@@ -1,7 +1,7 @@
 {
   "id": "worker",
   "name": "工作者",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "工作者身份模块，支持工作台区域的桌面与手机布局自定义。",
   "entry": "module.js",
   "style": "module.css",
