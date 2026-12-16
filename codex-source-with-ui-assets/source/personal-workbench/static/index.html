@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="/design-tokens.css?v=20261214h">
   <link rel="stylesheet" href="/app.css?v=20261118c-ui35">
   <link rel="stylesheet" href="/base.css?v=20261214h">
-  <link rel="stylesheet" href="/components.css?v=20261214h">
+  <link rel="stylesheet" href="/components.css?v=20261216a">
   <link rel="stylesheet" href="/modules.css?v=20261214h">
   <link rel="stylesheet" href="/canvas.css?v=20261214h">
   <link rel="stylesheet" href="/notifications.css?v=20261214h">
@@ -28,7 +28,7 @@
   <link rel="stylesheet" href="/module-shell.css?v=20261214h">
   <link rel="stylesheet" href="/module-canvas.css?v=20261214h">
   <script src="/ui-diagnostics.js" defer></script>
-  <script src="/app.js?v=20261214h" defer></script>
+  <script src="/app.js?v=20261216a" defer></script>
 </head>
 <body>
   <div id="authScreen" class="auth-screen" hidden>
@@ -90,6 +90,7 @@
         <button class="nav-item" id="settingsNav"><span class="nav-icon" data-icon="settings"></span><span data-i18n="settings">设置</span></button>
       </nav>
       <div class="sidebar-bottom">
+        <div class="back-slot back-slot-sidebar" data-back-slot="shell.sidebar.footer" hidden></div>
         <div class="language-menu" id="languageMenu" hidden></div>
         <button class="language-trigger" id="languageTrigger"><span class="nav-icon" data-icon="globe"></span><span id="languageCurrent">简体中文</span><span class="language-caret">⌄</span></button>
         <div class="sidebar-caption" id="sidebarCaption">你的计划，在这里汇聚</div>
@@ -108,6 +109,7 @@
           <button id="cmdkTrigger" class="cmdk-key" type="button" aria-label="命令面板"><span>⌘K</span></button>
         </div>
         <div class="top-actions">
+          <div class="back-slot back-slot-top" data-back-slot="shell.topbar.actions" hidden></div>
           <button class="icon-button toolbox-action" id="topToolbox" aria-label="工具箱" title="工具箱"><span data-icon="book"></span></button>
           <button class="icon-button notification-action" id="topNotifications" aria-label="Notifications" title="Notifications"><span data-icon="bell"></span><i id="topNoticeDot"></i></button>
           <button class="icon-button theme-toggle" id="themeToggle" aria-label="切换黑夜模式" title="切换黑夜模式"><span data-icon="moon"></span></button>

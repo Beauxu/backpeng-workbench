@@ -1,6 +1,15 @@
 /* Component layer: hero, cards, buttons, tags, progress, canvas chrome.
    Loaded after app.css so it wins on equal specificity. No !important anywhere. */
 
+/* --- BACK plugin kernel slots --- */
+.back-slot[hidden], .back-slot-settings[hidden] { display: none; }
+.back-slot { display: flex; align-items: center; gap: 6px; }
+.back-slot-top { flex: 0 0 auto; }
+.back-slot-settings { display: flex; flex-direction: column; gap: 16px; }
+.back-kernel-plugins { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+@media (max-width: 760px) { .back-slot-settings { gap: 14px; } }
+.sidebar-collapsed .back-slot-sidebar { display: none; }
+
 /* --- Hero --- */
 .hero {
   background: var(--wb-gradient-hero);

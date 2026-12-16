@@ -2527,7 +2527,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.serve_static("index.html")
             return
-        if path in ("/app.css", "/app.js", "/app-icon.svg", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.png", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/layout.js", "/manifest.webmanifest", "/mobile.css", "/module-canvas.css", "/module-canvas.js", "/module-settings.js", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
+        if path in ("/app.css", "/app.js", "/app-icon.svg", "/back-core.js", "/back-shell.js", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.png", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/layout.js", "/manifest.webmanifest", "/mobile.css", "/module-canvas.css", "/module-canvas.js", "/module-settings.js", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
             self.serve_static(path.lstrip("/"))
             return
         if path.startswith("/shots/"):
@@ -2790,7 +2790,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 'kind': {'click', 'error', 'rejection'},
                 'name': {'Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'SecurityError', 'AbortError'},
                 'target': {'settingsNav','topSettings','mobileSettings','searchNav','mobileSearch','quickAddBtn','mobileAddBtn','addIdentityBtn','topNotifications','notificationsNav','trustedCurrentDevice','mainContent'},
-                'file': {'app.js','trusted-login.js','layout.js','module-canvas.js','module-settings.js','toolbox.js','module.js'},
+                'file': {'app.js','back-core.js','back-shell.js','trusted-login.js','layout.js','module-canvas.js','module-settings.js','toolbox.js','module.js'},
                 'viewport': {'mobile','desktop'},
             }
             event = {k: v for k, v in data.items() if k in enums and isinstance(v, str) and v in enums[k]}

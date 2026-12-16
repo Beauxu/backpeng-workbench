@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261214b';
+  const ASSET_VERSION = '20261216a';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -463,7 +463,20 @@
     $$('[data-openlist-copy="title"]').forEach(el=>{el.textContent=openlistCopy('title');});
   }
   let trustedUi;
+  let backCore=null;
+  async function ensureBackCore(){
+    if(!backCore){ const module=await import(`/back-core.js?v=${ASSET_VERSION}`); backCore=module.default; }
+    return backCore;
+  }
+  async function ensureShellPlugin(){
+    const kernel=await ensureBackCore();
+    if(kernel.hasPlugin('back.shell'))return kernel;
+    const {shellPlugin}=await import(`/back-shell.js?v=${ASSET_VERSION}`);
+    kernel.registerPlugin(shellPlugin,{api, getState:()=>state, notify:toast, locale:state.data?.language||'zh-CN', navigate:route=>{state.route=route;render();}});
+    return kernel;
+  }
   async function boot() {
+    try { await ensureBackCore(); } catch(error) { console.warn('BACK kernel unavailable:',error); }
     trustedUi=await import(`/trusted-login.js?v=${ASSET_VERSION}`);
     trustedUi.initTrustedLogin({api,onApproved:()=>enterApp()});
     try {
@@ -545,13 +558,15 @@
         try {
           const loaded=await import(meta.entry); const plugin=loaded.default;
           if(!startupStillActive(generation))return;
-          if(plugin&&plugin.id===meta.id&&plugin.apiVersion===registry.api_version&&typeof plugin.render==='function') {
+          if(plugin&&plugin.id===meta.id&&(plugin.apiVersion===registry.api_version||plugin.apiVersion===2)&&typeof plugin.render==='function') {
             state.moduleImplementations[meta.id]=plugin;
+            backCore?.registerV2?.(meta,plugin);
             if(meta.style&&!document.querySelector(`link[data-module-style="${meta.id}"]`)) { const link=document.createElement('link'); link.rel='stylesheet'; link.href=meta.style; link.dataset.moduleStyle=meta.id; document.head.appendChild(link); }
             if(state.route.kind==='identity'&&identity(state.route.id)?.module_id===meta.id&&canRefreshStartupView())render();
           }
         } catch(error) { console.error('Module load failed:',meta.id,error); }
       }));
+      if(backCore)backCore.refreshSlots();
     } catch(error) { console.warn('Module registry unavailable:',error); }
   }
   async function loadStartupAi(generation) {
@@ -584,6 +599,11 @@
     if(state.bootGeneration!==generation)return;
     state.data=data;
     state.user=data.user;
+    if(backCore){
+      backCore.setLocale(data.language||'zh-CN');
+      try { await ensureShellPlugin(); backCore.emit('app.ready',{route:state.route.kind}); }
+      catch(error) { console.warn('BACK shell plugin failed:',error); }
+    }
     trustedUi?.stopTrustedPair();
     trustedUi?.refreshTrustedDevice({user:state.user});
     state.modules=[];state.moduleImplementations={};state.aiConfig=null;
@@ -905,6 +925,10 @@
     if(state.user?.role!=='admin'){$$('[data-open-openlist],#aiAgentPilot').forEach(el=>el.hidden=true);}
     if(state.route.kind==='overview'&&!state.query.trim()) {
       mountOverviewLayout(main,layoutGeneration);
+    }
+    if(backCore){
+      backCore.setLocale(state.data?.language||'zh-CN');
+      backCore.mountSlots(document,{api, state, notify:toast, navigate:route=>{state.route=route;render();}});
     }
   }
   function heroArt() {
@@ -1643,6 +1667,7 @@
     if(!opts||!opts.fromSync){try{localStorage.setItem('workbench-theme',raw);}catch(_){ }}
     const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=value==='night'?'#1b1815':'#fff8ef';
     window.dispatchEvent(new CustomEvent('wb-theme-applied',{detail:{theme:value}}));
+    if(backCore)backCore.emit('theme.changed',{theme:value,preference:raw});
   }
   function loadWorkbenchTheme(){
     let value;try{value=localStorage.getItem('workbench-theme');}catch(_){value=null;}
@@ -1765,7 +1790,7 @@
   }
   function renderSettingsPage() {
     const order=['general','appearance','storage','account','hand','notifications','ekko','about'];
-    return `<div class="settings-page settings-page-stacked"><div class="settings-pane">${order.map(id=>renderSettingsSection(id)).join('')}</div></div>`;
+    return `<div class="settings-page settings-page-stacked"><div class="settings-pane">${order.map(id=>renderSettingsSection(id)).join('')}<div class="back-slot-settings" data-back-slot="settings.section" hidden></div></div></div>`;
   }
   function bindSettingsPage() {
     $$('[data-settings-section]').forEach(button => button.addEventListener('click', () => { settingsSection = button.dataset.settingsSection; render(); }));

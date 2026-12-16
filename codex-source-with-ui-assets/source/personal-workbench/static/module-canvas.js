@@ -1,10 +1,11 @@
 import { applyModuleConfigStyles, normalizeModuleConfig } from '/layout.js';
 import { openModuleSettingsDialog } from '/module-settings.js';
+import backKernel from '/back-core.js?v=20261216a';
 
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261211f';
+const ASSET_VERSION = '20261216a';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -257,7 +258,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     tile.dataset.instanceId = item.instance_id;
     tile.innerHTML = tileHtml(item, definition);
     grid.appendChild(tile);
-    node = { item, tile, definition, cleanup: null, plugin: null, element: null, loading: false };
+    node = { item, tile, definition, cleanup: null, plugin: null, card: null, element: null, loading: false };
     nodes.set(item.instance_id, node);
     return node;
   }
@@ -274,18 +275,17 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
         const ctx = moduleContext(node.definition, node.item);
         // 通用实例数据的读写地址由运行时算好，模块不要自己拼 URL：
         // 身份画布 → 身份作用域；总览等无身份画布 → overview 作用域。
-        const element = plugin.render ? plugin.render(ctx) : null;
-        if (element) {
-          content.replaceChildren(element);
-          node.element = element;
+        // 卡片生命周期交给 BACK 内核（v2 适配器），卸载时自动回收 ctx 作用域。
+        const card = backKernel.mountCard(node.definition.id, plugin, ctx);
+        if (card.element) {
+          content.replaceChildren(card.element);
+          node.element = card.element;
         }
         node.plugin = plugin;
-        const mounted = plugin.mount ? plugin.mount(element, ctx) : null;
-        node.cleanup = typeof mounted === 'function' ? mounted : mounted?.destroy;
-        if (typeof mounted === 'object' && mounted) {
-          if (typeof mounted.destroy === 'function') node.cleanup = () => mounted.destroy();
-          if (typeof mounted.setEditing === 'function') node.setEditing = mounted.setEditing;
-        }
+        node.card = card;
+        node.cleanup = () => card.dispose();
+        const mounted = card.mounted;
+        if (mounted && typeof mounted === 'object' && typeof mounted.setEditing === 'function') node.setEditing = mounted.setEditing;
         if (node.setEditing) node.setEditing(editing);
       } else {
         content.innerHTML = `<div class="module-unsupported"><p>这个模块是旧版固定卡片，不能单独渲染。</p><button type="button" class="canvas-button" data-mc-legacy-remove>移除并换新模块</button></div>`;
@@ -299,8 +299,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
   }
 
   function destroyNode(node) {
-    try { node.cleanup?.(); } catch {}
-    node.plugin?.destroy?.();
+    try { if (node.card) node.card.dispose(); else node.cleanup?.(); } catch {}
     node.tile.remove();
     nodes.delete(node.item.instance_id);
   }
@@ -464,7 +463,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
 
   async function readModuleData(node) {
     if (typeof node.plugin?.exportData === 'function') {
-      return await node.plugin.exportData(moduleContext(node.definition, node.item));
+      return await node.plugin.exportData(backKernel.context(moduleContext(node.definition, node.item), { pluginId: node.definition.id }));
     }
     const result = await api(moduleDataUrl(node.item.instance_id));
     return result?.data ?? null;
@@ -473,7 +472,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
   async function clearModuleData(node) {
     const jobs = [api(moduleDataUrl(node.item.instance_id), 'DELETE')];
     if (typeof node.plugin?.clearData === 'function') {
-      jobs.push(node.plugin.clearData(moduleContext(node.definition, node.item)));
+      jobs.push(node.plugin.clearData(backKernel.context(moduleContext(node.definition, node.item), { pluginId: node.definition.id })));
     }
     await Promise.all(jobs);
   }
@@ -483,7 +482,7 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     const module = await import(withVersion(definition.entry));
     const plugin = module.default || module;
     if (typeof plugin.importData === 'function') {
-      await plugin.importData(moduleContext(definition, item), data);
+      await plugin.importData(backKernel.context(moduleContext(definition, item), { pluginId: definition.id }), data);
       return;
     }
     await api(moduleDataUrl(item.instance_id), 'PUT', { data });
