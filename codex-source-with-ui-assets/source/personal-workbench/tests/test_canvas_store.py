@@ -50,7 +50,7 @@ class CanvasTests(unittest.TestCase):
     def test_manifest_cards_are_cataloged_and_single_instance_is_enforced(self):
         items=cs.catalog('overview','admin')
         plans=next(item for item in items if item['key']=='plans')
-        self.assertTrue(plans['entry'].startswith('/modules/plans/module.js'))
+        self.assertTrue(plans['entry'].startswith('/modules/plans/client.js'))
         self.assertFalse(plans['multiple'])
         layout,_=cs.load(self.db,'overview','admin')
         duplicate=copy.deepcopy(next(i for i in layout['instances'] if i['type_id']=='overview.plans'))

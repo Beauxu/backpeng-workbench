@@ -1,11 +1,12 @@
 {
   "id": "trading-rolling",
   "name": "滚仓计算器",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "category": "交易",
   "description": "USDT 本位滚仓计算：每级毛盈利 100% 复投，第一级杠杆独立设置、后续每级单独可调，开仓价默认沿用上级目标价并支持手动覆盖；显示资产曲线、目标价、名义价值、数量与手续费；支持合约面值、最小下单量/名义价值校验、滑点估算，并用绿色/红色区分多空。",
   "kind": "card",
-  "api_version": 2,
+  "protocol": "back/3",
+  "api_version": 3,
   "surface": [
     "identity"
   ],
@@ -14,7 +15,7 @@
     "w": 24,
     "h": 36
   },
-  "entry": "module.js",
+  "entry": "client.js",
   "style": "module.css",
   "icon": "rolling",
   "placement": [

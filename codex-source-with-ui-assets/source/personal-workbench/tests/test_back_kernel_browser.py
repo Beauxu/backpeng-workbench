@@ -87,12 +87,19 @@ class BackKernelBrowserTests(unittest.TestCase):
 
         page.wait_for_function("() => window.Back && window.Back.protocol === 'back/3'", timeout=15000)
         page.wait_for_function(
-            "() => window.Back.diagnostics().plugins.some(p => p.id === 'tasks' && p.protocol === 'back/2')",
+            "() => window.Back.diagnostics().plugins.some(p => p.id === 'tasks' && p.protocol === 'back/3')",
             timeout=15000,
         )
         info = page.evaluate("() => window.Back.diagnostics()")
         self.assertEqual(info["protocol"], "back/3")
         self.assertTrue(any(p["id"] == "back.shell" and p["protocol"] == "back/3" for p in info["plugins"]))
+        self.assertNotIn("back/2", {p["protocol"] for p in info["plugins"]})
+        v2_record = page.evaluate("""() => window.Back.registerV2(
+          {id: 'test.kernel.legacy', name: 'Legacy v2', version: '1.0.0'},
+          {apiVersion: 2, render() { return document.createElement('div'); }}
+        )""")
+        self.assertTrue(v2_record)
+        info = page.evaluate("() => window.Back.diagnostics()")
         self.assertIn("back/2", {p["protocol"] for p in info["plugins"]})
         self.assertIn("shell", info["services"])
         self.assertGreaterEqual(info["pluginCount"], 2)

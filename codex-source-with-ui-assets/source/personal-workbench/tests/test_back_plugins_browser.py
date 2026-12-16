@@ -91,7 +91,7 @@ class BackPluginsBrowserTests(unittest.TestCase):
         self.login(page)
 
         page.wait_for_function(
-            "() => window.Back.diagnostics().plugins.filter(p => ['progress','notes','shortcuts'].includes(p.id)).every(p => p.protocol === 'back/3')",
+            "() => window.Back && window.Back.diagnostics().plugins.some(p => p.id === 'back.manager') && ['progress','notes','shortcuts'].every(id => window.Back.diagnostics().plugins.some(p => p.id === id && p.protocol === 'back/3'))",
             timeout=15000,
         )
         # v3 卡片模块通过 canvas.tile 插槽给回旧卡片实现，默认画布正常显示。
@@ -100,14 +100,34 @@ class BackPluginsBrowserTests(unittest.TestCase):
         v3_ids = {p["id"] for p in diagnostics["plugins"] if p["protocol"] == "back/3"}
         self.assertTrue({"progress", "notes", "shortcuts", "back.manager"} <= v3_ids)
 
+        # 全量迁移校验：所有 /api/modules 暴露的 v3 入口都能真实 import，且声明 back/3 + apply。
+        loaded = page.evaluate("""async () => {
+          const payload = await fetch('/api/modules').then((r) => r.json());
+          const out = [];
+          for (const item of payload.modules || []) {
+            const mod = await import(item.entry);
+            const plugin = mod.default || {};
+            out.push({id: plugin.id || item.id, protocol: plugin.protocol, apiVersion: plugin.apiVersion, apply: typeof plugin.apply});
+          }
+          return out;
+        }""")
+        loaded_by_id = {item["id"]: item for item in loaded}
+        self.assertGreaterEqual(len(loaded_by_id), 22)
+        for mid in ("identity", "learner", "worker", "remittance", "tasks", "procedures"):
+            self.assertIn(mid, loaded_by_id)
+        for mid, item in loaded_by_id.items():
+            self.assertEqual(item["protocol"], "back/3", mid)
+            self.assertEqual(item["apiVersion"], 3, mid)
+            self.assertEqual(item["apply"], "function", mid)
+
         self.open_settings(page)
         manager = page.locator("[data-back-plugin-manager]")
         text = manager.inner_text()
         self.assertIn("插件管理", text)
         self.assertIn("周进度", text)
         self.assertIn("兼容模块", text)
-        self.assertGreaterEqual(page.locator('[data-plugin-list="backend"] [data-plugin-id]').count(), 3)
-        self.assertGreaterEqual(page.locator('[data-compat-plugin-id]').count(), 10)
+        self.assertGreaterEqual(page.locator('[data-plugin-list="backend"] [data-plugin-id]').count(), 22)
+        self.assertEqual(page.locator('[data-compat-plugin-id]').count(), 0)
         self.assertTrue(page.locator('[data-plugin-id="progress"] [data-plugin-toggle]').is_visible())
 
         # 停用 → 刷新后 v3 模块不再加载，但插件管理仍可重新启用。

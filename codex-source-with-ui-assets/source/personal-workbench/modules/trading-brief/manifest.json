@@ -1,11 +1,12 @@
 {
   "id": "trading-brief",
   "name": "交易概览",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "category": "交易",
   "description": "总览用：BTC/ETH、总市值、占比、恐贪、领涨板块，一张卡看完。",
   "kind": "card",
-  "api_version": 2,
+  "protocol": "back/3",
+  "api_version": 3,
   "surface": [
     "overview"
   ],
@@ -14,7 +15,7 @@
     "w": 24,
     "h": 12
   },
-  "entry": "module.js",
+  "entry": "client.js",
   "style": "module.css",
   "settings": [
     {

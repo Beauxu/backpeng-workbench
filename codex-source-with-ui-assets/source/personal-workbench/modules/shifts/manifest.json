@@ -1,11 +1,12 @@
 {
   "id": "shifts",
   "name": "日历",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "月历视图：标排班只是其中一个功能。点一天标班或写当天备注，月份翻页，班种名字颜色备注自己定；鼠标移到有备注的天即显示备注。",
   "category": "效率",
   "kind": "card",
-  "api_version": 2,
+  "protocol": "back/3",
+  "api_version": 3,
   "surface": [
     "identity"
   ],
@@ -14,7 +15,7 @@
     "w": 16,
     "h": 28
   },
-  "entry": "module.js",
+  "entry": "client.js",
   "style": "module.css",
   "settings": [],
   "icon": "plans",

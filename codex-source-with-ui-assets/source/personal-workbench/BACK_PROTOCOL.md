@@ -1,6 +1,6 @@
 # BACK 协议（back/3）
 
-工作台（BACK）的插件协议。目标：**一切皆插件**——外壳、模块、设置面板、主题包都由同一套声明与上下文组合而成；同时保持现有 22 个 `api_version: 2` 模块零改动运行。
+工作台（BACK）的插件协议。目标：**一切皆插件**——外壳、模块、设置面板、主题包都由同一套声明与上下文组合而成；现有 22 个模块已全部升级为 `back/3` 入口，原 `module.js` 实现保持不变，v2 适配器继续兼容旧清单/第三方模块。
 
 协议名：**BACK Protocol**，标识 `back/3`。插件称 **BACK 插件**，内核称 **BACK Core**，上下文对象叫 `ctx`（新字段以 `back` 命名空间分组）。
 
@@ -11,8 +11,8 @@
 ```
 modules/<id>/
 ├── manifest.json     # 必填。协议声明（protocol: "back/3"）
-├── module.js         # 兼容：api_version 2 的旧入口（由 v2 适配器加载）
-├── client.js         # v3 前端入口：export default defineBackPlugin({...})
+├── module.js         # 模块实现（兼容保留：可由 v2 适配器直接加载）
+├── client.js         # v3 前端入口：export default { protocol: 'back/3', apply(ctx) {...} }
 ├── server.py         # 可选：后端入口，导出 register(ctx) / migrate(ctx, db)
 ├── theme.json         # 可选：主题包声明
 └── module.css        # 可选：样式（只允许使用 --back-* token）
@@ -66,7 +66,7 @@ modules/<id>/
 }
 ```
 
-**UI 插槽（首批）**
+**UI 插槽**
 
 | slot | 语义 | 宿主 |
 |---|---|---|
@@ -178,7 +178,7 @@ export default {
 };
 ```
 
-宿主通过 `backCore.resolveCard()` 解析该插槽并继续交给 `mountCard` 管理生命周期，因此 `module.js` 里的 `render/mount/update/destroy/exportData/importData/clearData` 与 v2 完全一致，迁移不改变模块行为。首批迁移：`progress`（2.2.0）、`notes`（1.6.0）、`shortcuts`（1.2.0）；其余模块仍以 v2 适配器运行，后续可按同一写法逐个迁移。
+宿主通过 `backCore.resolveCard()` 解析该插槽并继续交给 `mountCard` 管理生命周期，因此 `module.js` 里的 `render/mount/update/destroy/exportData/importData/clearData` 与 v2 完全一致，迁移不改变模块行为。阶段 4 收尾已完成全部 22 个模块迁移（包括 `identity` / `learner` / `worker` 启动模块与 `remittance` 工具模块）；原 `module.js` 保留为共享实现并被 `client.js` 包装，v2 适配器保留用于第三方/旧清单兼容。
 
 ## 4. 事件与能力缝隙
 
@@ -231,4 +231,4 @@ export default {
 - 协议版本写在 manifest `protocol`，破坏性变更才升 `back/4`；
 - v2 模块通过适配器继续运行，`MODULE_DEVELOPMENT.md` 保留为旧文档，新插件开发以本文件为准；
 - 迁移顺序：协议与盘点（阶段 0）→ 前端内核 + v2 适配器（阶段 1）→ token 化 + 主题包（阶段 2）→ 后端插件宿主（阶段 3）→ 插件管理界面与模块升级（阶段 4）。
-- 阶段 4 已完成：后端启用/停用/重载接口与持久化、设置页插件管理界面、`resolveCard` v3 卡片桥接，以及 `progress` / `notes` / `shortcuts` 三个首批 v3 模块升级。
+- 阶段 4 已完成：后端启用/停用/重载接口与持久化、设置页插件管理界面、`resolveCard` v3 卡片桥接，以及全部 22 个模块的 `back/3` 入口升级。

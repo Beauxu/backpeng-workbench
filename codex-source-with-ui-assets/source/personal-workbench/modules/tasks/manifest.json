@@ -1,11 +1,12 @@
 {
   "id": "tasks",
   "name": "待办",
-  "version": "2.9.3",
+  "version": "2.9.4",
   "description": "待办与排班任务：支持按天/每周/排班重复，按排班时可选择班种（可多选、单选），「设定开始—结束时间，窗口内每 N 分钟提醒」的间隔提醒，以及附带链接或文件（链接可点开指定网站，文件可上传下载）。",
   "category": "效率",
   "kind": "card",
-  "api_version": 2,
+  "protocol": "back/3",
+  "api_version": 3,
   "surface": [
     "identity",
     "overview"
@@ -15,7 +16,7 @@
     "w": 16,
     "h": 28
   },
-  "entry": "module.js",
+  "entry": "client.js",
   "style": "module.css",
   "settings": [
     {

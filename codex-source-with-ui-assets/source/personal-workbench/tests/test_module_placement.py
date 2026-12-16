@@ -117,5 +117,19 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(cards['procedures']['placement'], ['identity'])
 
 
+    def test_all_modules_use_back3_client_entry(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        for path in sorted((root / "modules").glob("*/manifest.json")):
+            manifest = json.loads(path.read_text())
+            mid = manifest["id"]
+            self.assertEqual(manifest.get("protocol"), "back/3", mid)
+            self.assertEqual(manifest.get("api_version"), 3, mid)
+            self.assertEqual(manifest.get("entry"), "client.js", mid)
+            client = path.parent / "client.js"
+            self.assertTrue(client.is_file(), mid)
+            source = client.read_text()
+            self.assertIn("ctx.slot('canvas.tile'", source, mid)
+            self.assertIn("./module.js?v=", source, mid)
+
 if __name__ == '__main__':
     unittest.main()

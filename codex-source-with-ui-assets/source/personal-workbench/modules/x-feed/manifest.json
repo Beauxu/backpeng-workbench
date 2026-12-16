@@ -1,11 +1,12 @@
 {
   "id": "x-feed",
   "name": "灵感源",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "category": "学习",
   "description": "把 X、RSS 博客、YouTube、B站、GitHub、Telegram、Instagram 的公开更新收进一个时间线；支持来源管理、备注、排序、隐藏、站内视频播放和链接阅读。",
   "kind": "card",
-  "api_version": 2,
+  "protocol": "back/3",
+  "api_version": 3,
   "surface": [
     "identity"
   ],
@@ -18,7 +19,7 @@
     "w": 14,
     "h": 18
   },
-  "entry": "module.js",
+  "entry": "client.js",
   "style": "module.css",
   "icon": "sparkles",
   "placement": [

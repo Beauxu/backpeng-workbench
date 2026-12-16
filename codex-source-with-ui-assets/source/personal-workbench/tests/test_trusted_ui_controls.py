@@ -27,7 +27,7 @@ class TrustedControlsTest(unittest.TestCase):
                             api={
                                 '/api/bootstrap':{'authenticated':True,'needs_setup':False,'data':DATA,'user':USER},
                                 '/api/data':DATA,'/api/ai/config':{'configured':False},
-                                '/api/modules':{'api_version':1,'modules':[dict(json.loads(f.read_text()),entry='/modules/'+f.parent.name+'/module.js',style='/modules/'+f.parent.name+'/module.css') for f in (ROOT/'modules').glob('*/manifest.json')]},
+                                '/api/modules':{'api_version':1,'modules':[dict((m:=json.loads(f.read_text())),entry='/modules/'+f.parent.name+'/'+m.get('entry','module.js'),style='/modules/'+f.parent.name+'/module.css') for f in (ROOT/'modules').glob('*/manifest.json')]},
                                 '/api/notifications':{'notifications':[],'unread_count':0},
                                 '/api/auth/devices':{'devices':[]},'/api/auth/accounts':{'accounts':[dict(USER,status='active')]},
                             }
