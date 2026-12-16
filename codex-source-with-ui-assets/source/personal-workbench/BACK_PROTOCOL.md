@@ -103,6 +103,25 @@ modules/<id>/
 - 迁移记录在 `plugin_migrations(plugin_id, version, applied_at)`；
 - 卸载时的数据处理遵循 `data_scope`：`instance`（可导出副本/清空）、`identity`（共享数据保留）、`none`。
 
+### 2.5 后端入口 `server.py`（阶段 3 实现约定）
+
+宿主（`back_host.py`）扫描 `protocol: "back/3"` 的 manifest，按 `inject.plugins` 拓扑排序加载；缺少必需服务/插件时标记 `inactive` 并在诊断接口给出原因。`optional` 服务缺失时 `ctx.back.get(name)` 返回 `null`，且隔离上下文只能看到自己 inject 的服务。
+
+后端 `ctx` 在生命周期导出 `register(ctx)` / `migrate(ctx, db)` / `install(ctx)` / `upgrade(ctx, from_version)` / `dispose(ctx)` 之外提供：
+
+| 成员 | 说明 |
+|---|---|
+| `ctx.back.get(name)` | 获取自己 inject 的服务：`db`、`auth`、`events`、`storage`，或其它插件 `ctx.provide` 的服务 |
+| `ctx.provide(name, api)` / `ctx.inject(name)` | 注册/获取服务（核心服务名不可覆盖） |
+| `ctx.route(method, path, handler)` | 注册 `contributes.routes` 声明的路由，最终挂载到 `/api/plugins/<id>/...` |
+| `ctx.on(event, handler)` / `ctx.emit(event, payload)` | 订阅/发送事件；自定义事件必须带 `<plugin-id>.` 命名空间并已声明 |
+| `ctx.config.get/set/delete/all` | 读写 `plugin` / `user` / `instance` 作用域配置，持久化到 `plugin_config` |
+| `ctx.onCleanup(fn)` | 注册释放函数，插件停用/卸载/宿主退出时逆序执行 |
+
+路由处理器签名为 `handler(request)` 或 `handler(request, ctx)`，返回 dict/list（JSON 200）、字符串（文本 200）、`PluginHttpResponse`、`(status, payload[, headers])` 或 `None`（204）。路由鉴权按 manifest 的 `auth`（`session` 默认 / `admin` / `public`）检查。
+
+宿主表（存在于每个工作区数据库）：`plugin_state`（启用状态/已安装版本/错误）、`plugin_migrations`（`plugin_id, version, applied_at`）、`plugin_config`。诊断接口 `GET /api/plugins` 返回协议版本与全部插件状态、路由及依赖信息。
+
 ## 3. 前端上下文 `ctx`
 
 v3 插件导出：

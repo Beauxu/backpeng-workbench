@@ -35,6 +35,7 @@ import canvas_store
 from openlist_sessions import clear_openlist_session, is_course_path
 from sqlite_migration import migrate_sqlite_tables
 from toolbox_server import ToolboxRoutesMixin
+import back_host as back_plugin_host
 from control import events, presence
 from control.gateway import route_control
 from services import settings as settings_service
@@ -1079,6 +1080,9 @@ def initialize_db() -> None:
         procedures_service.ensure_schema(conn)
         # 行情与市场脉搏合并为一个模块，合约模块下线；同步迁移旧画布布局。
         migrate_trading_layouts(conn)
+        # BACK v3 后端插件宿主的表结构；工作区初始化时补齐该库缺失的插件迁移。
+        back_plugin_host.ensure_schema(conn)
+        back_plugin_host.on_workspace_ready(conn)
 
 
 def vapid_key_path() -> Path:
@@ -1429,6 +1433,14 @@ def valid_origin(handler: BaseHTTPRequestHandler) -> bool:
     host = handler.headers.get("Host", "")
     scheme = request_scheme(handler)
     return parsed.netloc.lower() == host.lower() and parsed.scheme.lower() == scheme
+
+
+back_plugin_host.configure(
+    modules_dir=MODULES_DIR,
+    db_connect=db_connect,
+    workspace_dir=workspace_dir,
+    valid_origin=valid_origin,
+)
 
 
 def check_base_url(value: str) -> str:
@@ -2124,6 +2136,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         if route_control(self):
             return
+        if back_plugin_host.route_back_plugins(self):
+            return
         if path == "/api/hand/terminals":
             # 会话执行位置选择器用：只读、登录态可见，只透出设备名/在线/最后活跃，
             # 永远不带 token 与 fingerprint。
@@ -2719,6 +2733,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         if route_control(self):
             return
+        if back_plugin_host.route_back_plugins(self):
+            return
         if path not in ("/api/setup", "/api/login"):
             if not valid_origin(self):
                 self.send_error_json(403, "Origin check failed.")
@@ -3012,6 +3028,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         if path.startswith("/api/") and self.reject_blocked_ip():
             return
+        if back_plugin_host.route_back_plugins(self):
+            return
         if not valid_origin(self):
             self.send_error_json(403, "Origin check failed.")
             return
@@ -3209,6 +3227,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         path = urllib.parse.urlsplit(self.path).path
         if path.startswith("/api/") and self.reject_blocked_ip():
+            return
+        if back_plugin_host.route_back_plugins(self):
             return
         if not valid_origin(self):
             self.send_error_json(403, "Origin check failed.")
@@ -5804,6 +5824,8 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             return
         if route_hermes_proxy(self, valid_origin):
             return
+        if back_plugin_host.route_back_plugins(self):
+            return
         if not route_openlist_request(self, OPENLIST_PORT, valid_origin):
             self.send_error_json(405, "Method not allowed.")
 
@@ -5884,6 +5906,10 @@ def _start_dev_reloader() -> None:
 
 def main():
     initialize_db()
+    try:
+        back_plugin_host.start()
+    except Exception as exc:
+        print(f"BACK plugin host start failed: {exc}", flush=True)
     get_fernet()
     try:
         from control import policy as _control_policy
@@ -5903,6 +5929,10 @@ def main():
     except KeyboardInterrupt:
         print("\nShutting down.", flush=True)
     finally:
+        try:
+            back_plugin_host.shutdown()
+        except Exception:
+            pass
         server.server_close()
 
 
