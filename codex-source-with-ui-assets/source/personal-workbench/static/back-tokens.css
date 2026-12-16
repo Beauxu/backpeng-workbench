@@ -1,0 +1,43 @@
+/* BACK Protocol v3 — 语义 token 层（阶段2）。
+   原始色板仍定义在 design-tokens.css 与 themes/<id>/theme.json；
+   这里只给出语义名到现有 --wb-* 的默认映射。主题包会以内联变量覆盖两者，
+   未迁移的旧 CSS 通过 --wb-* 兼容桥接跟随主题，新 CSS 只应使用 var(--back-*)。 */
+:root {
+  --back-color-bg-canvas: var(--wb-canvas);
+  --back-color-bg-surface: var(--wb-surface);
+  --back-color-bg-surface-soft: var(--wb-surface-soft);
+  --back-color-bg-surface-card: var(--wb-surface-card);
+  --back-color-bg-surface-raised: var(--wb-surface-raised);
+  --back-color-surface-sidebar: var(--wb-sidebar-bg);
+  --back-color-surface-topbar: var(--wb-topbar-bg);
+  --back-color-input-bg: var(--wb-input-bg);
+  --back-color-ink-primary: var(--wb-ink);
+  --back-color-ink-strong: var(--wb-ink-strong);
+  --back-color-ink-hero: var(--wb-ink-hero);
+  --back-color-ink-muted: var(--wb-muted);
+  --back-color-line-base: var(--wb-line);
+  --back-color-line-soft: var(--wb-line-soft);
+  --back-color-line-hover: var(--wb-line-hover);
+  --back-color-accent-primary: var(--wb-accent);
+  --back-color-accent-strong: var(--wb-accent-strong);
+  --back-color-accent-soft: var(--wb-accent-soft);
+  --back-color-accent-hover-bg: var(--wb-hover-bg);
+  --back-color-accent-nav-active-bg: var(--wb-nav-active-bg);
+  --back-color-accent-gradient: var(--wb-gradient-primary);
+  --back-color-feedback-success: var(--wb-success);
+  --back-color-feedback-warning: var(--wb-warning);
+  --back-color-feedback-danger: var(--wb-danger);
+  --back-color-feedback-info: var(--wb-info);
+  --back-color-feedback-info-soft: var(--wb-info-soft);
+  --back-color-feedback-pilot-ink: var(--wb-pilot-ink);
+  --back-shadow-card: var(--wb-shadow-card);
+  --back-shadow-module: var(--wb-module-shadow);
+  --back-shadow-hover: var(--wb-shadow-hover);
+  --back-shadow-hero: var(--wb-shadow-hero);
+  --back-radius-xs: var(--wb-radius-xs);
+  --back-radius-sm: var(--wb-radius-sm);
+  --back-radius-module: var(--wb-module-radius);
+  --back-typography-font-sans: var(--wb-font-family);
+  --back-motion-duration-base: var(--wb-motion-normal);
+  --back-motion-duration-fast: var(--wb-motion-fast);
+}

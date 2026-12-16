@@ -90,6 +90,7 @@ if os.environ.get("WORKBENCH_DEV_RELOAD") == "1":
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 MODULES_DIR = ROOT / "modules"
+THEMES_DIR = ROOT / "themes"
 # EkkoHand 截图落地目录：MCP 桥把 PNG 写这里，会话里的 markdown 图片按 /shots/<hex>.png 取回。
 # 预览默认 = <项目>/hand/shots（和 mcp_server.py 的默认一致），生产由环境变量指定。
 HAND_SHOTS_DIR = Path(os.environ.get("HAND_SHOTS_DIR") or (ROOT.parents[2] / "hand" / "shots")).expanduser()
@@ -525,6 +526,42 @@ def discover_modules() -> list[dict]:
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
     return sorted(found, key=lambda item: ({"learner": 0, "worker": 1, "identity": 2}.get(item["id"], 3), item["id"]))
+
+
+def discover_themes() -> list[dict]:
+    """Load installed BACK/3 theme packs from themes/<id>/theme.json."""
+    found = []
+    if not THEMES_DIR.is_dir():
+        return found
+    for theme_path in sorted(THEMES_DIR.glob("*/theme.json")):
+        try:
+            data = json.loads(theme_path.read_text(encoding="utf-8"))
+            theme_id = str(data.get("id", ""))
+            if theme_id != theme_path.parent.name or not theme_id.replace("-", "").replace("_", "").isalnum():
+                continue
+            if str(data.get("protocol", "")) != "back/3":
+                continue
+            raw_tokens = data.get("tokens") if isinstance(data.get("tokens"), dict) else {}
+            tokens = {}
+            for key, value in raw_tokens.items():
+                if not isinstance(key, str) or not isinstance(value, str):
+                    continue
+                if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)+", key):
+                    continue
+                tokens[key] = value[:160]
+            if not tokens:
+                continue
+            found.append({
+                "protocol": "back/3",
+                "id": theme_id,
+                "name": str(data.get("name", theme_id))[:60],
+                "description": str(data.get("description", ""))[:200],
+                "mode": "dark" if str(data.get("mode", "light")) == "dark" else "light",
+                "tokens": tokens,
+            })
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+    return sorted(found, key=lambda item: item["id"])
 
 
 def layout_storage_ids() -> set[str]:
@@ -2361,6 +2398,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             if path == "/api/modules":
                 self.send_json(200, {"api_version": 1, "modules": discover_modules()})
                 return
+            if path == "/api/themes":
+                self.send_json(200, {"protocol": "back/3", "themes": discover_themes()})
+                return
             if path == "/api/finance/rates":
                 query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 force = query.get("refresh", ["0"])[0] == "1"
@@ -2527,7 +2567,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.serve_static("index.html")
             return
-        if path in ("/app.css", "/app.js", "/app-icon.svg", "/back-core.js", "/back-shell.js", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.png", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/layout.js", "/manifest.webmanifest", "/mobile.css", "/module-canvas.css", "/module-canvas.js", "/module-settings.js", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
+        if path in ("/app.css", "/app.js", "/app-icon.svg", "/back-core.js", "/back-shell.js", "/back-theme.js", "/back-tokens.css", "/base.css", "/components.css", "/control.css", "/canvas.css", "/canvas.js", "/command-palette.js", "/design-tokens.css", "/favicon.png", "/favicon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/layout.js", "/manifest.webmanifest", "/mobile.css", "/module-canvas.css", "/module-canvas.js", "/module-settings.js", "/module-shell.css", "/modules.css", "/notifications.css", "/service-worker.js", "/toolbox.css", "/toolbox.js", "/trusted-login.css", "/trusted-login.js", "/ui-diagnostics.js"):
             self.serve_static(path.lstrip("/"))
             return
         if path.startswith("/shots/"):
@@ -2790,7 +2830,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 'kind': {'click', 'error', 'rejection'},
                 'name': {'Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'SecurityError', 'AbortError'},
                 'target': {'settingsNav','topSettings','mobileSettings','searchNav','mobileSearch','quickAddBtn','mobileAddBtn','addIdentityBtn','topNotifications','notificationsNav','trustedCurrentDevice','mainContent'},
-                'file': {'app.js','back-core.js','back-shell.js','trusted-login.js','layout.js','module-canvas.js','module-settings.js','toolbox.js','module.js'},
+                'file': {'app.js','back-core.js','back-shell.js','back-theme.js','trusted-login.js','layout.js','module-canvas.js','module-settings.js','toolbox.js','module.js'},
                 'viewport': {'mobile','desktop'},
             }
             event = {k: v for k, v in data.items() if k in enums and isinstance(v, str) and v in enums[k]}

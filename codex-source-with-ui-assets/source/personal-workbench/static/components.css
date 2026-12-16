@@ -8,7 +8,20 @@
 .back-slot-settings { display: flex; flex-direction: column; gap: 16px; }
 .back-kernel-plugins { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 @media (max-width: 760px) { .back-slot-settings { gap: 14px; } }
-.sidebar-collapsed .back-slot-sidebar { display: none; }
+".sidebar-collapsed .back-slot-sidebar { display: none; }
+.back-slot-theme-packs[hidden] { display: none; }
+.back-slot-theme-packs { display: block; margin-top: 14px; }
+.back-theme-packs-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.back-theme-packs-head strong { font-size: 13px; color: var(--back-color-ink-primary); }
+.back-theme-packs-head small { font-size: 12px; color: var(--back-color-ink-muted); }
+.back-theme-packs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.back-theme-choice { display: flex; align-items: center; gap: 9px; padding: 8px 10px; text-align: left; border: 1px solid var(--back-color-line-soft); border-radius: var(--back-radius-sm); background: var(--back-color-bg-surface-soft); color: var(--back-color-ink-primary); cursor: pointer; transition: border-color var(--back-motion-duration-fast) ease, background var(--back-motion-duration-fast) ease; }
+.back-theme-choice:hover { border-color: var(--back-color-line-hover); background: var(--back-color-accent-hover-bg); }
+.back-theme-choice.selected { border-color: var(--back-color-accent-primary); background: var(--back-color-accent-soft); }
+.back-theme-swatch { flex: 0 0 auto; width: 26px; height: 26px; border-radius: var(--back-radius-xs); border: 1px solid var(--back-color-line-soft); }
+.back-theme-choice-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.back-theme-choice-copy strong { font-size: 13px; font-weight: 600; }
+.back-theme-choice-copy small { font-size: 11px; color: var(--back-color-ink-muted); }
 
 /* --- Hero --- */
 .hero {
