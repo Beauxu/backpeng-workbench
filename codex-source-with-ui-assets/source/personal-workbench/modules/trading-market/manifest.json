@@ -1,7 +1,7 @@
 {
   "id": "trading-market",
   "name": "行情",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "category": "交易",
   "description": "自选币种网格：点任意币种看价格、1h/24h/7d、市值与 24h 高低；底部保留总市值、恐贪与领涨板块。",
   "kind": "card",

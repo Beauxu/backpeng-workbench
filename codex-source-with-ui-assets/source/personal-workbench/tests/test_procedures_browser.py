@@ -87,6 +87,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, self.js, "text/javascript; charset=utf-8"); return
         if path == "/modules/procedures/module.css":
             self._send(200, self.css, "text/css; charset=utf-8"); return
+        if path == "/back-tokens.css":
+            self._send(200, (ROOT / "static" / "back-tokens.css").read_text(encoding="utf-8"), "text/css; charset=utf-8"); return
+        if path == "/design-tokens.css":
+            self._send(200, (ROOT / "static" / "design-tokens.css").read_text(encoding="utf-8"), "text/css; charset=utf-8"); return
         if path == "/api/procedures":
             self._call(procedures.list_library); return
         if path == "/api/procedure-runs":
@@ -141,6 +145,8 @@ class _Handler(BaseHTTPRequestHandler):
 def _fixture():
     return """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/design-tokens.css">
+<link rel="stylesheet" href="/back-tokens.css">
 <link rel="stylesheet" href="/modules/procedures/module.css">
 <style>*{box-sizing:border-box}html,body{margin:0;background:#f6f3ee}#mainContent{max-width:1000px;margin:0 auto;padding:16px}.proc-page{width:100%}</style>
 </head><body><main id="mainContent"></main><div id="toast-root"></div>

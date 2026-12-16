@@ -25,9 +25,9 @@
   width: 100%;
   resize: none;
   border: 1px solid var(--border, var(--back-color-line-base));
-  border-radius: 12px;
+  border-radius: var(--back-radius-md);
   padding: 10px 12px;
-  font-size: 14px;
+  font-size: var(--back-font-size-14);
   line-height: 1.6;
   background: var(--surface, transparent);
   color: var(--text, inherit);
@@ -36,17 +36,17 @@
   outline-offset: 1px;
 }.sp-status{
   margin: 0;
-  font-size: 12px;
+  font-size: var(--back-font-size-sm);
   color: var(--text-secondary, var(--back-color-ink-strong));
-}@media (max-width: 768px){.sp-editor{ font-size: 16px; } /* ≥16px，防 iOS 聚焦自动放大 */
+}@media (max-width: 768px){.sp-editor{ font-size: var(--back-font-size-lg); } /* ≥16px，防 iOS 聚焦自动放大 */
 }/* 语音输入 / 一键整理 */
 .sp-actions{ display: flex; gap: 6px; flex: none; }.sp-actions .module-icon-button{ width: 30px; height: 30px; display: inline-grid; place-items: center; }.sp-actions .module-icon-button svg{ width: 15px; height: 15px; display: block; }.sp-organize{ color: var(--accent, var(--back-color-accent-primary)); }[data-sp-mic].is-listening{
   color: var(--back-color-feedback-danger);
   border-color: var(--back-color-feedback-danger);
-  animation: sp-pulse 1.2s ease-in-out infinite;
+  animation: sp-pulse var(--back-motion-duration-1200) ease-in-out infinite;
 }@keyframes sp-pulse{0%,100%{ opacity: 1; }50%{ opacity: .45; } }.sp-result{
   border: 1px solid var(--line, var(--back-color-line-base));
-  border-radius: 12px;
+  border-radius: var(--back-radius-md);
   background: var(--surface, transparent);
   /* 关键：结果面板在卡片高度内收缩 —— flex 0 1 auto + min-height 0 让它被压缩，
      正文滚动，底部按钮永远可见。不用 max-height:100%（那会顶掉编辑器把按钮挤出卡片）。 */
@@ -61,21 +61,21 @@
   justify-content: space-between;
   padding: 8px 12px;
   border-bottom: 1px solid var(--line, var(--back-color-line-base));
-  font-size: 13px;
+  font-size: var(--back-font-size-base);
   flex-shrink: 0;
 }.sp-result-actions button{
   border: 1px solid var(--line, var(--back-color-line-base));
   background: transparent;
-  border-radius: 8px;
+  border-radius: var(--back-radius-8);
   padding: 3px 10px;
-  font-size: 12px;
+  font-size: var(--back-font-size-sm);
   cursor: pointer;
   color: var(--text, inherit);
   margin-left: 6px;
 }.sp-result-body{
   margin: 0;
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: var(--back-font-size-base);
   line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
@@ -84,7 +84,7 @@
   overflow-y: auto;
   font-family: inherit;
 }/* 整理结果分段 + 待办勾选 */
-.sp-sec{ padding: 8px 12px; border-bottom: 1px solid var(--line, var(--back-color-line-base)); }.sp-sec:last-child{ border-bottom: none; }.sp-sec-name{ font-size: 12px; font-weight: 700; color: var(--accent, var(--back-color-accent-primary)); margin-bottom: 4px; }.sp-sec-text{ font-size: 13px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; color: var(--text, inherit); }.sp-raw{ margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.7; white-space: pre-wrap; font-family: inherit; }.sp-todo{ display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.6; padding: 3px 0; cursor: pointer; }.sp-todo input{ margin-top: 3px; accent-color: var(--accent, var(--back-color-accent-primary)); }.sp-result-foot{ display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line, var(--back-color-line-base)); flex-shrink: 0; }.sp-identity{ max-width: 140px; }.sp-pending{ margin: 0; padding: 12px; font-size: 13px; color: var(--muted, var(--back-color-ink-muted)); }/* 整理结果打开时，编辑器收成一条（焦点在结果上），保证底部「加入待办」按钮始终露出来 */
+.sp-sec{ padding: 8px 12px; border-bottom: 1px solid var(--line, var(--back-color-line-base)); }.sp-sec:last-child{ border-bottom: none; }.sp-sec-name{ font-size: var(--back-font-size-sm); font-weight: 700; color: var(--accent, var(--back-color-accent-primary)); margin-bottom: 4px; }.sp-sec-text{ font-size: var(--back-font-size-base); line-height: 1.65; white-space: pre-wrap; word-break: break-word; color: var(--text, inherit); }.sp-raw{ margin: 0; padding: 10px 12px; font-size: var(--back-font-size-base); line-height: 1.7; white-space: pre-wrap; font-family: inherit; }.sp-todo{ display: flex; align-items: flex-start; gap: 8px; font-size: var(--back-font-size-base); line-height: 1.6; padding: 3px 0; cursor: pointer; }.sp-todo input{ margin-top: 3px; accent-color: var(--accent, var(--back-color-accent-primary)); }.sp-result-foot{ display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line, var(--back-color-line-base)); flex-shrink: 0; }.sp-identity{ max-width: 140px; }.sp-pending{ margin: 0; padding: 12px; font-size: var(--back-font-size-base); color: var(--muted, var(--back-color-ink-muted)); }/* 整理结果打开时，编辑器收成一条（焦点在结果上），保证底部「加入待办」按钮始终露出来 */
 .sp-card.has-result .sp-editor{
   flex: 0 0 60px;
   min-height: 0;
@@ -95,9 +95,9 @@
   border: none;
   background: var(--accent, var(--back-color-accent-primary));
   color: var(--back-color-bg-surface);
-  border-radius: 8px;
+  border-radius: var(--back-radius-8);
   padding: 4px 12px;
-  font-size: 13px;
+  font-size: var(--back-font-size-base);
   font-weight: 600;
   cursor: pointer;
 }.sp-add-btn:hover{ opacity: .92; }

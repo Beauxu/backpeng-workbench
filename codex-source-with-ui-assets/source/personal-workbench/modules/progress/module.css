@@ -10,23 +10,23 @@
   place-items: center;
   width: 118px;
   height: 118px;
-  border-radius: 50%;
+  border-radius: var(--back-radius-round);
   background: conic-gradient(var(--accent, var(--back-color-accent-primary)) calc(var(--progress) * 1%), var(--line, var(--back-color-line-soft)) 0);
-  transition: background .25s ease;
+  transition: background var(--back-motion-duration-250) ease;
 }.progress-ring-inner{
   display: grid;
   place-items: center;
   width: 90px;
   height: 90px;
-  border-radius: 50%;
+  border-radius: var(--back-radius-round);
   background: var(--card-bg, var(--back-color-bg-surface));
   color: var(--text, var(--back-color-ink-primary));
 }.progress-ring-inner strong{
-  font-size: 30px;
+  font-size: var(--back-font-size-30);
   line-height: 1;
 }.progress-ring-inner span{
   color: var(--muted, var(--back-color-ink-muted));
-  font-size: 12px;
+  font-size: var(--back-font-size-sm);
 }.progress-metrics{
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -39,10 +39,10 @@
   border-top: 1px solid var(--line, var(--back-color-line-soft));
 }.progress-metrics strong{
   color: var(--text, var(--back-color-ink-primary));
-  font-size: 16px;
+  font-size: var(--back-font-size-lg);
 }.progress-metrics span{
   color: var(--muted, var(--back-color-ink-muted));
-  font-size: 11px;
+  font-size: var(--back-font-size-xs);
 }.progress-metrics > div:last-child:nth-child(2){
   grid-column: span 1;
 }@media (max-width: 760px){.progress-ring{

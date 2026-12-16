@@ -2,10 +2,10 @@
   align-items: center;
 }.habit-today-pill{
   padding: 4px 9px;
-  border-radius: 999px;
+  border-radius: var(--back-radius-pill);
   background: color-mix(in srgb, var(--back-color-accent-primary) 12%, transparent);
   color: var(--accent-strong, var(--back-color-accent-strong));
-  font-size: 11px;
+  font-size: var(--back-font-size-xs);
   font-weight: 650;
   white-space: nowrap;
 }.habit-blocks{
@@ -16,7 +16,7 @@
   gap: 8px;
   padding: 10px 11px;
   border: 1px solid var(--line, var(--back-color-line-soft));
-  border-radius: 12px;
+  border-radius: var(--back-radius-md);
   background: var(--panel-soft, color-mix(in srgb, var(--back-color-accent-primary) 4%, transparent));
 }.habit-block-head{
   display: flex;
@@ -25,14 +25,14 @@
   gap: 8px;
 }.habit-block-title{
   color: var(--muted, var(--back-color-ink-muted));
-  font-size: 12px;
+  font-size: var(--back-font-size-sm);
   font-weight: 600;
 }.habit-drag-handle{
   display: none;
   width: 30px;
   height: 30px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--back-radius-8);
   background: transparent;
   color: var(--muted, var(--back-color-ink-muted));
   cursor: grab;
@@ -54,10 +54,10 @@
   min-height: 46px;
   padding: 8px 12px;
   border: 1px dashed var(--line-strong, var(--back-color-line-base));
-  border-radius: 11px;
+  border-radius: var(--back-radius-11);
   background: transparent;
   color: var(--text, var(--back-color-ink-primary));
-  font-size: 14px;
+  font-size: var(--back-font-size-14);
   cursor: pointer;
 }.habit-check-button:hover{
   border-color: var(--accent, var(--back-color-accent-primary));
@@ -74,10 +74,10 @@
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 50%;
+  border-radius: var(--back-radius-round);
   background: var(--accent, var(--back-color-accent-primary));
   color: var(--back-color-bg-surface);
-  font-size: 13px;
+  font-size: var(--back-font-size-base);
   font-weight: 700;
 }.habit-week-dots{
   display: grid;
@@ -87,10 +87,10 @@
   display: grid;
   place-items: center;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--back-radius-8);
   background: var(--line, var(--back-color-line-soft));
   color: var(--muted, var(--back-color-ink-muted));
-  font-size: 10px;
+  font-size: var(--back-font-size-caption);
 }.habit-dot.is-done{
   background: var(--accent, var(--back-color-accent-primary));
   color: var(--back-color-bg-surface);
@@ -111,16 +111,16 @@
   text-align: center;
 }.habit-streak-main strong{
   color: var(--text, var(--back-color-ink-primary));
-  font-size: 30px;
+  font-size: var(--back-font-size-30);
   line-height: 1;
 }.habit-streak-side strong{
   color: var(--text, var(--back-color-ink-primary));
-  font-size: 18px;
+  font-size: var(--back-font-size-18);
   line-height: 1.2;
 }.habit-streak-main span,
 .habit-streak-side span{
   color: var(--muted, var(--back-color-ink-muted));
-  font-size: 11px;
+  font-size: var(--back-font-size-xs);
 }.habit-heatmap{
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -128,7 +128,7 @@
   gap: 3px;
 }.habit-cell{
   aspect-ratio: 1;
-  border-radius: 3px;
+  border-radius: var(--back-radius-3);
   background: var(--line, var(--back-color-line-soft));
 }.habit-cell.is-done{
   background: var(--accent, var(--back-color-accent-primary));
@@ -142,16 +142,16 @@
   justify-content: flex-end;
   gap: 4px;
   color: var(--muted, var(--back-color-ink-muted));
-  font-size: 10px;
+  font-size: var(--back-font-size-caption);
 }.habit-heatmap-legend i{
   display: block;
   width: 9px;
   height: 9px;
-  border-radius: 2px;
+  border-radius: var(--back-radius-2);
   background: var(--line, var(--back-color-line-soft));
 }.habit-heatmap-legend i.is-done{
   background: var(--accent, var(--back-color-accent-primary));
 }@media (max-width: 760px){.habit-streak-main strong{
-    font-size: 26px;
+    font-size: var(--back-font-size-26);
   }
 }

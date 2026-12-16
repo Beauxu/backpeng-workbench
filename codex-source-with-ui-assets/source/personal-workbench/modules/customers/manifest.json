@@ -1,7 +1,7 @@
 {
   "id": "customers",
   "name": "客户档案",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "自由层级的客户档案：按楼栋/楼层/房号任意分级，自定义信息字段，人和 AI 都能快速找到客户。",
   "category": "资料",
   "kind": "card",

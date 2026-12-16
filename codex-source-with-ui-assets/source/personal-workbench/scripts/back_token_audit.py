@@ -19,6 +19,7 @@ def is_literal(decl):
     if "var(" in decl:
         return False
     value = decl.split(":", 1)[1].strip() if ":" in decl else ""
+    value = re.sub(r"\s*!important\s*$", "", value).strip()
     return value not in {"none", "0", "inherit", "initial", "unset"}
 
 
@@ -50,7 +51,10 @@ def main():
     print("\nworst 8 by hardcoded color:")
     for r in sorted(rows, key=lambda x: x["hex"] + x["rgb"], reverse=True)[:8]:
         print(f"  {r['file']}: hex={r['hex']} rgb={r['rgb']} radius={r['literal_radius']} shadow={r['literal_shadow']} fs={r['literal_font_size']}")
-    return 0
+    gate_keys = ("literal_radius", "literal_shadow", "literal_font_size", "literal_font_family", "literal_motion")
+    bad = {k: totals[k] for k in gate_keys if totals[k]}
+    print("\nliteral token gate:", "PASS" if not bad else f"FAIL {bad}")
+    return 0 if not bad else 1
 
 if __name__ == "__main__":
     sys.exit(main())

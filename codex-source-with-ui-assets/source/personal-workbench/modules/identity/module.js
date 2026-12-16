@@ -41,7 +41,7 @@ export default {
     if (!document.querySelector('link[data-module-style="module-canvas"]')) {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = '/module-canvas.css?v=20261216e';
+      link.href = '/module-canvas.css?v=20261216f';
       link.dataset.moduleStyle = 'module-canvas';
       document.head.appendChild(link);
     }

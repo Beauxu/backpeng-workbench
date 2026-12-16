@@ -1,7 +1,7 @@
 {
   "id": "materials",
   "name": "课程资料",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "浏览挂载的百度网盘，预览视频、PDF 和文本，并把常用文件加入快捷访问。",
   "category": "资料",
   "kind": "card",

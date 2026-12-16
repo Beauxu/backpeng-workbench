@@ -178,7 +178,7 @@ export default defineBackPlugin({
 
 **安装位置（阶段2 实现）**：主题包放在仓库根目录 `themes/<id>/theme.json`（目录名必须等于 `id`），由服务端 `discover_themes()` 读取、`GET /api/themes`（需登录）返回；前端 `static/back-theme.js` 提供主题运行时，把 `tokens` 写入 `--back-*` 并同步桥接 `--wb-*` 旧变量，通过 `settings.appearance` 槽位渲染设置页「外观」主题包列表。内置 `auto / light / night` 仍是基础外观模式；选中主题包时以主题包 `mode` 生效，再点内置模式或「默认外观」会清除主题包并恢复已保存的基础模式。
 
-**当前 token 状态**：`static/back-tokens.css` 已建立 `--back-*` 语义层；第一批已迁移 base.css / modules.css / mobile.css / notifications.css / trusted-login.css / module-shell.css，第二批已迁移 app.css / components.css / module-canvas.css / canvas.css / control.css / toolbox.css（非夜间规则裸色为 0，夜间专用规则保留 dark 覆盖）。`scripts/back_token_audit.py` 最新结果：hex 1493 / rgb 198 / 半径 459 / 阴影 55 / 字号 1106 / 字体 8 / 动效 73，剩余几乎全部集中在 `modules/*/module.css` 与 `module.js` 内联样式，属下一批。
+**当前 token 状态**：`static/back-tokens.css` 已建立 `--back-*` 语义层；外壳基础样式、主样式和 22 个模块样式均已完成 token 化（非夜间规则裸色为 0，夜间专用规则保留 dark 覆盖；模块 JS 中仅保留少量数据色板/画布绘制常量）。圆角、字号、字体族、阴影、动效字面量已全部迁移到 `--back-radius-*` / `--back-font-size-*` / `--back-typography-font-*` / `--back-shadow-*` / `--back-motion-duration-*`。`scripts/back_token_audit.py` 的 literal token gate 通过：半径 0 / 阴影 0 / 字号 0 / 字体 0 / 动效 0；颜色审计剩余 hex 32 / rgb 3 均为夜间覆盖或 JS 常量。
 
 ## 6. 版本与兼容
 
