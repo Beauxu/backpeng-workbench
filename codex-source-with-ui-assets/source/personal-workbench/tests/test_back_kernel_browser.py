@@ -161,13 +161,15 @@ class BackKernelBrowserTests(unittest.TestCase):
         self.assertTrue(result["slotGone"])
         self.assertTrue(result["hostHidden"])
 
-        # 外壳插件贡献的设置插槽真实渲染。
+        # 设置页不再渲染「插件内核」「插件管理」两块重复长列表。
         page.locator("#topSettings").click()
-        page.wait_for_selector('[data-back-slot="settings.section"] .back-kernel-card', timeout=10000)
-        section_text = page.locator('[data-back-slot="settings.section"]').inner_text()
-        self.assertIn("插件内核", section_text)
-        self.assertIn("back/3", section_text)
-        self.assertIn("back.shell", section_text)
+        page.wait_for_selector(".settings-page", timeout=10000)
+        settings_text = page.locator(".settings-page").inner_text()
+        self.assertNotIn("插件内核", settings_text)
+        self.assertNotIn("插件管理", settings_text)
+        self.assertEqual(page.locator(".back-kernel-card").count(), 0)
+        self.assertEqual(page.locator("[data-back-plugin-manager]").count(), 0)
+        self.assertEqual(page.locator('[data-back-slot="settings.section"] > *').count(), 0)
         self.assertEqual(page.locator('[data-back-slot="shell.sidebar.footer"]').count(), 1)
         self.assertEqual(page.locator('[data-back-slot="shell.topbar.actions"]').count(), 1)
         self.assertEqual(errors, [])

@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261216g';
+  const ASSET_VERSION = '20261216h';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -504,8 +504,6 @@
     kernel.registerPlugin(shellPlugin,{api, getState:()=>state, notify:toast, locale:state.data?.language||'zh-CN', navigate:route=>{state.route=route;render();}});
     const themeMod=await getBackThemeModule();
     kernel.registerPlugin(themeMod.themePlugin,{api, getThemes:()=>backThemes, getActiveThemeId:()=>activeBackThemeId, selectTheme:id=>selectBackTheme(id), labels:{title:t('themePack'), sub:t('themePackSub'), defaultName:t('themePackDefault'), light:t('themePackLight'), dark:t('themePackDark')}});
-    const managerMod=await import(`/back-plugins.js?v=${ASSET_VERSION}`);
-    kernel.registerPlugin(managerMod.pluginManager,{api, getState:()=>state, notify:toast, locale:state.data?.language||'zh-CN', navigate:route=>{state.route=route;render();}});
     return kernel;
   }
   async function boot() {

@@ -1,4 +1,4 @@
-"""浏览器验收：BACK/3 插件管理界面、启停重载与首批 v3 模块（阶段4）。"""
+"""浏览器验收：阶段4全量 v3 入口可加载、模块启停持久化，以及设置页不再展示重复插件卡片。"""
 
 from __future__ import annotations
 
@@ -80,10 +80,9 @@ class BackPluginsBrowserTests(unittest.TestCase):
 
     def open_settings(self, page):
         page.locator("#topSettings").click()
-        page.wait_for_selector("[data-back-plugin-manager]", timeout=10000)
-        page.wait_for_selector('[data-plugin-list="backend"] [data-plugin-id="progress"]', timeout=10000)
+        page.wait_for_selector(".settings-page", timeout=10000)
 
-    def test_plugin_manager_toggle_reload_and_v3_modules(self):
+    def test_all_modules_v3_and_plugin_api_toggle(self):
         context = self.browser.new_context()
         page = context.new_page()
         errors = []
@@ -91,14 +90,14 @@ class BackPluginsBrowserTests(unittest.TestCase):
         self.login(page)
 
         page.wait_for_function(
-            "() => window.Back && window.Back.diagnostics().plugins.some(p => p.id === 'back.manager') && ['progress','notes','shortcuts'].every(id => window.Back.diagnostics().plugins.some(p => p.id === id && p.protocol === 'back/3'))",
+            "() => window.Back && ['progress','notes','shortcuts'].every(id => window.Back.diagnostics().plugins.some(p => p.id === id && p.protocol === 'back/3'))",
             timeout=15000,
         )
         # v3 卡片模块通过 canvas.tile 插槽给回旧卡片实现，默认画布正常显示。
         page.wait_for_selector("[data-mc-grid] .module-tile [data-mc-content] > *", timeout=15000)
         diagnostics = page.evaluate("() => window.Back.diagnostics()")
         v3_ids = {p["id"] for p in diagnostics["plugins"] if p["protocol"] == "back/3"}
-        self.assertTrue({"progress", "notes", "shortcuts", "back.manager"} <= v3_ids)
+        self.assertTrue({"progress", "notes", "shortcuts", "back.shell"} <= v3_ids)
 
         # 全量迁移校验：所有 /api/modules 暴露的 v3 入口都能真实 import，且声明 back/3 + apply。
         loaded = page.evaluate("""async () => {
@@ -120,23 +119,24 @@ class BackPluginsBrowserTests(unittest.TestCase):
             self.assertEqual(item["apiVersion"], 3, mid)
             self.assertEqual(item["apply"], "function", mid)
 
+        # 设置页保持干净：不再出现重复的内核/插件管理卡片。
         self.open_settings(page)
-        manager = page.locator("[data-back-plugin-manager]")
-        text = manager.inner_text()
-        self.assertIn("插件管理", text)
-        self.assertIn("周进度", text)
-        self.assertIn("兼容模块", text)
-        self.assertGreaterEqual(page.locator('[data-plugin-list="backend"] [data-plugin-id]').count(), 22)
-        self.assertEqual(page.locator('[data-compat-plugin-id]').count(), 0)
-        self.assertTrue(page.locator('[data-plugin-id="progress"] [data-plugin-toggle]').is_visible())
+        settings_text = page.locator(".settings-page").inner_text()
+        self.assertNotIn("插件内核", settings_text)
+        self.assertNotIn("插件管理", settings_text)
+        self.assertEqual(page.locator("[data-back-plugin-manager]").count(), 0)
+        self.assertEqual(page.locator(".back-kernel-card").count(), 0)
+        self.assertEqual(page.locator('[data-back-slot="settings.section"] > *').count(), 0)
 
-        # 停用 → 刷新后 v3 模块不再加载，但插件管理仍可重新启用。
-        page.once("dialog", lambda dialog: dialog.accept())
-        page.locator('[data-plugin-id="progress"] [data-plugin-toggle]').click()
-        page.wait_for_function(
-            "() => document.querySelector('[data-plugin-id=\"progress\"]')?.innerText.includes('已停用')",
-            timeout=10000,
-        )
+        # 启停能力仍通过管理 API 生效：停用后刷新不再加载 progress，重新启用后恢复。
+        disabled = page.evaluate("""async () => {
+          const r = await fetch('/api/plugins/progress', {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({enabled: false}),
+          });
+          return {status: r.status, body: await r.json()};
+        }""")
+        self.assertEqual(disabled["status"], 200)
         page.reload()
         page.wait_for_selector("#appShell:not([hidden])", timeout=15000)
         page.wait_for_function(
@@ -144,22 +144,19 @@ class BackPluginsBrowserTests(unittest.TestCase):
             timeout=15000,
         )
         self.open_settings(page)
-        row = page.locator('[data-plugin-id="progress"]')
-        self.assertIn("已停用", row.inner_text())
-        row.locator("[data-plugin-toggle]").click()
-        page.wait_for_function(
-            "() => document.querySelector('[data-plugin-id=\"progress\"]')?.innerText.includes('运行中')",
-            timeout=10000,
-        )
-        page.locator('[data-plugin-id="progress"] [data-plugin-reload]').click()
-        page.wait_for_function(
-            "() => document.querySelector('[data-plugin-id=\"progress\"]')?.innerText.includes('运行中')",
-            timeout=10000,
-        )
+        self.assertEqual(page.locator("[data-back-plugin-manager]").count(), 0)
+        enabled = page.evaluate("""async () => {
+          const r = await fetch('/api/plugins/progress', {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({enabled: true}),
+          });
+          return r.status;
+        }""")
+        self.assertEqual(enabled, 200)
         page.reload()
         page.wait_for_selector("#appShell:not([hidden])", timeout=15000)
         page.wait_for_function(
-            "() => window.Back.diagnostics().plugins.some(p => p.id === 'progress' && p.protocol === 'back/3')",
+            "() => window.Back && window.Back.diagnostics().plugins.some(p => p.id === 'progress' && p.protocol === 'back/3')",
             timeout=15000,
         )
         self.assertEqual(errors, [])

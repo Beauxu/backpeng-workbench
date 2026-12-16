@@ -131,7 +131,7 @@ modules/<id>/
 | `PATCH /api/plugins/<id>` | 请求体 `{"enabled": true/false}`；停用会释放路由并持久化，被其它活动插件依赖时返回 `409` |
 | `POST /api/plugins/<id>/_reload` | 释放当前实例后重新执行 `register`/`migrate`，不重置启用状态与安装版本 |
 
-设置页的「插件管理」分区本身也是一个 v3 前端插件（`static/back-plugins.js`，`id: back.manager`），通过 `settings.section` 插槽展示 v3 插件、前端内核插件与 `back/2` 兼容模块；管理员可直接在界面启用、停用和重新加载后端插件。停用某个 v3 模块后，前端再次加载 `/api/modules` 时会结合 `/api/plugins` 的启用状态隐藏该模块，刷新页面后生效。
+设置页不再展示「插件内核」诊断卡和「插件管理」列表（两者重复且对日常使用无益，已从设置页移除）；插件启停/重载能力保留在 `/api/plugins` 管理接口与 `window.Back.diagnostics()` 调试入口。停用某个 v3 模块后，前端再次加载 `/api/modules` 时会结合 `/api/plugins` 的启用状态隐藏该模块，刷新页面后生效。
 
 ## 3. 前端上下文 `ctx`
 
@@ -231,4 +231,4 @@ export default {
 - 协议版本写在 manifest `protocol`，破坏性变更才升 `back/4`；
 - v2 模块通过适配器继续运行，`MODULE_DEVELOPMENT.md` 保留为旧文档，新插件开发以本文件为准；
 - 迁移顺序：协议与盘点（阶段 0）→ 前端内核 + v2 适配器（阶段 1）→ token 化 + 主题包（阶段 2）→ 后端插件宿主（阶段 3）→ 插件管理界面与模块升级（阶段 4）。
-- 阶段 4 已完成：后端启用/停用/重载接口与持久化、设置页插件管理界面、`resolveCard` v3 卡片桥接，以及全部 22 个模块的 `back/3` 入口升级。
+- 阶段 4 已完成：后端启用/停用/重载接口与持久化、`resolveCard` v3 卡片桥接，以及全部 22 个模块的 `back/3` 入口升级；设置页的插件诊断/管理界面因重复且无用户价值已撤下。

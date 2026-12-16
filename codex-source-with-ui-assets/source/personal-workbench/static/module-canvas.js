@@ -1,11 +1,11 @@
 import { applyModuleConfigStyles, normalizeModuleConfig } from '/layout.js';
 import { openModuleSettingsDialog } from '/module-settings.js';
-import backKernel from '/back-core.js?v=20261216g';
+import backKernel from '/back-core.js?v=20261216h';
 
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261216g';
+const ASSET_VERSION = '20261216h';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
