@@ -199,7 +199,7 @@
   font-weight: 750;
   line-height: 1;
   background: var(--back-color-accent-soft);
-}.xf-tone-0{ background: var(--back-color-accent-soft); color: var(--back-color-accent-strong); }.xf-tone-1{ background: color-mix(in srgb, var(--back-color-feedback-info) 12%, transparent); color: var(--back-color-feedback-info); }.xf-tone-2{ background: color-mix(in srgb, var(--back-color-feedback-success) 12%, transparent); color: var(--back-color-feedback-success); }.xf-tone-3{ background: var(--back-color-accent-primary); color: var(--back-color-accent-primary); }.xf-tone-4{ background: color-mix(in srgb, var(--back-color-feedback-danger) 12%, transparent); color: var(--back-color-feedback-danger); }.xf-tone-5{ background: color-mix(in srgb, var(--back-color-feedback-info) 12%, transparent); color: var(--back-color-feedback-info); }.xf-main{
+}.xf-tone-0{ background: var(--back-color-accent-soft); color: var(--back-color-accent-strong); }.xf-tone-1{ background: color-mix(in srgb, var(--back-color-feedback-info) 12%, transparent); color: var(--back-color-feedback-info); }.xf-tone-2{ background: color-mix(in srgb, var(--back-color-feedback-success) 12%, transparent); color: var(--back-color-feedback-success); }.xf-tone-3{ background: var(--back-color-accent-primary); color: var(--back-color-accent-primary); }.xf-tone-4{ background: color-mix(in srgb, var(--back-color-feedback-danger) 12%, transparent); color: var(--back-color-feedback-danger); }.xf-tone-5{ background: #e5f2f1; color: #3f7773; }.xf-main{
   display: flex;
   flex-direction: column;
   min-width: 0;

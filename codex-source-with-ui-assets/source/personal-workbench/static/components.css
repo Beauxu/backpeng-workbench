@@ -499,7 +499,7 @@
   color: #c9a468;
 }@media (max-width: 640px){.cmdk-key{ display: none; }
 }.cmdk-overlay{
-  background: color-mix(in srgb, var(--back-color-feedback-info) 58%, transparent);
+  background: color-mix(in srgb, var(--back-color-ink-strong) 26%, transparent);
 }[data-wb-theme="night"] .cmdk-panel{
   background: #1b1e26;
   border-color: #2f3342;
@@ -732,7 +732,7 @@ html[data-wb-theme="night"] #mainContent .identity-module small{ color: var(--wb
   width: 28px; height: 28px; padding: 0; border-radius: var(--back-radius-tight); cursor: pointer;
   border: 1px solid var(--wb-line); background: var(--back-color-bg-surface); display: inline-grid; place-items: center;
   transition: border-color var(--back-motion-duration-150), box-shadow var(--back-motion-duration-150);
-}.identity-swatch::after{ content: ""; width: 16px; height: 16px; border-radius: var(--back-radius-5); }.identity-swatch-violet::after{ background: var(--back-color-accent-primary); }.identity-swatch-blue::after{ background: var(--back-color-feedback-info); }.identity-swatch-green::after{ background: var(--back-color-feedback-success); }.identity-swatch-amber::after{ background: var(--back-color-accent-primary); }.identity-swatch-rose::after{ background: var(--back-color-feedback-danger); }.identity-swatch-custom{ position: relative; overflow: hidden; }.identity-swatch-custom::after{ background: conic-gradient(var(--back-color-accent-primary),var(--back-color-feedback-info),var(--back-color-feedback-success),var(--back-color-accent-primary),var(--back-color-feedback-danger),var(--back-color-accent-primary)); }.identity-swatch-custom input[type="color"]{
+}.identity-swatch::after{ content: ""; width: 16px; height: 16px; border-radius: var(--back-radius-5); }.identity-swatch-violet::after{ background: var(--back-color-accent-primary); }.identity-swatch-blue::after{ background: var(--back-color-feedback-info); }.identity-swatch-green::after{ background: var(--back-color-feedback-success); }.identity-swatch-amber::after{ background: var(--back-color-accent-primary); }.identity-swatch-rose::after{ background: var(--back-color-feedback-danger); }.identity-swatch-custom{ position: relative; overflow: hidden; }.identity-swatch-custom::after{ background: conic-gradient(#e1b36d,#8fb8e8,#8fcfae,#e6c065,#e6a1a8,#e1b36d); }.identity-swatch-custom input[type="color"]{
   position: absolute; inset: 0; width: 100%; height: 100%;
   border: 0; padding: 0; margin: 0; background: none; cursor: pointer; opacity: 0;
 }.identity-swatch.selected{ border-color: var(--wb-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--back-color-accent-primary) 22%, transparent); }/* --- Identity icon picker / sidebar drag ------------------------------ */

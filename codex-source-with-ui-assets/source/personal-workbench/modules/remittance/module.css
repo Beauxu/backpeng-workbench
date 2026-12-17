@@ -66,7 +66,7 @@
   padding: 7px 9px;
   border: 1px solid var(--line, var(--back-color-line-base));
   border-radius: var(--back-radius-8);
-  background: var(--field-bg, color-mix(in srgb, var(--back-color-feedback-info) 12%, transparent));
+  background: var(--field-bg, var(--back-color-bg-surface));
   color: var(--text, var(--back-color-ink-primary));
   font: inherit;
   font-size: var(--back-font-size-13-5);
@@ -123,7 +123,7 @@
   align-items: center;
   justify-content: center;
   padding: 26px;
-  background: color-mix(in srgb, var(--back-color-feedback-info) 84%, transparent);
+  background: color-mix(in srgb, var(--back-color-ink-primary) 84%, transparent);
   cursor: zoom-out;
 }.rm-zoom[hidden]{ display: none; }.rm-zoom img{
   max-width: 100%;

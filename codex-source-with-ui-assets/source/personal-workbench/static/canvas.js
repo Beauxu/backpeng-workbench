@@ -1,8 +1,8 @@
 // Shared module canvas. State belongs to this mount, never to another account.
 import {normalizeModuleConfig, applyModuleConfigStyles} from '/layout.js';
 import {openModuleSettingsDialog} from '/module-settings.js';
-import backKernel from '/back-core.js?v=20261217b';
-const ASSET_VERSION='20261217b';
+import backKernel from '/back-core.js?v=20261217d';
+const ASSET_VERSION='20261217d';
 const withVersion=url=>url.includes('?v=')?url:`${url}${url.includes('?')?'&':'?'}v=${ASSET_VERSION}`;
 const MODULE_STYLE_CACHE=new Set();
 async function ensureModuleStyle(definition){

@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261217b';
+  const ASSET_VERSION = '20261217d';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -473,35 +473,6 @@
   }
   let trustedUi;
   let backCore=null;
-  let backThemes=[];
-  let activeBackThemeId=null;
-  let backThemeModule=null;
-  async function getBackThemeModule(){ if(!backThemeModule)backThemeModule=await import(`/back-theme.js?v=${ASSET_VERSION}`); return backThemeModule; }
-  async function loadBackThemes(){
-    try { const mod=await getBackThemeModule(); backThemes=await mod.loadThemePacks(api); } catch(error){ console.warn('BACK themes unavailable:',error); backThemes=[]; }
-    try { activeBackThemeId=localStorage.getItem('back-theme')||null; } catch(_){ activeBackThemeId=null; }
-    if(activeBackThemeId&&!backThemes.some(theme=>theme.id===activeBackThemeId)){ activeBackThemeId=null; try{localStorage.removeItem('back-theme');}catch(_){ } }
-  }
-  async function applyBackThemePack(){
-    const mod=await getBackThemeModule();
-    const theme=activeBackThemeId?backThemes.find(item=>item.id===activeBackThemeId):null;
-    if(theme){
-      applyWorkbenchTheme(theme.mode==='dark'?'night':'light',{fromPack:true,fromSync:true});
-      document.documentElement.dataset.wbThemePreference=`pack:${theme.id}`;
-      mod.applyTheme(theme,document.documentElement);
-      if(backCore)backCore.emit('theme.changed',{theme:theme.id,mode:theme.mode,pack:true});
-    } else {
-      activeBackThemeId=null;
-      mod.applyTheme(null,document.documentElement);
-      loadWorkbenchTheme();
-    }
-  }
-  async function selectBackTheme(id){
-    activeBackThemeId=id||null;
-    try { if(id)localStorage.setItem('back-theme',id); else localStorage.removeItem('back-theme'); } catch(_){ }
-    await applyBackThemePack();
-    render();
-  }
   async function ensureBackCore(){
     if(!backCore){ const module=await import(`/back-core.js?v=${ASSET_VERSION}`); backCore=module.default; }
     return backCore;
@@ -511,8 +482,6 @@
     if(kernel.hasPlugin('back.shell'))return kernel;
     const {shellPlugin}=await import(`/back-shell.js?v=${ASSET_VERSION}`);
     kernel.registerPlugin(shellPlugin,{api, getState:()=>state, notify:toast, locale:state.data?.language||'zh-CN', navigate:route=>{state.route=route;render();}});
-    const themeMod=await getBackThemeModule();
-    kernel.registerPlugin(themeMod.themePlugin,{api, getThemes:()=>backThemes, getActiveThemeId:()=>activeBackThemeId, selectTheme:id=>selectBackTheme(id), labels:{title:t('themePack'), sub:t('themePackSub'), defaultName:t('themePackDefault'), light:t('themePackLight'), dark:t('themePackDark')}});
     return kernel;
   }
   async function boot() {
@@ -654,7 +623,8 @@
     state.user=data.user;
     if(backCore){
       backCore.setLocale(data.language||'zh-CN');
-      try { await loadBackThemes(); await ensureShellPlugin(); await applyBackThemePack(); backCore.emit('app.ready',{route:state.route.kind}); }
+      try { localStorage.removeItem('back-theme'); } catch(_){ }
+      try { await ensureShellPlugin(); backCore.emit('app.ready',{route:state.route.kind}); }
       catch(error) { console.warn('BACK shell plugin failed:',error); }
     }
     trustedUi?.stopTrustedPair();
@@ -1720,11 +1690,6 @@
     const value=resolveWorkbenchTheme(raw);
     document.documentElement.dataset.wbTheme=value;
     document.documentElement.dataset.wbThemePreference=raw;
-    if(!(opts&&opts.fromPack)&&activeBackThemeId){
-      activeBackThemeId=null;
-      try{localStorage.removeItem('back-theme');}catch(_){ }
-      if(backThemeModule)backThemeModule.applyTheme(null,document.documentElement);
-    }
     const isAuto=raw==='auto';
     const toggle=document.querySelector('#themeToggle');
     if(toggle){const label=isAuto?'自动（跟随系统）':(value==='night'?'切换浅色模式':'切换黑夜模式');toggle.setAttribute('aria-label',label);toggle.title=label;toggle.innerHTML=icon(isAuto?'sunmoon':(value==='night'?'sun':'moon'));}
@@ -1819,8 +1784,6 @@
     if (id === 'general') {
       cards.push(settingsCard(t('settingsLanguage'), t('settingsLanguageSub'),
         `<div class="locale-grid">${LOCALES.map(x => `<button type="button" class="locale-choice ${x.id === state.data.language ? 'selected' : ''}" data-language="${x.id}">${esc(x.label)}${x.id === state.data.language ? icon('check') : ''}</button>`).join('')}</div>`));
-      cards.push(settingsCard(t('settingsTheme'), t('settingsThemeSub'),
-        `<div class="back-slot-theme-packs" data-back-slot="settings.appearance" hidden></div>`));
       cards.push(settingsCard(t('setAbout'), '',
         `<dl class="settings-kv"><dt>${esc(t('setAboutBrand'))}</dt><dd>backon</dd><dt>${esc(t('setAboutVersion'))}</dt><dd>${esc(ASSET_VERSION)}</dd><dt>${esc(t('setAboutRuntime'))}</dt><dd>${esc(t('setAboutRuntimeValue'))}</dd></dl>`));
       return cards.join('');
