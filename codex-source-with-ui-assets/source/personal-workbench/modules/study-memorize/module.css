@@ -1,0 +1,19 @@
+@import url("/modules/study/common.css?v=1.0.0");
+.sm-root{height:100%;min-height:0}
+.sm-scroll{max-height:min(58vh,620px);overflow:auto;padding-right:2px}
+.sm-flashcard{display:flex;flex-direction:column;gap:10px;min-height:140px;padding:15px 16px}
+.sm-front{font-size:15px;line-height:1.7;font-weight:600;white-space:pre-wrap;word-break:break-word}
+.sm-memorize-options{display:flex;flex-direction:column;gap:5px}
+.sm-memorize-options .st-option{cursor:default}
+.sm-divider{height:1px;background:var(--back-color-line-soft,#ece5da);margin:2px 0}
+.sm-back{font-size:13.5px;line-height:1.75;white-space:pre-wrap;word-break:break-word}
+.sm-back>.st-muted{margin-bottom:3px}
+.sm-rate-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.sm-rate-grid .st-btn{flex-direction:column;min-height:52px;gap:1px;padding:6px 4px}
+.sm-rate-grid .st-btn b{font-size:12.5px}
+.sm-rate-grid .st-btn span{font-size:10px;font-weight:500;color:var(--back-color-ink-muted,#877d70)}
+.sm-rate-again{border-color:#ecc7c2;color:#8f2f26;background:#fdf3f1}
+.sm-rate-hard{border-color:#eedfc8;color:#7b5123;background:#fcf6ec}
+.sm-rate-good{border-color:#c8ddce;color:#23613d;background:#f0f7f2}
+.sm-rate-easy{border-color:#c7d9ea;color:#255378;background:#f0f6fb}
+@media (max-width:560px){.sm-rate-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sm-scroll{max-height:none;overflow:visible}}

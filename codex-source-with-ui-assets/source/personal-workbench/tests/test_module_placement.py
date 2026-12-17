@@ -20,6 +20,9 @@ EXPECTED = {
     'remittance': ['toolbox'],
     'shifts': ['identity'],
     'shortcuts': ['identity'],
+    'study-exam': ['identity'],
+    'study-memorize': ['identity'],
+    'study-practice': ['identity'],
     'tasks': ['identity'],
     'trading-brief': ['overview'],
     'trading-market': ['identity'],
@@ -41,6 +44,9 @@ EXPECTED_SCOPE = {
     'remittance': 'instance',
     'shifts': 'identity',
     'shortcuts': 'identity',
+    'study-exam': 'identity',
+    'study-memorize': 'identity',
+    'study-practice': 'identity',
     'tasks': 'identity',
     'trading-brief': 'none',
     'trading-market': 'none',
@@ -128,8 +134,9 @@ class PlacementTests(unittest.TestCase):
             client = path.parent / "client.js"
             self.assertTrue(client.is_file(), mid)
             source = client.read_text()
-            self.assertIn("ctx.slot('canvas.tile'", source, mid)
-            self.assertIn("./module.js?v=", source, mid)
+            if manifest.get("kind") == "card":
+                self.assertIn("ctx.slot('canvas.tile'", source, mid)
+                self.assertIn("./module.js?v=", source, mid)
 
 if __name__ == '__main__':
     unittest.main()

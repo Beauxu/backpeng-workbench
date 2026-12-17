@@ -1,0 +1,25 @@
+{
+  "id": "study-practice",
+  "name": "学习·练习",
+  "version": "1.0.0",
+  "description": "学习题库与练习：新建/导入题目、按标签或错题组卷、立即判分或整卷交卷、错题本自动收录并支持移出。",
+  "category": "学习",
+  "kind": "card",
+  "protocol": "back/3",
+  "api_version": 3,
+  "surface": [
+    "identity"
+  ],
+  "placement": [
+    "identity"
+  ],
+  "multiple": true,
+  "default_size": {
+    "w": 24,
+    "h": 30
+  },
+  "entry": "client.js",
+  "style": "module.css",
+  "icon": "materials",
+  "data_scope": "identity"
+}

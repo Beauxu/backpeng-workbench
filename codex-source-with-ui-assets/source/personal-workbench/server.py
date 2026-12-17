@@ -2600,7 +2600,9 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
             self.send_error(404)
             return
         file_path = MODULES_DIR.joinpath(*parts[1:]).resolve()
-        if not file_path.is_relative_to(MODULES_DIR.resolve()) or not file_path.is_file():
+        if (not file_path.is_relative_to(MODULES_DIR.resolve()) or not file_path.is_file()
+                or file_path.suffix.lower() in {".py", ".pyc", ".pyo"}
+                or any(part in {"_vendor", "__pycache__"} or part.startswith(".") for part in parts[1:])):
             self.send_error(404)
             return
         content_type = "text/css; charset=utf-8" if file_path.suffix == ".css" else "text/javascript; charset=utf-8"
