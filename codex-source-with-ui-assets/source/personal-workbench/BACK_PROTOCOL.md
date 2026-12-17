@@ -222,7 +222,9 @@ export default {
 
 **红线**：外壳与模块 CSS 只允许 `var(--back-*)`，禁止裸 hex/rgb 与字面量圆角/阴影/字体；由 `scripts/back_token_audit.py` 检查。主题切换写入 `html[data-back-theme="<id>"]`，支持 `auto`（跟随系统）；设置页「外观」列出所有已安装主题包。
 
-**安装位置（阶段2 实现）**：主题包放在仓库根目录 `themes/<id>/theme.json`（目录名必须等于 `id`），由服务端 `discover_themes()` 读取、`GET /api/themes`（需登录）返回；前端 `static/back-theme.js` 提供主题运行时，把 `tokens` 写入 `--back-*` 并同步桥接 `--wb-*` 旧变量，通过 `settings.appearance` 槽位渲染设置页「外观」主题包列表。内置 `auto / light / night` 仍是基础外观模式；选中主题包时以主题包 `mode` 生效，再点内置模式或「默认外观」会清除主题包并恢复已保存的基础模式。
+**安装位置（阶段2 实现）**：主题包放在仓库根目录 `themes/<id>/theme.json`（目录名必须等于 `id`），由服务端 `discover_themes()` 读取、`GET /api/themes`（需登录）返回；前端 `static/back-theme.js` 提供主题运行时，把 `tokens` 写入 `--back-*` 并同步桥接 `--wb-*` 旧变量，通过 `settings.appearance` 槽位渲染设置页「主题」列表。内置 `auto / light / night` 仍是基础外观模式；选中主题包时以主题包 `mode` 生效，再点内置模式或「默认」会清除主题包并恢复已保存的基础模式。
+
+**主题包的界面皮肤（可选 `theme.css`）**：只靠 token 只能换配色和圆角，无法改变布局与组件形态；主题包目录下可放 `theme.css`，服务端 `GET /api/themes/<id>/theme.css`（需登录、`text/css`）提供，`discover_themes()` 在 `/api/themes` 的 `css` 字段返回其同源 URL。前端通过 `<link rel="stylesheet" id="back-theme-style">` 加载（遵守 CSP `style-src 'self'`，不能内联 `<style>`），切换或清除主题包时同步移除。皮肤规则必须用 `html[data-back-theme="<id>"]` 作用域，避免影响其他主题。参考 `themes/youtube/theme.css`：它覆盖顶栏/侧栏/搜索框/按钮/卡片/设置页/移动端布局，把工作台变成 YouTube 式壳层，而不只是红白配色。
 
 **当前 token 状态**：`static/back-tokens.css` 已建立 `--back-*` 语义层；外壳基础样式、主样式和 22 个模块样式均已完成 token 化（非夜间规则裸色为 0，夜间专用规则保留 dark 覆盖；模块 JS 中仅保留少量数据色板/画布绘制常量）。圆角、字号、字体族、阴影、动效字面量已全部迁移到 `--back-radius-*` / `--back-font-size-*` / `--back-typography-font-*` / `--back-shadow-*` / `--back-motion-duration-*`。`scripts/back_token_audit.py` 的 literal token gate 通过：半径 0 / 阴影 0 / 字号 0 / 字体 0 / 动效 0；颜色审计剩余 hex 32 / rgb 3 均为夜间覆盖或 JS 常量。
 

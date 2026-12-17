@@ -177,6 +177,10 @@ class BackThemeBrowserTests(unittest.TestCase):
         self.assertEqual(youtube["tokens"]["color.bg.canvas"], "#ffffff")
         self.assertEqual(youtube["tokens"]["color.accent.primary"], "#ff0000")
         self.assertEqual(youtube["tokens"]["button.radius"], "999px")
+        self.assertIn("/api/themes/youtube/theme.css", youtube.get("css", ""))
+        css_status = page.evaluate("async () => { const r = await fetch('/api/themes/youtube/theme.css'); return [r.status, r.headers.get('content-type')]; }")
+        self.assertEqual(css_status[0], 200)
+        self.assertIn("text/css", css_status[1])
 
         page.locator("#topSettings").click()
         page.wait_for_selector('[data-back-theme-choice="youtube"]', timeout=10000)
@@ -213,27 +217,74 @@ class BackThemeBrowserTests(unittest.TestCase):
 
         page.locator('[data-back-theme-choice="youtube"]').click()
         page.wait_for_function("() => document.documentElement.dataset.backTheme === 'youtube'")
+        page.wait_for_function("""() => {
+          const link = document.getElementById('back-theme-style');
+          return !!link && link.rel === 'stylesheet' && !!link.sheet && link.sheet.cssRules.length > 0;
+        }""", timeout=10000)
         yt = page.evaluate("""() => {
           const root = getComputedStyle(document.documentElement);
           const button = document.querySelector('.button');
           const search = document.querySelector('.search-wrap');
+          const styleLink = document.getElementById('back-theme-style');
+          const settingsCard = document.querySelector('.settings-card');
           return {
             accent: root.getPropertyValue('--back-color-accent-primary').trim(),
             bodyBg: getComputedStyle(document.body).backgroundColor,
             buttonRadius: button ? getComputedStyle(button).borderRadius : null,
             searchRadius: search ? getComputedStyle(search).borderRadius : null,
+            cssHref: styleLink ? styleLink.getAttribute('href') : null,
+            settingsRadius: settingsCard ? getComputedStyle(settingsCard).borderRadius : null,
           };
         }""")
         self.assertEqual(yt["accent"], "#ff0000")
         self.assertEqual(yt["bodyBg"], "rgb(255, 255, 255)")
         self.assertEqual(yt["buttonRadius"], "999px")
         self.assertEqual(yt["searchRadius"], "999px")
+        self.assertIn("/api/themes/youtube/theme.css", yt["cssHref"])
+        self.assertEqual(yt["settingsRadius"], "12px")
 
         page.locator("#overviewNav").click()
         page.wait_for_selector(".hero", timeout=10000)
         page.wait_for_timeout(300)
-        hero_bg = page.evaluate("() => getComputedStyle(document.querySelector('.hero')).backgroundImage")
-        self.assertIn("255, 233, 233", hero_bg)
+        skin = page.evaluate("""() => {
+          const hero = document.querySelector('.hero');
+          const art = document.querySelector('.hero-art');
+          const sidebar = document.querySelector('.sidebar');
+          const topbar = document.querySelector('.topbar');
+          const active = document.querySelector('.nav-item.active');
+          const quick = document.querySelector('#quickAddBtn');
+          return {
+            heroBg: getComputedStyle(hero).backgroundImage,
+            heroColor: getComputedStyle(hero).backgroundColor,
+            heroRadius: getComputedStyle(hero).borderRadius,
+            artDisplay: art ? getComputedStyle(art).display : null,
+            heroAfter: getComputedStyle(hero.querySelector('.hero-aside'), '::after').content,
+            sidebarWidth: getComputedStyle(sidebar).width,
+            topbarHeight: getComputedStyle(topbar).height,
+            activeBg: active ? getComputedStyle(active).backgroundColor : null,
+            activeShadow: active ? getComputedStyle(active).boxShadow : null,
+            quickAfter: getComputedStyle(quick, '::after').content,
+            quickWidth: quick ? getComputedStyle(quick).width : null,
+          };
+        }""")
+        self.assertEqual(skin["heroBg"], "none")
+        self.assertEqual(skin["heroColor"], "rgb(255, 255, 255)")
+        self.assertEqual(skin["heroRadius"], "0px")
+        self.assertEqual(skin["artDisplay"], "none")
+        self.assertIn("订阅", skin["heroAfter"])
+        self.assertEqual(skin["sidebarWidth"], "240px")
+        self.assertEqual(skin["topbarHeight"], "56px")
+        self.assertEqual(skin["activeBg"], "rgb(242, 242, 242)")
+        self.assertEqual(skin["activeShadow"], "none")
+        self.assertIn("创建", skin["quickAfter"])
+        self.assertEqual(skin["quickWidth"], "92px")
+
+        # Leaving the pack must remove its layout skin (CSS link), not only tokens.
+        page.locator("#topSettings").click()
+        page.wait_for_selector('[data-back-theme-choice="paper-warm"]', timeout=10000)
+        page.locator('[data-back-theme-choice="paper-warm"]').click()
+        page.wait_for_function("() => document.documentElement.dataset.backTheme === 'paper-warm'")
+        self.assertIsNone(page.evaluate("() => document.getElementById('back-theme-style')"))
         self.assertEqual(errors, [])
         context.close()
 
