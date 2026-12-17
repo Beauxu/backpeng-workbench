@@ -162,6 +162,82 @@ class BackThemeBrowserTests(unittest.TestCase):
         context.close()
 
 
+
+    def test_youtube_theme_and_warm_no_blue_text(self):
+        context = self.browser.new_context(viewport={"width": 1280, "height": 900})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.login(page)
+        page.wait_for_function("() => window.Back && window.Back.hasPlugin('back.theme')", timeout=15000)
+        payload = page.evaluate("async () => (await (await fetch('/api/themes')).json())")
+        youtube = next((theme for theme in payload["themes"] if theme["id"] == "youtube"), None)
+        self.assertIsNotNone(youtube)
+        self.assertEqual(youtube["mode"], "light")
+        self.assertEqual(youtube["tokens"]["color.bg.canvas"], "#ffffff")
+        self.assertEqual(youtube["tokens"]["color.accent.primary"], "#ff0000")
+        self.assertEqual(youtube["tokens"]["button.radius"], "999px")
+
+        page.locator("#topSettings").click()
+        page.wait_for_selector('[data-back-theme-choice="youtube"]', timeout=10000)
+        page.locator('[data-back-theme-choice="paper-warm"]').click()
+        page.wait_for_function("() => document.documentElement.dataset.backTheme === 'paper-warm'")
+        warm = page.evaluate("""() => {
+          const root = getComputedStyle(document.documentElement);
+          const select = document.querySelector('#authTrustDays');
+          return {
+            info: root.getPropertyValue('--back-color-feedback-info').trim(),
+            selectColor: select ? getComputedStyle(select).color : null,
+            bodyColor: getComputedStyle(document.body).color,
+          };
+        }""")
+        self.assertEqual(warm["info"], "#9b5e24")
+        self.assertEqual(warm["selectColor"], "rgb(42, 33, 24)")
+        self.assertEqual(warm["bodyColor"], "rgb(42, 33, 24)")
+        blue_text = page.evaluate("""() => {
+          const out = [];
+          for (const el of document.querySelectorAll('body *')) {
+            if (!el.childNodes.length) continue;
+            const txt = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join('');
+            if (!txt || !el.getClientRects().length) continue;
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+            const m = cs.color.match(/rgb\((\d+), (\d+), (\d+)\)/);
+            if (!m) continue;
+            const [r, g, b] = m.slice(1).map(Number);
+            if (b > r + 25 && b > g + 15) out.push(txt.slice(0, 30));
+          }
+          return out.slice(0, 20);
+        }""")
+        self.assertEqual(blue_text, [])
+
+        page.locator('[data-back-theme-choice="youtube"]').click()
+        page.wait_for_function("() => document.documentElement.dataset.backTheme === 'youtube'")
+        yt = page.evaluate("""() => {
+          const root = getComputedStyle(document.documentElement);
+          const button = document.querySelector('.button');
+          const search = document.querySelector('.search-wrap');
+          return {
+            accent: root.getPropertyValue('--back-color-accent-primary').trim(),
+            bodyBg: getComputedStyle(document.body).backgroundColor,
+            buttonRadius: button ? getComputedStyle(button).borderRadius : null,
+            searchRadius: search ? getComputedStyle(search).borderRadius : null,
+          };
+        }""")
+        self.assertEqual(yt["accent"], "#ff0000")
+        self.assertEqual(yt["bodyBg"], "rgb(255, 255, 255)")
+        self.assertEqual(yt["buttonRadius"], "999px")
+        self.assertEqual(yt["searchRadius"], "999px")
+
+        page.locator("#overviewNav").click()
+        page.wait_for_selector(".hero", timeout=10000)
+        page.wait_for_timeout(300)
+        hero_bg = page.evaluate("() => getComputedStyle(document.querySelector('.hero')).backgroundImage")
+        self.assertIn("255, 233, 233", hero_bg)
+        self.assertEqual(errors, [])
+        context.close()
+
+
     def test_settings_groups_and_mobile_drilldown(self):
         context = self.browser.new_context(viewport={"width": 1280, "height": 900})
         page = context.new_page()

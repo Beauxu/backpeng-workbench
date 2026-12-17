@@ -4,7 +4,7 @@
 /* --- BACK plugin kernel slots --- */
 .back-slot[hidden], .back-slot-settings[hidden]{ display: none; }.back-slot{ display: flex; align-items: center; gap: 6px; }.back-slot-top{ flex: 0 0 auto; }.back-slot-settings{ display: flex; flex-direction: column; gap: 16px; }.back-kernel-plugins{ display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }@media (max-width: 760px){.back-slot-settings{ gap: 14px; } }.sidebar-collapsed .back-slot-sidebar{ display: none; }.back-slot-theme-packs[hidden]{ display: none; }.back-slot-theme-packs{ display: block; }.back-theme-packs-grid{ display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }.back-theme-choice{ display: flex; align-items: center; gap: 9px; padding: 8px 10px; text-align: left; border: 1px solid var(--back-color-line-soft); border-radius: var(--back-radius-sm); background: var(--back-color-bg-surface-soft); color: var(--back-color-ink-primary); cursor: pointer; transition: border-color var(--back-motion-duration-fast) ease, background var(--back-motion-duration-fast) ease; }.back-theme-choice:hover{ border-color: var(--back-color-line-hover); background: var(--back-color-accent-hover-bg); }.back-theme-choice.selected{ border-color: var(--back-color-accent-primary); background: var(--back-color-accent-soft); }.back-theme-swatch{ flex: 0 0 auto; width: 26px; height: 26px; border-radius: var(--back-radius-xs); border: 1px solid var(--back-color-line-soft); }.back-theme-choice-copy{ display: flex; flex-direction: column; gap: 1px; min-width: 0; }.back-theme-choice-copy strong{ font-size: var(--back-font-size-base); font-weight: 600; }.back-theme-choice-copy small{ font-size: var(--back-font-size-xs); color: var(--back-color-ink-muted); }/* --- Hero --- */
 .hero{
-  background: var(--wb-gradient-hero);
+  background: var(--back-gradient-hero);
   border: 1px solid var(--back-color-accent-soft);
   box-shadow: var(--wb-shadow-hero);
   min-height: 104px;
@@ -20,7 +20,7 @@
 }.hero-art{
   width: 152px;
   height: 86px;
-}/* --- Cards --- */
+}.hero-art .ha-shadow{ fill: var(--back-color-line-soft); }.hero-art .ha-book-soft{ fill: var(--back-color-accent-soft); }.hero-art .ha-page{ fill: var(--back-color-bg-surface); }.hero-art .ha-book-strong{ fill: var(--back-color-accent-primary); }.hero-art .ha-book-mid{ fill: color-mix(in srgb, var(--back-color-accent-primary) 55%, var(--back-color-bg-surface)); }.hero-art .ha-stack-top{ fill: color-mix(in srgb, var(--back-color-feedback-info) 30%, var(--back-color-bg-surface)); }.hero-art .ha-stem{ stroke: var(--back-color-feedback-success); }.hero-art .ha-leaf-1{ fill: color-mix(in srgb, var(--back-color-feedback-success) 58%, var(--back-color-bg-surface)); }.hero-art .ha-leaf-2{ fill: color-mix(in srgb, var(--back-color-feedback-success) 35%, var(--back-color-bg-canvas)); }.hero-art .ha-leaf-3{ fill: color-mix(in srgb, var(--back-color-feedback-success) 70%, var(--back-color-bg-surface)); }.hero-art .ha-leaf-4{ fill: color-mix(in srgb, var(--back-color-feedback-success) 45%, var(--back-color-bg-canvas)); }.hero-art .ha-pot{ fill: color-mix(in srgb, var(--back-color-feedback-success) 22%, var(--back-color-bg-surface)); }.hero-art .ha-pot-rim{ fill: color-mix(in srgb, var(--back-color-feedback-success) 42%, var(--back-color-bg-surface)); }.hero-art .ha-dot-a{ fill: var(--back-color-accent-soft); }.hero-art .ha-dot-b{ fill: color-mix(in srgb, var(--back-color-accent-primary) 45%, var(--back-color-bg-surface)); }/* --- Cards --- */
 .card,
 .stat-card,
 .search-result{
@@ -39,7 +39,7 @@
   border-color: var(--wb-line-soft);
 }/* --- AI card --- */
 .ai-card{
-  background: var(--wb-gradient-ai);
+  background: var(--back-gradient-ai);
   border: 1px solid var(--back-color-accent-soft);
 }.ai-symbol{
   color: var(--wb-accent);
@@ -48,7 +48,7 @@
 .hero-divider-mark,
 .plan-percent,
 .tasks-more{
-  color: var(--wb-accent-strong);
+  color: var(--back-color-accent-strong);
 }/* --- Buttons --- */
 .button{
   border-color: var(--back-color-accent-soft);
@@ -56,39 +56,39 @@
 }.button:hover{
   border-color: var(--back-color-accent-primary);
   background: var(--back-color-accent-soft);
-  color: var(--wb-accent-strong);
+  color: var(--back-color-accent-strong);
 }.button.primary,
 .icon-button.primary-round,
 .mobile-add{
   background: var(--wb-gradient-primary);
 }.icon-button:hover{
-  background: var(--wb-orange-soft);
-  color: var(--wb-accent-strong);
+  background: var(--back-color-accent-soft);
+  color: var(--back-color-accent-strong);
 }.identity-hero-icon,
 .identity-mini-icon,
 .plan-icon{
-  background: var(--wb-orange-soft);
-  color: var(--wb-accent-strong);
+  background: var(--back-color-accent-soft);
+  color: var(--back-color-accent-strong);
 }/* Preset identity colours keep their own pairs; only the default (violet)
    falls back to the brand orange above. */
 .identity-mini-icon.blue, .identity-hero-icon.blue, .plan-icon.blue{ background: var(--back-color-feedback-info-soft); color: var(--back-color-feedback-info); }.identity-mini-icon.green, .identity-hero-icon.green, .plan-icon.green{ background: color-mix(in srgb, var(--back-color-feedback-success) 12%, transparent); color: var(--back-color-feedback-success); }.identity-mini-icon.amber, .identity-hero-icon.amber, .plan-icon.amber{ background: var(--back-color-accent-soft); color: var(--back-color-accent-strong); }.identity-mini-icon.rose, .identity-hero-icon.rose, .plan-icon.rose{ background: color-mix(in srgb, var(--back-color-feedback-danger) 12%, transparent); color: var(--back-color-feedback-danger); }html[data-wb-theme="night"] .identity-mini-icon.blue, html[data-wb-theme="night"] .identity-hero-icon.blue, html[data-wb-theme="night"] .plan-icon.blue{ background: rgb(67 132 199 / 20%); color: #8fbcec; }html[data-wb-theme="night"] .identity-mini-icon.green, html[data-wb-theme="night"] .identity-hero-icon.green, html[data-wb-theme="night"] .plan-icon.green{ background: rgb(56 137 108 / 20%); color: #86c9ae; }html[data-wb-theme="night"] .identity-mini-icon.amber, html[data-wb-theme="night"] .identity-hero-icon.amber, html[data-wb-theme="night"] .plan-icon.amber{ background: rgb(168 121 32 / 22%); color: #e0b878; }html[data-wb-theme="night"] .identity-mini-icon.rose, html[data-wb-theme="night"] .identity-hero-icon.rose, html[data-wb-theme="night"] .plan-icon.rose{ background: rgb(189 108 118 / 20%); color: #e3a3ab; }/* --- Tags & pills --- */
 .identity-tag{
-  background: var(--wb-orange-soft);
-  color: var(--wb-accent-strong);
+  background: var(--back-color-accent-soft);
+  color: var(--back-color-accent-strong);
 }.identity-tag.blue{ background: color-mix(in srgb, var(--back-color-feedback-info) 12%, transparent); color: var(--back-color-feedback-info); }.identity-tag.green{ background: color-mix(in srgb, var(--back-color-feedback-success) 12%, transparent); color: var(--back-color-feedback-success); }.identity-tag.amber{ background: var(--back-color-accent-soft); color: var(--back-color-accent-strong); }.identity-tag.rose{ background: color-mix(in srgb, var(--back-color-feedback-danger) 12%, transparent); color: var(--back-color-feedback-danger); }html[data-wb-theme="night"] .identity-tag.blue{ background: rgb(67 132 199 / 20%); color: #8fbcec; }html[data-wb-theme="night"] .identity-tag.green{ background: rgb(56 137 108 / 20%); color: #86c9ae; }html[data-wb-theme="night"] .identity-tag.amber{ background: rgb(168 121 32 / 22%); color: #e0b878; }html[data-wb-theme="night"] .identity-tag.rose{ background: rgb(189 108 118 / 20%); color: #e3a3ab; }.filter-pill.active,
 .language-option:hover,
 .language-option.selected{
-  background: var(--wb-orange-soft);
-  color: var(--wb-accent-strong);
+  background: var(--back-color-accent-soft);
+  color: var(--back-color-accent-strong);
 }.nav-dot,
 .notification-action i{
-  background: var(--wb-orange-2);
-  box-shadow: 0 0 0 3px var(--wb-orange-soft);
+  background: var(--back-color-accent-primary);
+  box-shadow: 0 0 0 3px var(--back-color-accent-soft);
 }/* --- Progress --- */
 .progress-fill,
 .native-progress::-webkit-progress-value,
 .native-progress::-moz-progress-bar{
-  background: linear-gradient(90deg, var(--wb-orange-1), var(--wb-orange-3));
+  background: linear-gradient(90deg, var(--back-color-accent-primary), var(--back-color-accent-strong));
 }.native-progress,
 .progress-line{
   accent-color: var(--wb-accent);
@@ -103,7 +103,7 @@
 .openlist-nav-item,
 .ai-pilot-status,
 .ai-agent-tools{
-  color: var(--wb-accent-strong);
+  color: var(--back-color-accent-strong);
 }/* --- Canvas chrome --- */
 .canvas-toolbar{
   padding: 8px 12px;
@@ -123,7 +123,7 @@
   background: var(--wb-gradient-primary);
 }.workbench-widget-drag,
 .workbench-widget-resize{
-  color: var(--wb-accent-strong);
+  color: var(--back-color-accent-strong);
   border-color: var(--back-color-accent-primary);
 }/* ============================================================
    Night theme — only the cases tokens cannot express.
@@ -699,7 +699,7 @@ html[data-wb-theme="night"] #mainContent .learner-module .learner-material-previ
 html[data-wb-theme="night"] #mainContent .learner-module .learner-milestone-target,
 html[data-wb-theme="night"] #mainContent .learner-module .learner-material-viewer{ background: #2a2623; border-color: var(--wb-line); }html[data-wb-theme="night"] #mainContent .learner-module .learner-shortcuts-icon,
 html[data-wb-theme="night"] #mainContent .learner-module .learner-milestones-icon,
-html[data-wb-theme="night"] #mainContent .learner-module .learner-materials-icon{ background: #3a3023; color: var(--wb-accent-strong); }/* Per-module CSS ships #mainContent-prefixed light rules,
+html[data-wb-theme="night"] #mainContent .learner-module .learner-materials-icon{ background: #3a3023; color: var(--back-color-accent-strong); }/* Per-module CSS ships #mainContent-prefixed light rules,
    so beating it needs one more specificity step: html + attribute + #mainContent. */
 html[data-wb-theme="night"] #mainContent .card,
 html[data-wb-theme="night"] #mainContent .stat-card,

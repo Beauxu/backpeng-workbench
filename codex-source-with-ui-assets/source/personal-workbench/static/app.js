@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261217a';
+  const ASSET_VERSION = '20261217b';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -986,16 +986,16 @@
   }
   function heroArt() {
     return `<div class="hero-art" aria-hidden="true"><svg viewBox="0 0 230 126" fill="none">
-      <ellipse cx="123" cy="112" rx="100" ry="7" fill="#f4ede3" opacity=".7"/>
-      <path d="M23 91h97a4 4 0 0 1 4 4v9H23z" fill="#eccea0"/><path d="M18 82h95a4 4 0 0 1 4 4v8H18z" fill="#faf2e6"/>
-      <path d="M54 66h91a4 4 0 0 1 4 4v11H54z" fill="#d9af70"/><path d="M49 57h91a4 4 0 0 1 4 4v7H49z" fill="#f2dfc2"/>
-      <path d="M75 42h74a4 4 0 0 1 4 4v11H75z" fill="#f5efe5"/><path d="M69 34h82a4 4 0 0 1 4 4v7H69z" fill="#abb7d8"/>
-      <path d="M171 99c2-27 3-46 1-69" stroke="#6f9c87" stroke-width="2" stroke-linecap="round"/>
-      <path d="M171 54c-20-1-29-10-31-23 16 0 28 7 31 23Z" fill="#8ab9a0"/><path d="M172 44c2-17 11-27 25-30 2 15-6 26-25 30Z" fill="#a6c8af"/>
-      <path d="M171 70c-19-1-28-8-32-20 16-2 27 5 32 20Z" fill="#79ae95"/><path d="M173 65c7-14 17-20 30-19-4 14-13 21-30 19Z" fill="#a0c5ad"/>
-      <path d="M168 84c-12 0-20-5-23-14 11-1 19 4 23 14Z" fill="#9ec4ae"/><path d="M174 83c5-11 12-16 22-15-3 11-10 16-22 15Z" fill="#7cad94"/>
-      <path d="M156 105h31l-4 13h-24z" fill="#b9dfd0"/><path d="M156 105h31l-2 5h-28z" fill="#92c9b3"/>
-      <circle cx="40" cy="28" r="2" fill="#efd7b2"/><circle cx="198" cy="84" r="2" fill="#f3e1c5"/>
+      <ellipse class="ha-shadow" cx="123" cy="112" rx="100" ry="7" opacity=".7"/>
+      <path class="ha-book-soft" d="M23 91h97a4 4 0 0 1 4 4v9H23z"/><path class="ha-page" d="M18 82h95a4 4 0 0 1 4 4v8H18z"/>
+      <path class="ha-book-strong" d="M54 66h91a4 4 0 0 1 4 4v11H54z"/><path class="ha-book-mid" d="M49 57h91a4 4 0 0 1 4 4v7H49z"/>
+      <path class="ha-page" d="M75 42h74a4 4 0 0 1 4 4v11H75z"/><path class="ha-stack-top" d="M69 34h82a4 4 0 0 1 4 4v7H69z"/>
+      <path class="ha-stem" d="M171 99c2-27 3-46 1-69" stroke-width="2" stroke-linecap="round"/>
+      <path class="ha-leaf-1" d="M171 54c-20-1-29-10-31-23 16 0 28 7 31 23Z"/><path class="ha-leaf-2" d="M172 44c2-17 11-27 25-30 2 15-6 26-25 30Z"/>
+      <path class="ha-leaf-3" d="M171 70c-19-1-28-8-32-20 16-2 27 5 32 20Z"/><path class="ha-leaf-4" d="M173 65c7-14 17-20 30-19-4 14-13 21-30 19Z"/>
+      <path class="ha-leaf-2" d="M168 84c-12 0-20-5-23-14 11-1 19 4 23 14Z"/><path class="ha-leaf-3" d="M174 83c5-11 12-16 22-15-3 11-10 16-22 15Z"/>
+      <path class="ha-pot" d="M156 105h31l-4 13h-24z"/><path class="ha-pot-rim" d="M156 105h31l-2 5h-28z"/>
+      <circle class="ha-dot-a" cx="40" cy="28" r="2"/><circle class="ha-dot-b" cx="198" cy="84" r="2"/>
     </svg></div>`;
   }
   function localSummary() {

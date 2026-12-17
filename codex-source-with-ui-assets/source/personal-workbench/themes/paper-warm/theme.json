@@ -2,7 +2,7 @@
   "protocol": "back/3",
   "id": "paper-warm",
   "name": "暖纸",
-  "description": "米白纸面与柔和棕金，适合长时间阅读。",
+  "description": "米白纸面、棕金强调与无冷蓝的暖色配色，适合长时间阅读。",
   "mode": "light",
   "tokens": {
     "color.bg.canvas": "#f7f2e8",
@@ -29,14 +29,17 @@
     "color.feedback.success": "#3a8f72",
     "color.feedback.warning": "#b07f2a",
     "color.feedback.danger": "#b55a62",
-    "color.feedback.info": "#4b82bd",
-    "color.feedback.info-soft": "#eef4fb",
+    "color.feedback.info": "#9b5e24",
+    "color.feedback.info-soft": "#f6e7d2",
     "shadow.card": "0 7px 24px rgba(99, 74, 42, .07)",
     "shadow.module": "0 5px 22px rgba(99, 74, 42, .06)",
     "shadow.hover": "0 10px 28px rgba(120, 88, 48, .11)",
     "radius.sm": "14px",
     "radius.module": "18px",
     "typography.font.sans": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
-    "motion.duration.base": "200ms"
+    "motion.duration.base": "200ms",
+    "color.feedback.pilot-ink": "#5b5147",
+    "color.focus-ring": "rgba(192, 122, 58, .24)",
+    "gradient.ai": "linear-gradient(120deg, #fffdf8 0%, #fffdf8 58%, #f9ecd9 100%)"
   }
 }

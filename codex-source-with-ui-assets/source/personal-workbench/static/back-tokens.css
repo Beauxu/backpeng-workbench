@@ -38,6 +38,9 @@
   --back-radius-xs: var(--wb-radius-xs);
   --back-radius-sm: var(--wb-radius-sm);
   --back-radius-module: var(--wb-module-radius);
+  --back-button-radius: var(--back-radius-11);
+  --back-icon-button-radius: var(--back-radius-md);
+  --back-search-radius: var(--back-radius-md);
   --back-typography-font-sans: var(--wb-font-family);
   --back-motion-duration-base: var(--wb-motion-normal);
   --back-motion-duration-fast: var(--wb-motion-fast);
@@ -45,6 +48,8 @@
   --back-color-auth-glow-warm: var(--back-palette-auth-glow-warm);
   --back-color-auth-glow-cool: var(--back-palette-auth-glow-cool);
   --back-gradient-banner: linear-gradient(110deg, var(--back-color-bg-surface-soft), var(--back-color-bg-canvas) 60%, var(--back-color-feedback-info-soft));
+  --back-gradient-hero: var(--wb-gradient-hero);
+  --back-gradient-ai: var(--wb-gradient-ai);
   --back-radius-tight: 9px;
   --back-radius-md: 12px;
   --back-radius-card: 15px;
