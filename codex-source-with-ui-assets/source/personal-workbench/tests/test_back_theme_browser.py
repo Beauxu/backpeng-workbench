@@ -126,7 +126,7 @@ class BackThemeBrowserTests(unittest.TestCase):
         # 内置夜间模式会清除主题包并回到黑夜配色。
         page.locator("#topSettings").click()
         page.wait_for_selector('[data-back-theme-choice="paper-warm"]', timeout=10000)
-        page.locator('[data-workbench-theme="night"]').click()
+        page.locator('#themeToggle').click()
         page.wait_for_function("() => !document.documentElement.dataset.backTheme")
         cleared = page.evaluate("""() => ({
           saved: localStorage.getItem('back-theme'),
@@ -158,6 +158,72 @@ class BackThemeBrowserTests(unittest.TestCase):
         self.assertEqual(restored["pref"], "night")
         self.assertEqual(restored["preference"], "night")
         self.assertEqual(restored["bodyBg"], "rgb(27, 24, 21)")
+        self.assertEqual(errors, [])
+        context.close()
+
+
+    def test_settings_groups_and_mobile_drilldown(self):
+        context = self.browser.new_context(viewport={"width": 1280, "height": 900})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self.login(page)
+        page.locator("#topSettings").click()
+        page.wait_for_selector(".settings-page", timeout=10000)
+
+        labels = [text.strip() for text in page.locator(".settings-nav button").all_inner_texts()]
+        self.assertEqual(labels, ["通用", "账号与安全", "设备与通知", "服务与集成"])
+        self.assertEqual(page.locator("[data-workbench-theme]").count(), 0)
+        self.assertEqual(page.locator(".back-theme-packs-head").count(), 0)
+        pane_text = page.locator(".settings-pane").inner_text()
+        self.assertIn("界面语言", pane_text)
+        self.assertIn("主题", pane_text)
+        self.assertIn("关于", pane_text)
+        self.assertNotIn("外观", pane_text)
+        self.assertNotIn("界面主题包", pane_text)
+        page.wait_for_selector('[data-back-slot="settings.appearance"] [data-back-theme-choice="paper-warm"]', timeout=10000)
+
+        page.locator('[data-settings-section="account"]').click()
+        page.wait_for_selector('[data-settings-active="account"]', timeout=10000)
+        account_text = page.locator(".settings-pane").inner_text()
+        self.assertIn("登录与安全", account_text)
+        self.assertNotIn("我的电脑", account_text)
+        self.assertEqual(page.locator("#logoutBtn").count(), 1)
+        self.assertEqual(page.locator("#openTrustedDevices").count(), 1)
+
+        page.locator('[data-settings-section="devices"]').click()
+        page.wait_for_selector('[data-settings-active="devices"]', timeout=10000)
+        devices_text = page.locator(".settings-pane").inner_text()
+        self.assertIn("我的电脑", devices_text)
+        self.assertIn("通知", devices_text)
+
+        page.locator('[data-settings-section="services"]').click()
+        page.wait_for_selector('[data-settings-active="services"]', timeout=10000)
+        page.wait_for_function("() => document.querySelector('.settings-pane').innerText.includes('Ekko 会话')", timeout=10000)
+        services_text = page.locator(".settings-pane").inner_text()
+        self.assertIn("存储与网盘", services_text)
+        self.assertIn("Ekko 会话", services_text)
+
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator("#mobileSettings").click()
+        page.wait_for_selector('[data-settings-active="general"]', timeout=10000)
+        page.wait_for_function("() => getComputedStyle(document.querySelector('.settings-pane')).display === 'none'")
+        self.assertTrue(page.locator(".settings-nav").is_visible())
+        self.assertEqual(page.locator(".settings-nav button").count(), 4)
+        self.assertFalse(page.locator(".settings-pane").is_visible())
+
+        page.locator('[data-settings-section="account"]').click()
+        page.wait_for_selector(".settings-page.settings-mobile-detail", timeout=10000)
+        self.assertTrue(page.locator(".settings-pane").is_visible())
+        self.assertFalse(page.locator(".settings-nav").is_visible())
+        self.assertTrue(page.locator("[data-settings-back]").is_visible())
+        self.assertIn("登录与安全", page.locator(".settings-pane").inner_text())
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+
+        page.locator("[data-settings-back]").click()
+        page.wait_for_selector('.settings-page:not(.settings-mobile-detail)', timeout=10000)
+        self.assertTrue(page.locator(".settings-nav").is_visible())
+        self.assertFalse(page.locator(".settings-pane").is_visible())
         self.assertEqual(errors, [])
         context.close()
 

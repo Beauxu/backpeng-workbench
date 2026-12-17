@@ -1,6 +1,6 @@
 /* BACK Protocol v3 — 主题包运行时（阶段2）.
  * theme.json 的语义 token 写入 --back-*；同时桥接现有 --wb-* 旧变量，
- * 让尚未迁移完的 CSS 也立即跟随主题包。主题切换由设置页「外观」槽位驱动。
+ * 让尚未迁移完的 CSS 也立即跟随主题包。主题切换由设置页「通用 → 主题」槽位驱动。
  */
 const LEGACY_MAP = {
   'color.bg.canvas': ['--wb-canvas'],
@@ -101,13 +101,6 @@ export const themePlugin = {
         const activeId = typeof ctx.getActiveThemeId === 'function' ? ctx.getActiveThemeId() : null;
         const wrap = document.createElement('div');
         wrap.className = 'back-theme-packs';
-        const head = document.createElement('div');
-        head.className = 'back-theme-packs-head';
-        const strong = document.createElement('strong');
-        strong.textContent = labels.title || '主题包';
-        const small = document.createElement('small');
-        small.textContent = labels.sub || '';
-        head.append(strong, small);
 
         const grid = document.createElement('div');
         grid.className = 'back-theme-packs-grid';
@@ -136,7 +129,7 @@ export const themePlugin = {
         };
         addChoice('', labels.defaultName || '默认', 'light', null);
         for (const theme of themes) addChoice(theme.id, theme.name || theme.id, theme.mode, theme.tokens || {});
-        wrap.append(head, grid);
+        wrap.append(grid);
         return wrap;
       },
     });

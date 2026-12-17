@@ -2,7 +2,7 @@
   'use strict';
   // Bumped whenever any lazily-imported static module changes; Cloudflare
   // rewrites our no-cache header to max-age=14400, so the URL must change.
-  const ASSET_VERSION = '20261216h';
+  const ASSET_VERSION = '20261217a';
 
   const LOCALES = [
     {id:'zh-CN', label:'简体中文'}, {id:'en', label:'English'}, {id:'ja', label:'日本語'},
@@ -126,6 +126,15 @@
 
   // Settings page + AI pane tabs copy (S5/S6).
   Object.assign(L['zh-CN'], {settingsCatGeneral:'通用',settingsCatAppearance:'外观',settingsCatStorage:'存储与网盘',settingsCatAccount:'账号与设备',settingsCatNotifications:'通知',settingsCatAbout:'关于',themeTitle:'主题',themeAuto:'自动·橙金',themeLight:'浅色·橙金',themeNight:'黑夜·橙金', themePack:'主题包', themePackSub:'来自 themes/ 的 BACK/3 主题包，切换后立即生效。', themePackDefault:'默认外观', themePackLight:'浅色', themePackDark:'深色',themeToggleAuto:'自动（跟随系统）',themeToggleToLight:'切换浅色模式',themeToggleToNight:'切换黑夜模式',storageStatus:'服务状态',storageChecking:'检测中…',storageCheckingCopy:'正在探测网盘服务是否可用。',storageUp:'已就绪',storageUpCopy:'网盘服务运行中，可以直接打开管理。',storageDown:'未就绪',storageDownCopy:'网盘服务未启动，入口暂时隐藏。',accountUser:'用户名',accountRole:'角色',roleAdmin:'管理员',roleMember:'普通账号',accountDevice:'当前设备',accountDevicesBtn:'账号与设备',accountDevicesSub:'查看已信任的浏览器并撤销不再使用的设备。',settingsNotificationsSub:'事件通知会收进顶栏铃铛抽屉；后台推送需要在本设备单独订阅。',settingsPushTitle:'后台推送',settingsPushOn:'已开启',settingsPushOff:'未开启',settingsPushUnsupported:'不支持',settingsPushDenied:'权限被拒',aboutBrand:'品牌',aboutVersion:'版本',aboutRuntime:'运行时',aboutRuntimeValue:'自托管在你自己的设备上，数据保存在本地。',hermesTabChat:'AI 对话',hermesTabControl:'动作与审批'});
+
+  // Settings page 4-group layout copy.
+  Object.assign(L['zh-CN'], {settingsGroups:{general:'通用',account:'账号与安全',devices:'设备与通知',services:'服务与集成'},settingsBack:'返回设置',settingsLanguage:'界面语言',settingsLanguageSub:'选择界面显示语言。',settingsTheme:'主题',settingsThemeSub:'选择界面主题，切换后立即生效。',settingsAccountSecurity:'登录与安全',settingsAccountSecuritySub:'登录信息、已信任设备和退出登录。',settingsServicesSub:'网盘、Ekko 等服务与连接。',themePackDefault:'默认'});
+  Object.assign(L.en, {settingsGroups:{general:'General',account:'Account & security',devices:'Devices & notifications',services:'Services & integrations'},settingsBack:'Back to settings',settingsLanguage:'Interface language',settingsLanguageSub:'Choose the language used in the interface.',settingsTheme:'Theme',settingsThemeSub:'Choose an interface theme. Changes apply immediately.',settingsAccountSecurity:'Sign-in & security',settingsAccountSecuritySub:'Sign-in details, trusted devices and sign-out.',settingsServicesSub:'Drive, Ekko and other connected services.',themePackDefault:'Default'});
+  Object.assign(L.ja, {settingsGroups:{general:'一般',account:'アカウントとセキュリティ',devices:'デバイスと通知',services:'サービスと連携'},settingsBack:'設定に戻る',settingsLanguage:'表示言語',settingsLanguageSub:'画面に表示する言語を選択します。',settingsTheme:'テーマ',settingsThemeSub:'画面テーマを選択します。変更はすぐに反映されます。',settingsAccountSecurity:'ログインとセキュリティ',settingsAccountSecuritySub:'ログイン情報、信頼済みデバイス、ログアウト。',settingsServicesSub:'ドライブ、Ekko などの接続サービス。',themePackDefault:'デフォルト'});
+  Object.assign(L.ko, {settingsGroups:{general:'일반',account:'계정과 보안',devices:'기기와 알림',services:'서비스와 연동'},settingsBack:'설정으로 돌아가기',settingsLanguage:'인터페이스 언어',settingsLanguageSub:'인터페이스에 표시할 언어를 선택하세요.',settingsTheme:'테마',settingsThemeSub:'인터페이스 테마를 선택하세요. 변경 즉시 적용됩니다.',settingsAccountSecurity:'로그인과 보안',settingsAccountSecuritySub:'로그인 정보, 신뢰된 기기, 로그아웃.',settingsServicesSub:'드라이브, Ekko 등 연결된 서비스.',themePackDefault:'기본'});
+  Object.assign(L.fr, {settingsGroups:{general:'Général',account:'Compte et sécurité',devices:'Appareils et notifications',services:'Services et intégrations'},settingsBack:'Retour aux réglages',settingsLanguage:'Langue de l’interface',settingsLanguageSub:'Choisissez la langue de l’interface.',settingsTheme:'Thème',settingsThemeSub:'Choisissez un thème d’interface. Les changements s’appliquent immédiatement.',settingsAccountSecurity:'Connexion et sécurité',settingsAccountSecuritySub:'Informations de connexion, appareils de confiance et déconnexion.',settingsServicesSub:'Drive, Ekko et autres services connectés.',themePackDefault:'Par défaut'});
+  Object.assign(L.es, {settingsGroups:{general:'General',account:'Cuenta y seguridad',devices:'Dispositivos y notificaciones',services:'Servicios e integraciones'},settingsBack:'Volver a ajustes',settingsLanguage:'Idioma de la interfaz',settingsLanguageSub:'Elige el idioma de la interfaz.',settingsTheme:'Tema',settingsThemeSub:'Elige un tema de interfaz. Los cambios se aplican al instante.',settingsAccountSecurity:'Inicio de sesión y seguridad',settingsAccountSecuritySub:'Datos de acceso, dispositivos de confianza y cierre de sesión.',settingsServicesSub:'Drive, Ekko y otros servicios conectados.',themePackDefault:'Predeterminado'});
+  Object.assign(L.de, {settingsGroups:{general:'Allgemein',account:'Konto & Sicherheit',devices:'Geräte & Benachrichtigungen',services:'Dienste & Integrationen'},settingsBack:'Zurück zu den Einstellungen',settingsLanguage:'Sprache der Oberfläche',settingsLanguageSub:'Wähle die Sprache der Oberfläche.',settingsTheme:'Design',settingsThemeSub:'Wähle ein Oberflächendesign. Änderungen gelten sofort.',settingsAccountSecurity:'Anmeldung & Sicherheit',settingsAccountSecuritySub:'Anmeldedaten, vertrauenswürdige Geräte und Abmelden.',settingsServicesSub:'Laufwerk, Ekko und weitere verbundene Dienste.',themePackDefault:'Standard'});
 
   const NOTICE_COPY = {
     'zh-CN': {events:'通知消息',noNotifications:'暂时没有通知',readAll:'全部标为已读',markRead:'标为已读',enablePush:'开启本设备后台推送',disablePush:'关闭本设备推送',pushIntro:'授权后，本设备可在工作台未打开时收到后续事件通知。',pushUnsupported:'当前浏览器或连接方式不支持推送，请使用 HTTPS 和支持通知的浏览器。',pushDenied:'浏览器通知权限已关闭，请在浏览器设置中允许。',pushOn:'本设备已开启后台推送。',pushOff:'本设备后台推送已关闭。',openNotice:'打开'},
@@ -1683,15 +1692,22 @@
     openHermesContext();
   }
   let settingsSection='general';
+  let settingsMobileDetail=false;
   let openlistProbe='unknown';
+  const SETTINGS_GROUPS=[
+    {id:'general',icon:'settings'},
+    {id:'account',icon:'user'},
+    {id:'devices',icon:'monitor'},
+    {id:'services',icon:'cloud'},
+  ];
   async function probeOpenlist(){
     try{ await api('/openlist/api/me'); openlistProbe='ok'; }
     catch(err){ openlistProbe=/50[23]|unavailable|refused|Failed/i.test(String(err?.message||err))?'down':'ok'; }
   }
-  async function openSettings() {
+  function openSettings() {
     settingsSection='general';
+    settingsMobileDetail=false;
     state.route={kind:'settings'};
-    await probeOpenlist();
     render();
   }
   // 'auto' follows the OS; raw stored values map to 'light'/'night' for the CSS.
@@ -1799,51 +1815,78 @@
     return `<section class="settings-card"><h2>${esc(title)}</h2>${sub ? `<p class="settings-card-sub">${esc(sub)}</p>` : ''}${body}</section>`;
   }
   function renderSettingsSection(id) {
+    const cards=[];
     if (id === 'general') {
-      return settingsCard(t('setGeneral'), t('setGeneralSub'),
-        `<div class="locale-grid">${LOCALES.map(x => `<button class="locale-choice ${x.id === state.data.language ? 'selected' : ''}" data-language="${x.id}">${esc(x.label)}${x.id === state.data.language ? icon('check') : ''}</button>`).join('')}</div>`);
-    }
-    if (id === 'appearance') {
-      const pref = document.documentElement.dataset.wbThemePreference;
-      return settingsCard(t('setAppearance'), t('setAppearanceSub'),
-        `<div class="theme-switcher"><button type="button" class="locale-choice ${pref === 'auto' ? 'selected' : ''}" data-workbench-theme="auto">${esc(t('themeAuto'))}</button><button type="button" class="locale-choice ${pref === 'light' ? 'selected' : ''}" data-workbench-theme="light">${esc(t('themeLight'))}</button><button type="button" class="locale-choice ${pref === 'night' ? 'selected' : ''}" data-workbench-theme="night">${esc(t('themeNight'))}</button></div><div class="back-slot-theme-packs" data-back-slot="settings.appearance" hidden></div>`);
-    }
-    if (id === 'storage') {
-      if (state.user?.role !== 'admin') return settingsCard(t('setStorage'), t('setStorageSub'), `<p class="settings-card-sub">${esc(t('setStorageAdminOnly'))}</p>`);
-      const pill = openlistProbe === 'ok' ? `<span class="settings-status-pill ok">${esc(t('setStorageReady'))}</span>` : openlistProbe === 'down' ? `<span class="settings-status-pill bad">${esc(t('setStorageDown'))}</span>` : `<span class="settings-status-pill">${esc(t('setStorageChecking'))}</span>`;
-      const action = openlistProbe === 'ok' ? `<div class="settings-row"><div class="settings-row-copy"><strong>${esc(openlistCopy('title'))}</strong><small>${esc(openlistCopy('description'))}</small></div><button type="button" class="button subtle small" data-open-openlist>${esc(openlistCopy('action'))} ${icon('arrow')}</button></div>` : `<p class="settings-card-sub">${esc(t('setStorageHint'))}</p>`;
-      return settingsCard(t('setStorage'), '', `<div class="settings-row is-first">${pill}</div>${action}`);
+      cards.push(settingsCard(t('settingsLanguage'), t('settingsLanguageSub'),
+        `<div class="locale-grid">${LOCALES.map(x => `<button type="button" class="locale-choice ${x.id === state.data.language ? 'selected' : ''}" data-language="${x.id}">${esc(x.label)}${x.id === state.data.language ? icon('check') : ''}</button>`).join('')}</div>`));
+      cards.push(settingsCard(t('settingsTheme'), t('settingsThemeSub'),
+        `<div class="back-slot-theme-packs" data-back-slot="settings.appearance" hidden></div>`));
+      cards.push(settingsCard(t('setAbout'), '',
+        `<dl class="settings-kv"><dt>${esc(t('setAboutBrand'))}</dt><dd>backon</dd><dt>${esc(t('setAboutVersion'))}</dt><dd>${esc(ASSET_VERSION)}</dd><dt>${esc(t('setAboutRuntime'))}</dt><dd>${esc(t('setAboutRuntimeValue'))}</dd></dl>`));
+      return cards.join('');
     }
     if (id === 'account') {
-      return settingsCard(t('setAccount'), t('setAccountSub'),
+      return settingsCard(t('settingsAccountSecurity'), t('settingsAccountSecuritySub'),
         `<dl class="settings-kv"><dt>${esc(t('setAccountName'))}</dt><dd>${esc(state.user?.username || '')}</dd><dt>${esc(t('setAccountRole'))}</dt><dd>${esc(state.user?.role === 'admin' ? t('setAccountAdmin') : t('setAccountMember'))}</dd><dt>${esc(t('setAccountDevice'))}</dt><dd>${esc(state.toolboxDeviceName || deviceLabel())}</dd></dl>
          <div class="settings-row"><div class="settings-row-copy"><strong>${esc(t('setAccountTrusted'))}</strong><small>${esc(t('setAccountTrustedSub'))}</small></div><button class="button small" id="openTrustedDevices" type="button">${esc(t('setAccountTrustedBtn'))}</button></div>
          <div class="settings-row danger-zone"><div class="settings-row-copy"><strong>${esc(t('logout'))}</strong><small>${esc(t('logoutConfirm'))}</small></div><button class="button small danger" id="logoutBtn">${esc(t('logout'))}</button></div>`);
     }
-    if (id === 'hand') {
-      return settingsCard(hc('title'), hc('sub'),
+    if (id === 'devices') {
+      cards.push(settingsCard(hc('title'), hc('sub'),
         `<div class="settings-row is-first hand-code-row" data-hand-paircode><div class="settings-row-copy"><strong>${esc(hc('code'))}</strong><small>${esc(hc('codeHint'))}</small></div></div>
-         <div class="hand-devices" data-hand-devices><p class="settings-card-sub">…</p></div>`);
-    }
-    if (id === 'notifications') {
+         <div class="hand-devices" data-hand-devices><p class="settings-card-sub">…</p></div>`));
       const pill = state.push.active ? `<span class="settings-status-pill ok">${esc(nc('pushOn'))}</span>` : !state.push.supported ? `<span class="settings-status-pill bad">${esc(nc('pushUnsupported'))}</span>` : state.push.permission === 'denied' ? `<span class="settings-status-pill warn">${esc(nc('pushDenied'))}</span>` : `<span class="settings-status-pill">${esc(nc('pushIntro'))}</span>`;
-      return settingsCard(t('setNotifications'), t('setNotificationsSub'),
-        `<div class="settings-row is-first">${pill}</div>${state.push.supported ? `<div class="settings-row"><div class="settings-row-copy"><strong>${esc(nc('events'))}</strong><small>${esc(state.push.active ? nc('pushOff') : nc('pushIntro'))}</small></div><button class="button small" id="settingsPushButton" type="button">${esc(state.push.active ? nc('disablePush') : nc('enablePush'))}</button></div>` : ''}`);
+      cards.push(settingsCard(t('setNotifications'), t('setNotificationsSub'),
+        `<div class="settings-row is-first">${pill}</div>${state.push.supported ? `<div class="settings-row"><div class="settings-row-copy"><strong>${esc(nc('events'))}</strong><small>${esc(state.push.active ? nc('pushOff') : nc('pushIntro'))}</small></div><button class="button small" id="settingsPushButton" type="button">${esc(state.push.active ? nc('disablePush') : nc('enablePush'))}</button></div>` : ''}`));
+      return cards.join('');
     }
-    if (id === 'ekko') {
-      return settingsCard(t('setEkko'), t('setEkkoSub'),
-        `<div class="ekko-sessions" data-ekko-sessions><p class="settings-card-sub">…</p></div>`);
+    if (id === 'services') {
+      if (state.user?.role === 'admin') {
+        const pill = openlistProbe === 'ok' ? `<span class="settings-status-pill ok">${esc(t('setStorageReady'))}</span>` : openlistProbe === 'down' ? `<span class="settings-status-pill bad">${esc(t('setStorageDown'))}</span>` : `<span class="settings-status-pill">${esc(t('setStorageChecking'))}</span>`;
+        const action = openlistProbe === 'ok' ? `<div class="settings-row"><div class="settings-row-copy"><strong>${esc(openlistCopy('title'))}</strong><small>${esc(openlistCopy('description'))}</small></div><button type="button" class="button subtle small" data-open-openlist>${esc(openlistCopy('action'))} ${icon('arrow')}</button></div>` : openlistProbe === 'down' ? `<p class="settings-card-sub">${esc(t('setStorageHint'))}</p>` : '';
+        cards.push(settingsCard(t('setStorage'), '', `<div class="settings-row is-first">${pill}</div>${action}`));
+      }
+      cards.push(settingsCard(t('setEkko'), t('setEkkoSub'),
+        `<div class="ekko-sessions" data-ekko-sessions><p class="settings-card-sub">…</p></div>`));
+      return cards.join('');
     }
-    return settingsCard(t('setAbout'), '',
-      `<dl class="settings-kv"><dt>${esc(t('setAboutBrand'))}</dt><dd>backon</dd><dt>${esc(t('setAboutVersion'))}</dt><dd>${esc(ASSET_VERSION)}</dd><dt>${esc(t('setAboutRuntime'))}</dt><dd>${esc(t('setAboutRuntimeValue'))}</dd></dl>`);
+    return '';
+  }
+  function settingsGroupLabel(id) {
+    return (t('settingsGroups') || {})[id] || id;
   }
   function renderSettingsPage() {
-    const order=['general','appearance','storage','account','hand','notifications','ekko','about'];
-    return `<div class="settings-page settings-page-stacked"><div class="settings-pane">${order.map(id=>renderSettingsSection(id)).join('')}<div class="back-slot-settings" data-back-slot="settings.section" hidden></div></div></div>`;
+    const active = SETTINGS_GROUPS.some(group => group.id === settingsSection) ? settingsSection : 'general';
+    const nav = SETTINGS_GROUPS.map(group => {
+      const selected = group.id === active;
+      return `<button type="button" data-settings-section="${group.id}" class="${selected ? 'active' : ''}" ${selected ? 'aria-current="page"' : ''}>${icon(group.icon)}<span>${esc(settingsGroupLabel(group.id))}</span><span class="settings-nav-chevron" aria-hidden="true">${icon('chevron')}</span></button>`;
+    }).join('');
+    return `<div class="settings-page${settingsMobileDetail ? ' settings-mobile-detail' : ''}" data-settings-active="${active}">
+      <nav class="settings-nav" aria-label="${esc(t('settingsTitle'))}">${nav}</nav>
+      <div class="settings-pane">
+        <button type="button" class="settings-back" data-settings-back>${icon('chevron')}<span>${esc(t('settingsBack'))}</span></button>
+        ${renderSettingsSection(active)}
+        <div class="back-slot-settings" data-back-slot="settings.section" hidden></div>
+      </div>
+    </div>`;
   }
   function bindSettingsPage() {
-    $$('[data-settings-section]').forEach(button => button.addEventListener('click', () => { settingsSection = button.dataset.settingsSection; render(); }));
-    $$('[data-workbench-theme]').forEach(button => button.addEventListener('click', () => { applyWorkbenchTheme(button.dataset.workbenchTheme); render(); }));
+    $$('[data-settings-section]').forEach(button => button.addEventListener('click', () => {
+      settingsSection = button.dataset.settingsSection;
+      settingsMobileDetail = true;
+      render();
+      window.scrollTo(0, 0);
+    }));
+    $('[data-settings-back]')?.addEventListener('click', () => {
+      settingsMobileDetail = false;
+      render();
+      window.scrollTo(0, 0);
+    });
+    if (settingsSection === 'services' && state.user?.role === 'admin' && openlistProbe === 'unknown') {
+      probeOpenlist().then(() => {
+        if (state.route.kind === 'settings' && settingsSection === 'services') render();
+      });
+    }
     $$('.locale-choice[data-language]').forEach(button => button.addEventListener('click', async () => {
       try { await api('/api/settings', 'PUT', { language: button.dataset.language }); state.data.language = button.dataset.language; state.aiText = ''; updateStaticCopy(); render(); }
       catch (err) { toast(err.message, 'error'); }
@@ -2266,8 +2309,11 @@
   $('#mobileToolboxNav').addEventListener('click',goToolbox);
   $('#settingsNav').addEventListener('click',openSettings); $('#topSettings').addEventListener('click',openSettings); $('#mobileSettings').addEventListener('click',openSettings); $('#themeToggle').addEventListener('click',()=>{
     // Three-state cycle over the stored preference: auto → light → night → auto.
+    // While a theme pack is active, its light/dark mode is the starting point;
+    // the first click switches that mode and clears the pack (as the label says).
     const pref=document.documentElement.dataset.wbThemePreference||'auto';
-    applyWorkbenchTheme(pref==='auto'?'light':pref==='light'?'night':'auto');
+    const base=pref.startsWith('pack:')?(document.documentElement.dataset.wbTheme==='night'?'night':'light'):pref;
+    applyWorkbenchTheme(base==='auto'?'light':base==='light'?'night':'auto');
   });
   // ---- 侧栏收展（最大化主内容） ----
   const SIDEBAR_KEY='workbench-sidebar-collapsed';

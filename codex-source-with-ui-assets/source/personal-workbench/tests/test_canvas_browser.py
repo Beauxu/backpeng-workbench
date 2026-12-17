@@ -42,14 +42,15 @@ class CanvasBrowserTests(unittest.TestCase):
         page.reload();page.wait_for_selector('.canvas-tile:not([hidden])')
         self.assertEqual(page.locator('html').get_attribute('data-wb-theme'),'night')
         page.locator('#topSettings').click()
-        page.wait_for_selector('[data-workbench-theme=light]')
+        page.wait_for_selector('.settings-page')
         settings_errors=[]
         page.on('response',lambda r:settings_errors.append(r.status) if '/api/settings' in r.url and r.status>=400 else None)
-        page.locator('[data-workbench-theme=light]').click()
+        # 顶栏模式按钮：night → auto（跟随系统=浅色）→ light
+        page.locator('#themeToggle').click()
+        page.locator('#themeToggle').click()
         page.wait_for_timeout(150)
         self.assertEqual(page.locator('html').get_attribute('data-wb-theme'),'light')
         self.assertEqual(settings_errors,[])
-        page.locator('[data-modal-close]').click()
         for width in (390,320):
             page.set_viewport_size({'width':width,'height':844})
             self.assertTrue(page.locator('#themeToggle').is_visible())
@@ -59,6 +60,8 @@ class CanvasBrowserTests(unittest.TestCase):
         page.set_viewport_size({'width':1280,'height':900})
         response=page.request.get(self.url+'/app.js?v=old-version')
         self.assertEqual(response.headers['cache-control'],'no-cache, must-revalidate')
+        page.locator('#overviewNav').click()
+        page.wait_for_selector('[data-canvas-action=edit]')
         page.locator('[data-canvas-action=edit]').click()
         page.locator('[data-canvas-key=tasks] [data-canvas-remove]').click()
         page.wait_for_function("() => document.querySelector('[data-canvas-status]').textContent==='已保存'")

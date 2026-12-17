@@ -81,11 +81,7 @@ export function mountCommandPalette({ locale = 'zh-CN', getTasks } = {}) {
       keywords: 'theme dark light auto zhuti',
       run: () => {
         close();
-        const order = ['auto', 'light', 'night'];
-        const current = document.documentElement.dataset.wbThemePreference || 'auto';
-        const next = order[(order.indexOf(current) + 1) % order.length];
-        const btn = document.querySelector(`[data-workbench-theme="${next}"]`);
-        if (btn) btn.click();
+        document.getElementById('themeToggle')?.click();
       },
     });
 
