@@ -553,13 +553,6 @@ def discover_themes() -> list[dict]:
                 tokens[key] = value[:160]
             if not tokens:
                 continue
-            css_path = theme_path.parent / "theme.css"
-            css_url = ""
-            if css_path.is_file():
-                try:
-                    css_url = f"/api/themes/{theme_id}/theme.css?v={css_path.stat().st_mtime_ns}"
-                except OSError:
-                    css_url = ""
             found.append({
                 "protocol": "back/3",
                 "id": theme_id,
@@ -567,7 +560,6 @@ def discover_themes() -> list[dict]:
                 "description": str(data.get("description", ""))[:200],
                 "mode": "dark" if str(data.get("mode", "light")) == "dark" else "light",
                 "tokens": tokens,
-                "css": css_url,
             })
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             continue
@@ -2420,14 +2412,6 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
                 return
             if path == "/api/modules":
                 self.send_json(200, {"api_version": 1, "modules": discover_modules()})
-                return
-            theme_css_match = re.fullmatch(r"/api/themes/([a-z0-9_-]+)/theme\.css", path)
-            if theme_css_match:
-                css_path = (THEMES_DIR / theme_css_match.group(1) / "theme.css").resolve()
-                if not css_path.is_relative_to(THEMES_DIR.resolve()) or not css_path.is_file():
-                    self.send_error(404)
-                    return
-                self._send_static_file(css_path, "text/css; charset=utf-8")
                 return
             if path == "/api/themes":
                 self.send_json(200, {"protocol": "back/3", "themes": discover_themes()})

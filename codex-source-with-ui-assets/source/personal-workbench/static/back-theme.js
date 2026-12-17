@@ -51,31 +51,12 @@ export function tokenCssName(key) {
   return `--back-${key.replace(/\./g, '-')}`;
 }
 
-function syncThemeCss(root, theme) {
-  const doc = root.ownerDocument || document;
-  const existing = doc.getElementById('back-theme-style');
-  const href = typeof theme?.css === 'string' ? theme.css.trim() : '';
-  if (!href) {
-    if (existing) existing.remove();
-    return;
-  }
-  if (existing && existing.tagName === 'LINK' && existing.getAttribute('href') === href) return;
-  if (existing) existing.remove();
-  const link = doc.createElement('link');
-  link.id = 'back-theme-style';
-  link.rel = 'stylesheet';
-  link.href = href;
-  link.dataset.backTheme = theme.id || '';
-  doc.head.append(link);
-}
-
 export function applyTheme(theme, root = document.documentElement) {
   const previous = appliedProps.get(root) || [];
   for (const name of previous) root.style.removeProperty(name);
   appliedProps.set(root, []);
   if (!theme) {
     delete root.dataset.backTheme;
-    syncThemeCss(root, null);
     return [];
   }
   const written = [];
@@ -88,7 +69,6 @@ export function applyTheme(theme, root = document.documentElement) {
     for (const legacy of LEGACY_MAP[key] || []) set(legacy, value);
   }
   root.dataset.backTheme = theme.id;
-  syncThemeCss(root, theme);
   appliedProps.set(root, written);
   return written;
 }
