@@ -1,4 +1,4 @@
-// 学习·练习：题库管理、导入、练习（立即判分/整卷交卷）与错题本。
+// 刷题：题库管理、导入、练习（立即判分/整卷交卷）与错题本。
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime,
   stemText, stemHtml, formatAnswer, createAnswerForm, openDialog,

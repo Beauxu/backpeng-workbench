@@ -237,7 +237,7 @@ export function openDialog({ title, subtitle = '', wide = false, onClose = null 
   };
   const onKey = (event) => { if (event.key === 'Escape') close(); };
   backdrop.addEventListener('click', (event) => { if (event.target === backdrop) close(); });
-  backdrop.querySelector('[data-st-modal-close]').addEventListener('click', close);
+  backdrop.querySelectorAll('[data-st-modal-close]').forEach((el) => el.addEventListener('click', close));
   document.addEventListener('keydown', onKey);
   document.body.appendChild(backdrop);
   return { root: backdrop, body: backdrop.querySelector('.st-modal-body'), close };

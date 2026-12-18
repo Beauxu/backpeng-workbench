@@ -1,4 +1,4 @@
-// 学习·考试：考试模板、限时答题、本地草稿、交卷判分与历史记录。
+// 模拟考试：考试模板、限时答题、本地草稿、交卷判分与历史记录。
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime, fmtDuration,
   stemHtml, formatAnswer, createAnswerForm, openDialog,
@@ -355,7 +355,7 @@ export default {
         </div>
         <div class="st-inline" style="justify-content:space-between"><b>分节</b><button class="st-btn small" data-act="add-section" type="button">添加分节</button></div>
         <div class="st-list" data-sections>${sections.map((s, i) => sectionRowHtml(s, i, tags)).join('')}</div>
-        <div class="st-muted">指定题目 ID 可以在题库列表中查看；若抽题条件匹配的题目不足，开考时会提示。</div>
+        <div class="st-hint" style="margin-top:10px;padding:8px 12px;border-radius:8px;background:var(--back-color-bg-surface-soft,#f5efe5);border:1px solid var(--back-color-line-soft,#ece5da);font-size:11px;color:var(--back-color-ink-muted,#877d70);line-height:1.5;white-space:normal;word-break:break-word">指定题目 ID 可以在题库列表中查看；若抽题条件匹配的题目不足，开考时会提示。</div>
         <div class="st-modal-actions">
           <button class="st-btn" type="button" data-st-modal-close>取消</button>
           <button class="st-btn primary" type="submit">${tpl ? '保存模板' : '创建模板'}</button>

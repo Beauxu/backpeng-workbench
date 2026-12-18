@@ -1,4 +1,4 @@
-// 学习·背记：卡组管理、手动/题库生成卡片、FSRS 间隔复习。
+// 背记卡片：卡组管理、手动/题库生成卡片、FSRS 间隔复习。
 import {
   esc, qs, api, fmtDateTime, stemText, openDialog,
 } from '../study/common.js?v=1.0.0';
