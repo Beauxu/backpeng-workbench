@@ -1,7 +1,7 @@
 // 背记卡片：卡组管理、手动/题库生成卡片、FSRS 间隔复习。
 import {
   esc, qs, api, fmtDateTime, stemText, openDialog,
-} from '../study/common.js?v=1.0.0';
+} from '../study/common.js?v=1.0.1';
 
 export default {
   id: 'study-memorize',
@@ -71,7 +71,7 @@ export default {
         </div>`).join('') : `<div class="st-empty"><strong>还没有卡组</strong>新建一个卡组手动添加卡片，或从题库按标签一键生成卡片。
           <div class="st-empty-actions"><button class="st-btn small primary" data-act="new-deck" type="button">新建卡组</button><button class="st-btn small" data-act="from-questions" type="button">从题库生成</button></div>
         </div>`;
-      return `<div class="st-head"><div><h2>学习 · 背记</h2><p>卡组、卡片与 FSRS 间隔复习</p></div>
+      return `<div class="st-head"><div><h2>背记卡片</h2><p>卡组、卡片与 FSRS 间隔复习</p></div>
         <div class="st-head-actions"><button class="st-btn small primary" data-act="new-deck" type="button">新建卡组</button><button class="st-btn small" data-act="from-questions" type="button">从题库生成</button></div>
       </div>${tabsHtml()}
       <div class="st-stats">
@@ -162,7 +162,6 @@ export default {
         <div class="st-modal-actions"><button class="st-btn" type="button" data-st-modal-close>取消</button><button class="st-btn primary" type="submit">创建卡组</button></div>
       </form>`;
       const form = dialog.body.querySelector('form');
-      dialog.root.querySelector('[data-st-modal-close]').addEventListener('click', dialog.close);
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -186,14 +185,13 @@ export default {
       dialog.body.innerHTML = `<form class="st-page" data-form="card">
         <div class="st-form-grid">
           <label class="st-field"><span>卡片类型</span><select class="st-input" name="card_type"><option value="qa">问答卡</option><option value="cloze">填空卡</option><option value="choice">选择题</option></select></label>
-          <label class="st-field"><span>选项（选择题可选，每行一个如 A. 文本）</span><input class="st-input" name="options" placeholder="A. 选项一"></label>
+          <label class="st-field"><span>选项（选择题可选，每行一个如 A. 文本）</span><textarea class="st-input st-textarea" name="options" rows="2" placeholder="每行一个，如：A. 选项一"></textarea></label>
           <label class="st-field span2"><span>正面</span><textarea class="st-input st-textarea" name="front" rows="3" required placeholder="问题或提示"></textarea></label>
           <label class="st-field span2"><span>背面（答案）</span><textarea class="st-input st-textarea" name="back" rows="3" placeholder="答案或解释"></textarea></label>
         </div>
         <div class="st-modal-actions"><button class="st-btn" type="button" data-st-modal-close>取消</button><button class="st-btn primary" type="submit">保存卡片</button></div>
       </form>`;
       const form = dialog.body.querySelector('form');
-      dialog.root.querySelector('[data-st-modal-close]').addEventListener('click', dialog.close);
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -239,7 +237,6 @@ export default {
         const tags = Object.keys(data.by_tag || {});
         tagSelect.innerHTML = '<option value="">全部题目</option>' + tags.map((tag) => `<option value="${E(tag)}">${E(tag)} (${data.by_tag[tag]})</option>`).join('');
       }).catch(() => {});
-      dialog.root.querySelector('[data-st-modal-close]').addEventListener('click', dialog.close);
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (busy) return;

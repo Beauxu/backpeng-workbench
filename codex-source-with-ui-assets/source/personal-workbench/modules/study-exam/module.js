@@ -2,7 +2,7 @@
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime, fmtDuration,
   stemHtml, formatAnswer, createAnswerForm, openDialog,
-} from '../study/common.js?v=1.0.0';
+} from '../study/common.js?v=1.0.1';
 
 export default {
   id: 'study-exam',
@@ -121,7 +121,7 @@ export default {
       }).join('') : `<div class="st-empty"><strong>还没有考试模板</strong>模板由多个分节组成，可以按标签/题型随机抽题，也可以指定题目；配置好后一键开考。
         <div class="st-empty-actions"><button class="st-btn small primary" data-act="new-template" type="button">新建考试模板</button></div>
       </div>`;
-      return `<div class="st-head"><div><h2>学习 · 考试</h2><p>模板组卷、限时答题与成绩留档</p></div>
+      return `<div class="st-head"><div><h2>模拟考试</h2><p>模板组卷、限时答题与成绩留档</p></div>
         <div class="st-head-actions"><button class="st-btn small primary" data-act="new-template" type="button">新建模板</button><button class="st-btn small" data-act="reload-templates" type="button">刷新</button></div>
       </div>
       ${tabsHtml()}
@@ -134,7 +134,7 @@ export default {
     }
 
     function landingHtml() {
-      return `<div class="st-head"><div><h2>学习 · 考试</h2><p>选择模板开始一场限时考试</p></div></div>
+      return `<div class="st-head"><div><h2>模拟考试</h2><p>选择模板开始一场限时考试</p></div></div>
       ${tabsHtml()}
       ${templates.length ? `<div class="st-panel"><b>从模板开考</b><div class="st-list" style="margin-top:8px">${templates.map((tpl) => `
         <div class="st-row"><div class="st-row-main"><div class="st-row-title">${E(tpl.title)}</div><div class="st-row-sub">${tpl.question_count || 0} 题 · ${tpl.spec?.duration_minutes || 60} 分钟 · 满分 ${tpl.total_score || 0}</div></div>
@@ -355,7 +355,7 @@ export default {
         </div>
         <div class="st-inline" style="justify-content:space-between"><b>分节</b><button class="st-btn small" data-act="add-section" type="button">添加分节</button></div>
         <div class="st-list" data-sections>${sections.map((s, i) => sectionRowHtml(s, i, tags)).join('')}</div>
-        <div class="st-hint" style="margin-top:10px;padding:8px 12px;border-radius:8px;background:var(--back-color-bg-surface-soft,#f5efe5);border:1px solid var(--back-color-line-soft,#ece5da);font-size:11px;color:var(--back-color-ink-muted,#877d70);line-height:1.5;white-space:normal;word-break:break-word">指定题目 ID 可以在题库列表中查看；若抽题条件匹配的题目不足，开考时会提示。</div>
+        <div class="st-hint">指定题目 ID 可以在题库列表中查看；若抽题条件匹配的题目不足，开考时会提示。</div>
         <div class="st-modal-actions">
           <button class="st-btn" type="button" data-st-modal-close>取消</button>
           <button class="st-btn primary" type="submit">${tpl ? '保存模板' : '创建模板'}</button>
@@ -363,7 +363,6 @@ export default {
       </form>`;
       const form = dialog.body.querySelector('form');
       const sectionsBox = form.querySelector('[data-sections]');
-      dialog.root.querySelector('[data-st-modal-close]').addEventListener('click', dialog.close);
       sectionsBox.addEventListener('click', (event) => {
         const btn = event.target.closest('[data-act]');
         if (!btn) return;
@@ -386,17 +385,18 @@ export default {
         const title = String(form.querySelector('[name="title"]').value || '').trim();
         if (!title) { ctx.toast?.('填写模板标题'); return; }
         if (!sections.length) { ctx.toast?.('至少需要一个分节'); return; }
-        const normalizedSections = sections.map((s, idx) => {
+        const normalizedSections = [];
+        for (const [idx, s] of sections.entries()) {
           const out = { title: s.title || `第 ${idx + 1} 部分`, score_per: Number(s.score_per) || 5 };
           if (s.question_ids?.length) { out.question_ids = s.question_ids; }
           else {
-            if (!s.count || s.count < 1) throw new Error(`第 ${idx + 1} 分节抽题数量必须大于 0`);
+            if (!s.count || s.count < 1) { ctx.toast?.(`第 ${idx + 1} 分节抽题数量必须大于 0`); return; }
             out.count = s.count;
             if (s.tag) out.tag = s.tag;
             if (s.question_type) out.question_type = s.question_type;
           }
-          return out;
-        });
+          normalizedSections.push(out);
+        }
         const body = {
           identity_id: identityId,
           title,

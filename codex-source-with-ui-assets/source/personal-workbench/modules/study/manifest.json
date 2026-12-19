@@ -1,7 +1,7 @@
 {
   "id": "study",
   "name": "学习内核",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "学习模块共享内核：题库与版本化题目、练习、考试模板与答题快照、错题本、卡组与 FSRS 间隔复习。",
   "category": "学习",
   "kind": "service",

@@ -99,6 +99,7 @@
 .st-inline{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .st-grow{flex:1;min-width:0}
 .st-muted{color:var(--back-color-ink-muted,#877d70);font-size:11px}
+.st-hint{padding:9px 12px;border-radius:9px;border:1px solid var(--back-color-line-soft,#ece5da);background:var(--back-color-bg-surface-soft,#fbf7f0);font-size:11px;color:var(--back-color-ink-muted,#877d70);line-height:1.6;white-space:normal;word-break:break-word}
 .st-error{color:var(--back-color-feedback-danger,#b83a2f);font-size:12px}
 .st-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;background:var(--back-color-bg-surface-soft,#f5efe5);padding:1px 5px;border-radius:5px}
 .st-link{border:0;background:transparent;padding:0;color:var(--back-color-accent-primary,#9b5e24);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:2px}

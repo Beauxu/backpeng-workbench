@@ -1,4 +1,4 @@
-@import url("/modules/study/common.css?v=1.0.0");
+@import url("/modules/study/common.css?v=1.0.1");
 .se-root{height:100%;min-height:0}
 .se-scroll{max-height:min(58vh,620px);overflow:auto;padding-right:2px}
 .se-exam-grid{display:grid;grid-template-columns:minmax(0,1fr) 168px;gap:10px;align-items:start}
@@ -8,6 +8,8 @@
 .se-palette-btn.is-answered{background:#e8f5ec;border-color:#bfe0c8;color:#23613d}
 .se-palette-btn.is-current{outline:2px solid var(--back-color-accent-primary,#9b5e24);outline-offset:1px;color:var(--back-color-accent-strong,#87511f)}
 .se-palette-btn.is-flagged::after{content:"";position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:#c47c2a}
+.se-section{display:flex;flex-direction:column;gap:8px}
 .se-section .st-form-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:7px}
 @media (max-width:720px){.se-exam-grid{grid-template-columns:1fr}.se-palette{position:static}.se-palette-grid{grid-template-columns:repeat(8,minmax(0,1fr))}.se-scroll{max-height:none;overflow:visible}}
-@media (max-width:520px){.se-section .st-form-grid{grid-template-columns:1fr}}
+@media (max-width:520px){.se-section{display:flex;flex-direction:column;gap:8px}
+.se-section .st-form-grid{grid-template-columns:1fr}}

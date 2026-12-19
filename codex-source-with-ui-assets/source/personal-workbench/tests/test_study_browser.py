@@ -137,8 +137,51 @@ class StudyBrowserTests(unittest.TestCase):
         page.wait_for_selector(".sm-root", timeout=15000)
         page.wait_for_timeout(1200)
 
-        # 练习：开始 → 选择 B → 提交 → 完成 → 结果页
+        # 三个模块标题与卡片名一致，弹窗底部「取消」可关闭
         sp = page.locator(".sp-root")
+        se = page.locator(".se-root")
+        sm = page.locator(".sm-root")
+        self.assertEqual(sp.locator("h2").first.inner_text(), "刷题")
+        self.assertEqual(se.locator("h2").first.inner_text(), "模拟考试")
+        self.assertEqual(sm.locator("h2").first.inner_text(), "背记卡片")
+
+        sp.locator('[data-act="open-practice-config"]').first.click()
+        page.wait_for_selector('[data-form="practice-config"]')
+        page.locator('[data-form="practice-config"] [data-st-modal-close]').last.click()
+        page.wait_for_selector('[data-form="practice-config"]', state="detached")
+
+        se.locator('[data-act="new-template"]').first.click()
+        page.wait_for_selector('[data-form="template"]')
+        hint = page.locator('[data-form="template"] .st-hint')
+        self.assertTrue(hint.is_visible())
+        self.assertIn("指定题目 ID", hint.inner_text())
+        overflow = hint.evaluate("el => ({sw: el.scrollWidth, cw: el.clientWidth})")
+        self.assertLessEqual(overflow["sw"], overflow["cw"] + 1)
+        page.locator('[data-form="template"] [data-st-modal-close]').last.click()
+        page.wait_for_selector('[data-form="template"]', state="detached")
+
+        # 通过界面真正新建考试模板（含添加/移除分节）
+        se.locator('[data-act="new-template"]').first.click()
+        page.wait_for_selector('[data-form="template"]')
+        form = page.locator('[data-form="template"]')
+        form.locator('[name="title"]').fill("界面模板")
+        form.locator('[data-sec="question_ids"]').first.fill(str(seeded["qid"]))
+        self.assertEqual(form.locator("[data-section]").count(), 1)
+        form.locator('[data-act="add-section"]').click()
+        self.assertEqual(form.locator("[data-section]").count(), 2)
+        form.locator('[data-act="remove-section"]').last.click()
+        self.assertEqual(form.locator("[data-section]").count(), 1)
+        form.locator('button[type="submit"]').click()
+        page.wait_for_selector('[data-form="template"]', state="detached")
+        page.wait_for_timeout(300)
+        self.assertIn("界面模板", se.inner_text())
+
+        sm.locator('[data-act="new-deck"]').first.click()
+        page.wait_for_selector('[data-form="deck"]')
+        page.locator('[data-form="deck"] [data-st-modal-close]').last.click()
+        page.wait_for_selector('[data-form="deck"]', state="detached")
+
+        # 练习：开始 → 选择 B → 提交 → 完成 → 结果页
         sp.locator('[data-act="open-practice-config"]').first.click()
         page.wait_for_selector('[data-form="practice-config"]')
         page.locator('[data-form="practice-config"] button[type="submit"]').click()
@@ -152,10 +195,9 @@ class StudyBrowserTests(unittest.TestCase):
         self.assertIn("得分", sp.locator(".st-stats").inner_text())
 
         # 考试：刷新模板 → 开考 → 选择 B → 交卷 → 结果页
-        se = page.locator(".se-root")
         se.locator('[data-act="reload-templates"]').click()
         page.wait_for_timeout(500)
-        se.locator('[data-act="start-template"]').first.click()
+        se.locator('.st-row', has_text="UI小测").locator('[data-act="start-template"]').click()
         page.wait_for_selector("[data-exam-timer]", timeout=10000)
         se.locator('input[type="radio"][value="B"]').check()
         se.locator('[data-act="exam-submit"]').click()
@@ -163,7 +205,6 @@ class StudyBrowserTests(unittest.TestCase):
         self.assertIn("10", se.locator(".st-stats").inner_text())
 
         # 背记：开始复习 → 显示答案 → 良好 → 完成
-        sm = page.locator(".sm-root")
         sm.locator('[data-act="start-review"]').first.click()
         page.wait_for_selector('[data-act="flip"]', timeout=10000)
         sm.locator('[data-act="flip"]').click()
@@ -171,6 +212,15 @@ class StudyBrowserTests(unittest.TestCase):
         sm.locator('[data-act="rate"][data-rating="good"]').click()
         page.wait_for_selector("text=复习完成", timeout=10000)
         self.assertIn("已复习", sm.locator(".st-stats").inner_text())
+        sm.locator('[data-act="review-back"]').first.click()
+        page.wait_for_selector('[data-act="open-deck"]', timeout=10000)
+        sm.locator('[data-act="open-deck"]').first.click()
+        page.wait_for_selector('[data-act="add-card"]', timeout=10000)
+        sm.locator('[data-act="add-card"]').first.click()
+        page.wait_for_selector('[data-form="card"]')
+        self.assertEqual(page.locator('[data-form="card"] textarea[name="options"]').count(), 1)
+        page.locator('[data-form="card"] [data-st-modal-close]').last.click()
+        page.wait_for_selector('[data-form="card"]', state="detached")
         self.assertTrue(any("交卷" in msg for msg in dialogs))
 
         # 手机宽度下三张卡片不横向溢出

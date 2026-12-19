@@ -2,7 +2,7 @@
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime,
   stemText, stemHtml, formatAnswer, createAnswerForm, openDialog,
-} from '../study/common.js?v=1.0.0';
+} from '../study/common.js?v=1.0.1';
 
 export default {
   id: 'study-practice',
@@ -96,7 +96,7 @@ export default {
         </div>`;
       return `
         <div class="st-head">
-          <div><h2>学习 · 练习</h2><p>题库、练习与错题复习</p></div>
+          <div><h2>刷题</h2><p>题库、练习与错题复习</p></div>
           <div class="st-head-actions">
             <button class="st-btn small primary" data-act="open-practice-config" type="button">开始练习</button>
             <button class="st-btn small" data-act="new-question" type="button">新建</button>
@@ -157,7 +157,7 @@ export default {
     function practiceHtml() {
       if (practiceResult) return practiceResultHtml();
       if (!practice) {
-        return `<div class="st-head"><div><h2>学习 · 练习</h2><p>答题并查看解析</p></div></div>${tabsHtml()}${practiceLandingHtml()}`;
+        return `<div class="st-head"><div><h2>刷题</h2><p>答题并查看解析</p></div></div>${tabsHtml()}${practiceLandingHtml()}`;
       }
       const { attempt } = practice;
       const items = attempt.items || [];
@@ -423,7 +423,6 @@ export default {
           <button class="st-btn primary" type="submit">开始练习</button>
         </div>
       </form>`;
-      dialog.root.querySelector('[data-st-modal-close]').addEventListener('click', dialog.close);
       dialog.body.querySelector('form').addEventListener('submit', async (event) => {
         event.preventDefault();
         const fd = new FormData(event.currentTarget);
@@ -520,7 +519,6 @@ export default {
         answerEditor.innerHTML = answerEditorHtml(nextType, {});
         answerHelpEl.textContent = answerHelp(nextType);
       });
-      dialog.root.querySelector('[data-st-modal-close]').addEventListener('click', dialog.close);
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -598,7 +596,6 @@ export default {
       const contentInput = form.querySelector('[name="content"]');
       const formatSelect = form.querySelector('[name="format"]');
       const upsertInput = form.querySelector('[name="upsert"]');
-      dialog.root.querySelector('[data-st-modal-close]').addEventListener('click', dialog.close);
       async function runImport(dryRun) {
         const content = contentInput.value.trim();
         if (!content) { ctx.toast?.('粘贴要导入的内容'); return; }
