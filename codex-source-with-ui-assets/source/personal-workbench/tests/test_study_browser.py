@@ -82,7 +82,9 @@ class StudyBrowserTests(unittest.TestCase):
         context = self.browser.new_context(viewport={"width": 1400, "height": 1000})
         page = context.new_page()
         errors = []
+        csp_errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("console", lambda msg: csp_errors.append(msg.text) if msg.type == "error" and "Content Security Policy" in msg.text else None)
         dialogs = []
         page.on("dialog", lambda dialog: (dialogs.append(dialog.message), dialog.accept()))
         self.login(page)
@@ -169,6 +171,23 @@ class StudyBrowserTests(unittest.TestCase):
         self.assertEqual(form.locator("[data-section]").count(), 1)
         form.locator('[data-act="add-section"]').click()
         self.assertEqual(form.locator("[data-section]").count(), 2)
+        layout = form.evaluate("""() => {
+          const rect = (el) => el.getBoundingClientRect();
+          const sections = [...document.querySelectorAll('[data-section]')].map(rect);
+          const hint = rect(document.querySelector('[data-form="template"] .st-hint'));
+          const actions = rect(document.querySelector('[data-form="template"] .st-modal-actions'));
+          const body = document.querySelector('.st-modal-body');
+          return {
+            sections, hintTop: hint.top, hintBottom: hint.bottom,
+            actionsTop: actions.top, actionsBottom: actions.bottom,
+            bodyScrollHeight: body.scrollHeight, bodyClientHeight: body.clientHeight,
+            bodyOverflow: getComputedStyle(body).overflowY,
+          };
+        }""")
+        self.assertGreaterEqual(layout["hintTop"], layout["sections"][1]["bottom"] - 1)
+        self.assertGreaterEqual(layout["actionsTop"], layout["hintBottom"] - 1)
+        self.assertGreater(layout["bodyScrollHeight"], layout["bodyClientHeight"])
+        self.assertEqual(layout["bodyOverflow"], "auto")
         form.locator('[data-act="remove-section"]').last.click()
         self.assertEqual(form.locator("[data-section]").count(), 1)
         form.locator('button[type="submit"]').click()
@@ -231,6 +250,7 @@ class StudyBrowserTests(unittest.TestCase):
         for width in widths:
             self.assertLessEqual(width["sw"], width["cw"] + 1)
         self.assertEqual(errors, [])
+        self.assertEqual(csp_errors, [])
 
 
 if __name__ == "__main__":

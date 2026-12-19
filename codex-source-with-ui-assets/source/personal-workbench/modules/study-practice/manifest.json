@@ -1,7 +1,7 @@
 {
   "id": "study-practice",
   "name": "刷题",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "题库管理、导入、练习（立即判分/整卷交卷）、错题本自动收录并支持移出。",
   "category": "学习",
   "kind": "card",

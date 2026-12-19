@@ -2,7 +2,7 @@
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime, fmtDuration,
   stemHtml, formatAnswer, createAnswerForm, openDialog,
-} from '../study/common.js?v=1.0.1';
+} from '../study/common.js?v=1.0.2';
 
 export default {
   id: 'study-exam',
@@ -136,7 +136,7 @@ export default {
     function landingHtml() {
       return `<div class="st-head"><div><h2>模拟考试</h2><p>选择模板开始一场限时考试</p></div></div>
       ${tabsHtml()}
-      ${templates.length ? `<div class="st-panel"><b>从模板开考</b><div class="st-list" style="margin-top:8px">${templates.map((tpl) => `
+      ${templates.length ? `<div class="st-panel"><b>从模板开考</b><div class="st-list st-mt8">${templates.map((tpl) => `
         <div class="st-row"><div class="st-row-main"><div class="st-row-title">${E(tpl.title)}</div><div class="st-row-sub">${tpl.question_count || 0} 题 · ${tpl.spec?.duration_minutes || 60} 分钟 · 满分 ${tpl.total_score || 0}</div></div>
         <div class="st-row-actions"><button class="st-btn small primary" data-act="start-template" data-id="${tpl.id}" type="button">开始考试</button></div></div>`).join('')}</div></div>` : `<div class="st-empty"><strong>还没有考试模板</strong>先到「考试模板」新建一个模板，再回来开考。<div class="st-empty-actions"><button class="st-btn small" data-act="tab" data-tab="templates" type="button">去建模板</button></div></div>`}`;
     }
@@ -163,12 +163,12 @@ export default {
             <div class="st-question-head"><span class="st-question-index">第 ${exam.index + 1} 题</span><span class="st-chip">${E(typeLabel(item.payload.question_type))}</span><span class="st-chip muted">${item.max_score} 分</span>${tags}</div>
             <div class="st-stem">${stemHtml(ctx, item.payload)}</div>
             <div data-answer-slot></div>
-            <div class="st-inline" style="justify-content:space-between">
+            <div class="st-inline st-between">
               <button class="st-btn small" data-act="exam-flag" type="button">${exam.flagged?.has(item.id) ? '取消标记' : '标记本题'}</button>
               <div class="st-inline"><button class="st-btn small" data-act="exam-prev" type="button" ${exam.index <= 0 ? 'disabled' : ''}>上一题</button><button class="st-btn small" data-act="exam-next" type="button" ${exam.index >= items.length - 1 ? 'disabled' : ''}>下一题</button></div>
             </div>
           </div>
-          <aside class="st-panel se-palette"><div class="st-muted" style="margin-bottom:6px">答题卡</div><div class="se-palette-grid">${palette}</div></aside>
+          <aside class="st-panel se-palette"><div class="st-muted st-mb6">答题卡</div><div class="se-palette-grid">${palette}</div></aside>
         </div>`;
     }
 
@@ -311,7 +311,7 @@ export default {
       const tagOptions = ['<option value="">不限标签</option>', ...tags.map((tag) => `<option value="${E(tag)}" ${section.tag === tag ? 'selected' : ''}>${E(tag)}</option>`)].join('');
       const typeOptions = ['<option value="">不限题型</option>', ...Object.entries(TYPE_LABELS).map(([value, label]) => `<option value="${value}" ${section.question_type === value ? 'selected' : ''}>${E(label)}</option>`)].join('');
       return `<section class="st-panel se-section" data-section="${index}">
-        <div class="st-inline" style="justify-content:space-between"><b>分节 ${index + 1}</b><button class="st-link danger" data-act="remove-section" data-index="${index}" type="button">移除</button></div>
+        <div class="st-inline st-between"><b>分节 ${index + 1}</b><button class="st-link danger" data-act="remove-section" data-index="${index}" type="button">移除</button></div>
         <div class="st-form-grid">
           <label class="st-field"><span>分节标题</span><input class="st-input" data-sec="title" value="${E(section.title || '')}" placeholder="如：第一部分 基础题"></label>
           <label class="st-field"><span>每题分值</span><input class="st-input" data-sec="score_per" type="number" min="0.5" step="0.5" value="${Number(section.score_per) || 5}"></label>
@@ -353,7 +353,7 @@ export default {
           <label class="st-field"><span>考试时长（分钟）</span><input class="st-input" name="duration_minutes" type="number" min="1" max="600" value="${Number(spec.duration_minutes) || 60}"></label>
           <label class="st-field span2"><span>说明（可选）</span><input class="st-input" name="description" value="${E(tpl?.description || '')}" placeholder="考试范围或注意事项"></label>
         </div>
-        <div class="st-inline" style="justify-content:space-between"><b>分节</b><button class="st-btn small" data-act="add-section" type="button">添加分节</button></div>
+        <div class="st-inline st-between"><b>分节</b><button class="st-btn small" data-act="add-section" type="button">添加分节</button></div>
         <div class="st-list" data-sections>${sections.map((s, i) => sectionRowHtml(s, i, tags)).join('')}</div>
         <div class="st-hint">指定题目 ID 可以在题库列表中查看；若抽题条件匹配的题目不足，开考时会提示。</div>
         <div class="st-modal-actions">

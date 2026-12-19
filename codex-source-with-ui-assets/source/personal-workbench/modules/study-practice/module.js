@@ -2,7 +2,7 @@
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime,
   stemText, stemHtml, formatAnswer, createAnswerForm, openDialog,
-} from '../study/common.js?v=1.0.1';
+} from '../study/common.js?v=1.0.2';
 
 export default {
   id: 'study-practice',
@@ -111,8 +111,8 @@ export default {
         </div>
         <div class="st-inline">
           <input class="st-input st-grow" data-field="search" type="search" value="${E(filters.search)}" placeholder="搜索题干 / 标签" aria-label="搜索题库">
-          <select class="st-input" data-field="type" style="width:110px" aria-label="题型筛选">${typeOptions}</select>
-          <select class="st-input" data-field="tag" style="width:130px" aria-label="标签筛选">${tagOptions}</select>
+          <select class="st-input st-w110" data-field="type" aria-label="题型筛选">${typeOptions}</select>
+          <select class="st-input st-w130" data-field="tag" aria-label="标签筛选">${tagOptions}</select>
           <button class="st-btn small" data-act="search" type="button">筛选</button>
         </div>
         <div class="st-row-sub">共 ${questions.length} 道${filters.search || filters.tag || filters.type ? '（已筛选）' : ''}${loading ? ' · 读取中…' : ''}</div>
@@ -143,11 +143,11 @@ export default {
 
     function practiceLandingHtml() {
       return `<div class="st-panel">
-        <div class="st-inline" style="justify-content:space-between">
+        <div class="st-inline st-between">
           <div><b>开始一组练习</b><div class="st-row-sub">可立即判分或整卷交卷；错题会自动进入错题本。</div></div>
           <button class="st-btn small primary" data-act="open-practice-config" type="button">配置练习</button>
         </div>
-        <div class="st-inline" style="margin-top:9px">
+        <div class="st-inline st-mt9">
           <button class="st-btn small" data-act="quick-practice" data-scope="all" type="button">练全部题库</button>
           <button class="st-btn small" data-act="quick-practice" data-scope="wrong" type="button">练错题本</button>
         </div>
@@ -184,7 +184,7 @@ export default {
             <button class="st-btn small" data-act="practice-stop" type="button">结束练习</button>
           </div>
         </div>
-        <div class="st-progress-track"><i style="width:${percent}%"></i></div>
+        <progress class="st-progress" max="100" value="${percent}"></progress>
         <div class="st-card st-question-card" data-practice-item="${item.id}">
           <div class="st-question-head">
             <span class="st-question-index">第 ${practice.index + 1} 题</span>
@@ -196,7 +196,7 @@ export default {
           <div data-answer-slot></div>
           ${feedback ? feedbackHtml(feedback) : ''}
         </div>
-        <div class="st-inline" style="justify-content:space-between">
+        <div class="st-inline st-between">
           <div class="st-muted">${isImmediate ? (locked ? '已判定，查看解析后继续。' : '作答后点「提交答案」。') : '答案暂存，交卷后统一判分。'}</div>
           <div class="st-inline">${navButtons}</div>
         </div>`;
@@ -576,10 +576,10 @@ export default {
       });
       dialog.body.innerHTML = `<form class="st-page" data-form="import">
         <div class="st-inline">
-          <label class="st-field" style="width:140px"><span>格式</span>
+          <label class="st-field st-w140"><span>格式</span>
             <select class="st-input" name="format"><option value="json">JSON</option><option value="markdown">Markdown</option></select>
           </label>
-          <label class="st-inline" style="margin-top:16px"><input type="checkbox" name="upsert" checked> <span class="st-muted">同 external_id 内容变化时更新版本</span></label>
+          <label class="st-inline st-mt16"><input type="checkbox" name="upsert" checked> <span class="st-muted">同 external_id 内容变化时更新版本</span></label>
         </div>
         <label class="st-field"><span>内容</span>
           <textarea class="st-input st-textarea" name="content" rows="11" placeholder='[{"question_type":"single_choice","stem":"1+1=?","options":["1","2"],"answer":"B","tags":["数学"]}]'></textarea>
@@ -614,7 +614,7 @@ export default {
           resultBox.innerHTML = `<div class="st-panel">
             <b>${dryRun ? '预览结果' : '导入结果'}</b>
             <div class="st-row-sub">共 ${s.total || 0} 条 · 新增 ${s.created || 0}${dryRun ? `（将新增 ${s.would_create || 0}）` : ''} · 更新 ${s.updated || 0}${dryRun ? `（将更新 ${s.would_update || 0}）` : ''} · 跳过 ${s.skipped || 0} · 错误 ${s.errors || 0}</div>
-            ${errors.length ? `<div class="st-error" style="margin-top:6px">${errors.slice(0, 5).map((e) => `第 ${e.index + 1} 条：${E(e.error)}`).join('<br>')}</div>` : ''}
+            ${errors.length ? `<div class="st-error st-mt6">${errors.slice(0, 5).map((e) => `第 ${e.index + 1} 条：${E(e.error)}`).join('<br>')}</div>` : ''}
           </div>`;
           if (!dryRun && !errors.length) {
             ctx.toast?.(`导入完成：新增 ${s.created || 0}，更新 ${s.updated || 0}`);

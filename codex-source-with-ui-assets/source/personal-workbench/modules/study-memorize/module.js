@@ -1,7 +1,7 @@
 // 背记卡片：卡组管理、手动/题库生成卡片、FSRS 间隔复习。
 import {
   esc, qs, api, fmtDateTime, stemText, openDialog,
-} from '../study/common.js?v=1.0.1';
+} from '../study/common.js?v=1.0.2';
 
 export default {
   id: 'study-memorize',
@@ -136,7 +136,7 @@ export default {
       return `<div class="st-head"><div><h2>复习中</h2><p>${review.deckName ? E(review.deckName) + ' · ' : ''}第 ${review.index + 1} / ${review.cards.length} 张</p></div>
         <div class="st-head-actions"><button class="st-btn small" data-act="review-exit" type="button">退出</button></div>
       </div>
-      <div class="st-progress-track"><i style="width:${percent}%"></i></div>
+      <progress class="st-progress" max="100" value="${percent}"></progress>
       <div class="st-card sm-flashcard" data-card-id="${card.id}">
         <div class="st-meta"><span class="st-chip muted">${E(card.deck_name || '')}</span><span class="st-chip muted">复习 ${card.reps || 0} 次</span><span class="st-chip muted">遗漏 ${card.lapses || 0} 次</span></div>
         <div class="sm-front">${E(card.front)}</div>
@@ -144,14 +144,14 @@ export default {
         ${review.flipped ? `<div class="sm-divider"></div><div class="sm-back"><div class="st-muted">答案</div><div>${E(card.back)}</div></div>` : ''}
       </div>
       ${review.flipped ? `<div class="st-panel sm-rate">
-        <div class="st-muted" style="margin-bottom:6px">这次回忆得怎么样？</div>
+        <div class="st-muted st-mb6">这次回忆得怎么样？</div>
         <div class="sm-rate-grid">
           <button class="st-btn sm-rate-again" data-act="rate" data-rating="again" type="button"><b>重来</b><span>没想起来</span></button>
           <button class="st-btn sm-rate-hard" data-act="rate" data-rating="hard" type="button"><b>困难</b><span>勉强记得</span></button>
           <button class="st-btn sm-rate-good" data-act="rate" data-rating="good" type="button"><b>良好</b><span>正常回忆</span></button>
           <button class="st-btn sm-rate-easy" data-act="rate" data-rating="easy" type="button"><b>轻松</b><span>非常熟练</span></button>
         </div>
-      </div>` : `<div class="st-inline" style="justify-content:center"><button class="st-btn primary" data-act="flip" type="button">显示答案</button></div>`}`;
+      </div>` : `<div class="st-inline st-center"><button class="st-btn primary" data-act="flip" type="button">显示答案</button></div>`}`;
     }
 
     function openDeckModal() {

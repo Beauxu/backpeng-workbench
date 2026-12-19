@@ -1,7 +1,7 @@
 {
   "id": "study-memorize",
   "name": "背记卡片",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "背记卡片：卡组与卡片管理、从题库生成卡片、FSRS 间隔复习与到期队列。",
   "category": "学习",
   "kind": "card",

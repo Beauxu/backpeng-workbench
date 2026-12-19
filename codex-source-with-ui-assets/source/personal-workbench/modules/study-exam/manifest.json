@@ -1,7 +1,7 @@
 {
   "id": "study-exam",
   "name": "模拟考试",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "模拟考试：模板分节组卷、限时考试、本地答案草稿、交卷判分、错题收集与历史成绩解析。",
   "category": "学习",
   "kind": "card",
