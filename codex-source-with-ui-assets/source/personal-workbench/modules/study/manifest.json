@@ -1,204 +1,233 @@
 {
-  "id": "study",
-  "name": "学习内核",
-  "version": "1.0.2",
-  "description": "学习模块共享内核：题库与版本化题目、练习、考试模板与答题快照、错题本、卡组与 FSRS 间隔复习。",
-  "category": "学习",
-  "kind": "service",
-  "protocol": "back/3",
-  "api_version": 3,
-  "surface": [],
-  "placement": [],
-  "multiple": false,
-  "entry": "client.js",
-  "icon": "materials",
-  "data_scope": "identity",
-  "inject": {
-    "services": [
-      "db",
-      "auth",
-      "events"
-    ]
-  },
-  "contributes": {
-    "routes": [
-      {
-        "method": "GET",
-        "path": "/v1/openapi.json",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/guide",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/context",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/questions",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/questions",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/questions/batch",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/questions/import",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/questions/{question_id}",
-        "auth": "session"
-      },
-      {
-        "method": "PUT",
-        "path": "/v1/questions/{question_id}",
-        "auth": "session"
-      },
-      {
-        "method": "DELETE",
-        "path": "/v1/questions/{question_id}",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/questions/{question_id}/check",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/wrong-book",
-        "auth": "session"
-      },
-      {
-        "method": "DELETE",
-        "path": "/v1/wrong-book/{question_id}",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/practice/start",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/decks",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/decks",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/decks/batch",
-        "auth": "session"
-      },
-      {
-        "method": "DELETE",
-        "path": "/v1/decks/{deck_id}",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/cards",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/cards",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/cards/batch",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/cards/from-questions",
-        "auth": "session"
-      },
-      {
-        "method": "DELETE",
-        "path": "/v1/cards/{card_id}",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/review/queue",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/reviews",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/exam-templates",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/exam-templates",
-        "auth": "session"
-      },
-      {
-        "method": "PUT",
-        "path": "/v1/exam-templates/{template_id}",
-        "auth": "session"
-      },
-      {
-        "method": "DELETE",
-        "path": "/v1/exam-templates/{template_id}",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/exams/start",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/attempts",
-        "auth": "session"
-      },
-      {
-        "method": "GET",
-        "path": "/v1/attempts/{attempt_id}",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/attempts/{attempt_id}/answer",
-        "auth": "session"
-      },
-      {
-        "method": "POST",
-        "path": "/v1/attempts/{attempt_id}/submit",
-        "auth": "session"
-      }
-    ]
-  },
-  "events": {
-    "emits": [
-      "study.question.imported",
-      "study.attempt.submitted",
-      "study.review.completed"
-    ]
-  }
+ "id": "study",
+ "name": "学习内核",
+ "version": "1.1.0",
+ "description": "学习模块共享内核：题库与版本化题目、练习、考试模板与答题快照、错题本、卡组与 FSRS 间隔复习。",
+ "category": "学习",
+ "kind": "service",
+ "protocol": "back/3",
+ "api_version": 3,
+ "surface": [],
+ "placement": [],
+ "multiple": false,
+ "entry": "client.js",
+ "icon": "materials",
+ "data_scope": "identity",
+ "inject": {
+  "services": [
+   "db",
+   "auth",
+   "events"
+  ]
+ },
+ "contributes": {
+  "routes": [
+   {
+    "method": "GET",
+    "path": "/v1/openapi.json",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/guide",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/context",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/questions",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/questions",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/questions/batch",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/questions/import",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/questions/{question_id}",
+    "auth": "session"
+   },
+   {
+    "method": "PUT",
+    "path": "/v1/questions/{question_id}",
+    "auth": "session"
+   },
+   {
+    "method": "DELETE",
+    "path": "/v1/questions/{question_id}",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/questions/{question_id}/check",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/wrong-book",
+    "auth": "session"
+   },
+   {
+    "method": "DELETE",
+    "path": "/v1/wrong-book/{question_id}",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/practice/start",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/decks",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/decks",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/decks/batch",
+    "auth": "session"
+   },
+   {
+    "method": "DELETE",
+    "path": "/v1/decks/{deck_id}",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/cards",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/cards",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/cards/batch",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/cards/from-questions",
+    "auth": "session"
+   },
+   {
+    "method": "DELETE",
+    "path": "/v1/cards/{card_id}",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/review/queue",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/reviews",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/exam-templates",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/exam-templates",
+    "auth": "session"
+   },
+   {
+    "method": "PUT",
+    "path": "/v1/exam-templates/{template_id}",
+    "auth": "session"
+   },
+   {
+    "method": "DELETE",
+    "path": "/v1/exam-templates/{template_id}",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/exams/start",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/attempts",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/attempts/{attempt_id}",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/attempts/{attempt_id}/answer",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/attempts/{attempt_id}/submit",
+    "auth": "session"
+   },
+   {
+    "method": "PUT",
+    "path": "/v1/decks/{deck_id}",
+    "auth": "session"
+   },
+   {
+    "method": "PUT",
+    "path": "/v1/cards/{card_id}",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/reviews/undo",
+    "auth": "session"
+   },
+   {
+    "method": "GET",
+    "path": "/v1/export",
+    "auth": "session"
+   },
+   {
+    "method": "POST",
+    "path": "/v1/attempts/{attempt_id}/self-grade",
+    "auth": "session"
+   }
+  ]
+ },
+ "events": {
+  "emits": [
+   "study.question.imported",
+   "study.attempt.submitted",
+   "study.review.completed",
+   "study.attempt.self_graded",
+   "study.deck.updated",
+   "study.card.updated",
+   "study.review.undone"
+  ]
+ }
 }

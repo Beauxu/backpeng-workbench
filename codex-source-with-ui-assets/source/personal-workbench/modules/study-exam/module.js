@@ -1,8 +1,8 @@
 // 模拟考试：考试模板、限时答题、本地草稿、交卷判分与历史记录。
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime, fmtDuration,
-  stemHtml, formatAnswer, createAnswerForm, openDialog,
-} from '../study/common.js?v=1.0.2';
+  stemHtml, formatAnswer, createAnswerForm, openDialog, openQuestionPicker, downloadJson,
+} from '../study/common.js?v=1.1.0';
 
 export default {
   id: 'study-exam',
@@ -32,12 +32,52 @@ export default {
     const call = (path, method, body) => api(ctx, path, method, body);
     const draftKey = (attemptId) => `study-exam-draft-${attemptId}`;
 
-    function saveDraft() {
-      if (!exam || !currentForm) return;
-      const value = currentForm.getValue();
-      if (value) exam.answers[currentItemId] = value;
-      else delete exam.answers[currentItemId];
-      try { localStorage.setItem(draftKey(exam.attempt.id), JSON.stringify({ answers: exam.answers, flagged: exam.flagged, index: exam.index })); } catch (_) {}
+    let saveTimer = null;
+    let saveChain = Promise.resolve();
+    let savedAt = 0;
+
+    function queueServerSave(itemId, value) {
+      exam.pendingAnswers = exam.pendingAnswers || {};
+      exam.pendingAnswers[itemId] = value;
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(flushServerSave, 700);
+    }
+
+    function flushServerSave() {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      if (!exam || !exam.pendingAnswers) return saveChain;
+      const entries = Object.entries(exam.pendingAnswers);
+      if (!entries.length) return saveChain;
+      exam.pendingAnswers = {};
+      const attemptId = exam.attempt.id;
+      for (const [itemId, value] of entries) {
+        saveChain = saveChain.then(async () => {
+          try {
+            const res = await call(`/attempts/${attemptId}/answer`, 'POST', { item_id: Number(itemId), answer: value });
+            if (res.expired) { ctx.toast?.('考试已到时，已自动交卷'); examResult = res.attempt; exam = null; render(); return; }
+            savedAt = Date.now();
+            const tag = root.querySelector('[data-saved-hint]');
+            if (tag) tag.textContent = '已保存';
+          } catch (error) {
+            // 409 => 已交卷，忽略；其他提示一次
+            if (String(error.message || '').includes('结束')) return;
+            ctx.toast?.(error.message || '保存答案失败');
+          }
+        });
+      }
+      return saveChain;
+    }
+
+    function saveDraft(immediate = false) {
+      if (!exam) return;
+      if (currentForm && currentItemId) {
+        const value = currentForm.getValue();
+        if (value) exam.answers[currentItemId] = value;
+        else delete exam.answers[currentItemId];
+        queueServerSave(currentItemId, value);
+      }
+      try { localStorage.setItem(draftKey(exam.attempt.id), JSON.stringify({ index: exam.index, flagged: [...(exam.flagged || [])] })); } catch (_) {}
+      if (immediate) flushServerSave();
     }
 
     function clearTimer() {
@@ -122,7 +162,7 @@ export default {
         <div class="st-empty-actions"><button class="st-btn small primary" data-act="new-template" type="button">新建考试模板</button></div>
       </div>`;
       return `<div class="st-head"><div><h2>模拟考试</h2><p>模板组卷、限时答题与成绩留档</p></div>
-        <div class="st-head-actions"><button class="st-btn small primary" data-act="new-template" type="button">新建模板</button><button class="st-btn small" data-act="reload-templates" type="button">刷新</button></div>
+        <div class="st-head-actions"><button class="st-btn small primary" data-act="new-template" type="button">新建模板</button><button class="st-btn small" data-act="export-data" type="button">导出</button><button class="st-btn small" data-act="reload-templates" type="button">刷新</button></div>
       </div>
       ${tabsHtml()}
       <div class="st-stats">
@@ -155,7 +195,7 @@ export default {
       const tags = (item.payload.tags || []).map((tag) => `<span class="st-chip muted">${E(tag)}</span>`).join('');
       return `<div class="st-head">
           <div><h2>${E(attempt.title || '考试')}</h2><p>第 ${exam.index + 1} / ${items.length} 题 · 已答 ${answered} 题</p></div>
-          <div class="st-head-actions"><span class="st-chip warn" data-exam-timer>剩余 ${fmtDuration(remain)}</span><button class="st-btn small primary" data-act="exam-submit" type="button">交卷</button></div>
+          <div class="st-head-actions"><span class="st-muted" data-saved-hint>答案自动保存</span><span class="st-chip warn" data-exam-timer>剩余 ${fmtDuration(remain)}</span><button class="st-btn small primary" data-act="exam-submit" type="button">交卷</button></div>
         </div>
         ${tabsHtml()}
         <div class="se-exam-grid">
@@ -180,14 +220,18 @@ export default {
       const list = items.map((item) => {
         const payload = item.payload;
         const sol = item.solution || {};
-        const cls = item.pending ? 'pending' : (item.correct ? 'ok' : 'bad');
-        const label = item.pending ? '待自评' : (item.correct ? '正确' : '错误');
+        const graded = !item.pending && item.correct !== null && item.correct !== undefined;
+        const cls = item.pending ? 'pending' : (item.correct === true ? 'ok' : 'bad');
+        const label = item.pending ? '待自评' : (item.correct === true ? '正确' : (graded ? '错误' : '已评分'));
         return `<div class="st-card st-question-card">
           <div class="st-question-head"><span class="st-question-index">第 ${item.position} 题</span><span class="st-chip">${E(typeLabel(payload.question_type))}</span><span class="st-chip ${cls === 'ok' ? 'ok' : (cls === 'bad' ? 'danger' : 'warn')}">${label}</span><span class="st-chip muted">${Number(item.score || 0)} / ${item.max_score} 分</span></div>
           <div class="st-stem">${stemHtml(ctx, payload)}</div>
           <div class="st-row-sub"><b>你的答案：</b>${E(formatAnswer(payload, item.answer))}</div>
           <div class="st-row-sub"><b>正确答案：</b>${E(formatAnswer(payload, sol.answer))}</div>
           ${sol.explanation ? `<div class="st-row-sub"><b>解析：</b>${E(sol.explanation)}</div>` : ''}
+          ${item.pending ? `<div class="st-self-grade"><span class="st-muted">主观题请自评（满分 ${item.max_score} 分）：</span>
+            <input class="st-input st-w90" type="number" min="0" max="${item.max_score}" step="0.5" value="${Number(item.score || 0)}" data-grade-input data-item="${item.id}">
+            <button class="st-btn small primary" data-act="self-grade" data-item="${item.id}" type="button">提交自评</button></div>` : ''}
         </div>`;
       }).join('');
       return `<div class="st-head"><div><h2>考试结果</h2><p>${E(attempt.title || '考试')} · ${E(fmtDateTime(attempt.submitted_at))}</p></div>
@@ -248,9 +292,9 @@ export default {
     async function enterExamAttempt(attempt) {
       let draft = null;
       try { draft = JSON.parse(localStorage.getItem(draftKey(attempt.id)) || 'null'); } catch (_) {}
-      const answers = draft?.answers || {};
+      const answers = {};
       for (const item of attempt.items || []) {
-        if (item.answer && !answers[item.id]) answers[item.id] = item.answer;
+        if (item.answer) answers[item.id] = item.answer;
       }
       const flagged = new Set(draft?.flagged || []);
       const remaining = attempt.remaining_seconds != null ? Number(attempt.remaining_seconds) : 3600;
@@ -275,8 +319,8 @@ export default {
 
     async function submitExam(auto = false) {
       if (!exam || busy) return;
+      saveDraft(true);
       if (!auto) {
-        saveDraft();
         const total = (exam.attempt.items || []).length;
         const answered = Object.keys(exam.answers || {}).filter((id) => exam.answers[id]).length;
         if (!window.confirm(`确定交卷？共 ${total} 题，已答 ${answered} 题，未答按 0 分计。`)) return;
@@ -301,7 +345,7 @@ export default {
 
     function goTo(index) {
       if (!exam) return;
-      saveDraft();
+      saveDraft(true);
       const items = exam.attempt.items || [];
       exam.index = Math.max(0, Math.min(items.length - 1, index));
       render();
@@ -318,7 +362,15 @@ export default {
           <label class="st-field"><span>抽题标签</span><select class="st-input" data-sec="tag">${tagOptions}</select></label>
           <label class="st-field"><span>抽题题型</span><select class="st-input" data-sec="question_type">${typeOptions}</select></label>
           <label class="st-field"><span>随机抽题数量</span><input class="st-input" data-sec="count" type="number" min="1" max="200" value="${Number(section.count) || 5}"></label>
-          <label class="st-field"><span>或指定题目 ID（逗号分隔）</span><input class="st-input" data-sec="question_ids" value="${E((section.question_ids || []).join(','))}" placeholder="如：1,2,3（填写后忽略抽题条件）"></label>
+          <div class="st-field"><span>或从题库选题（选了题目则忽略抽题条件）</span>
+            <div class="st-inline">
+              <input type="hidden" data-sec="question_ids" value="${E((section.question_ids || []).join(','))}">
+              <button class="st-btn small" data-act="pick-questions" data-index="${index}" type="button">从题库选题</button>
+              <span class="st-chip muted" data-picked-count="${index}">已选 ${(section.question_ids || []).length} 题</span>
+              ${(section.question_ids || []).length ? `<button class="st-link danger" data-act="clear-picked" data-index="${index}" type="button">清空</button>` : ''}
+            </div>
+            ${(section.question_ids || []).length ? `<div class="st-row-sub" data-picked-ids="${index}">#${E((section.question_ids || []).join('、#'))}</div>` : ''}
+          </div>
         </div>
       </section>`;
     }
@@ -363,15 +415,42 @@ export default {
       </form>`;
       const form = dialog.body.querySelector('form');
       const sectionsBox = form.querySelector('[data-sections]');
-      sectionsBox.addEventListener('click', (event) => {
+      let pickerQuestions = null;
+      async function ensureQuestions() {
+        if (pickerQuestions) return pickerQuestions;
+        const res = await call(`/questions${qs({ identity_id: identityId, limit: 500, status: 'active' })}`);
+        pickerQuestions = res.items || [];
+        return pickerQuestions;
+      }
+      sectionsBox.addEventListener('click', async (event) => {
         const btn = event.target.closest('[data-act]');
         if (!btn) return;
         readSectionsFromContainer(sectionsBox, sections);
-        if (btn.dataset.act === 'remove-section') {
+        const act = btn.dataset.act;
+        if (act === 'remove-section') {
           sections.splice(Number(btn.dataset.index), 1);
           if (!sections.length) sections.push({ title: '第一部分', score_per: 5, tag: '', question_type: '', count: 5, question_ids: [] });
+        } else if (act === 'clear-picked') {
+          const idx = Number(btn.dataset.index);
+          if (sections[idx]) sections[idx].question_ids = [];
+        } else if (act === 'pick-questions') {
+          const idx = Number(btn.dataset.index);
+          const section = sections[idx];
+          if (!section) return;
+          let list;
+          try { list = await ensureQuestions(); } catch (error) { ctx.toast?.(error.message || '读取题库失败'); return; }
+          openQuestionPicker(ctx, {
+            questions: list,
+            selected: section.question_ids || [],
+            title: `为「${section.title || `分节 ${idx + 1}`}」选题`,
+            onConfirm: (ids) => {
+              section.question_ids = ids;
+              sectionsBox.innerHTML = sections.map((x, i) => sectionRowHtml(x, i, tags)).join('');
+            },
+          });
+          return;
         }
-        sectionsBox.innerHTML = sections.map((s, i) => sectionRowHtml(s, i, tags)).join('');
+        sectionsBox.innerHTML = sections.map((x, i) => sectionRowHtml(x, i, tags)).join('');
       });
       form.querySelector('[data-act="add-section"]').addEventListener('click', () => {
         readSectionsFromContainer(sectionsBox, sections);
@@ -445,6 +524,32 @@ export default {
           }
           render();
         }
+        return;
+      }
+      if (act === 'export-data') {
+        try {
+          const bundle = await call(`/export${qs({ identity_id: identityId })}`);
+          downloadJson(`study-export-${new Date().toISOString().slice(0, 10)}.json`, bundle);
+          ctx.toast?.('已导出学习数据');
+        } catch (error) { ctx.toast?.(error.message || '导出失败'); }
+        return;
+      }
+      if (act === 'self-grade') {
+        const itemId = Number(target.dataset.item);
+        const maxScore = (examResult.items || []).find((it) => it.id === itemId)?.max_score;
+        const input = target.closest('.st-self-grade')?.querySelector('[data-grade-input]');
+        const raw = Number(input?.value);
+        if (!Number.isFinite(raw) || raw < 0) { ctx.toast?.('填写有效分数'); return; }
+        if (maxScore && raw > Number(maxScore)) { ctx.toast?.(`分数不能超过 ${maxScore}`); return; }
+        if (busy) return;
+        busy = true; target.disabled = true;
+        try {
+          const res = await call(`/attempts/${examResult.id}/self-grade`, 'POST', { item_id: itemId, score: raw });
+          examResult = res.attempt;
+          ctx.toast?.('已记录自评');
+          render();
+        } catch (error) { ctx.toast?.(error.message || '自评失败'); target.disabled = false; }
+        finally { busy = false; }
         return;
       }
       if (act === 'reload-templates') { await refreshTemplates(); render(); return; }

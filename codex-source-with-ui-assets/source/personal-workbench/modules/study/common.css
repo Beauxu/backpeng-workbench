@@ -114,3 +114,15 @@
 .st-link:hover{color:var(--back-color-accent-strong,#87511f)}
 .st-link.danger{color:var(--back-color-feedback-danger,#b83a2f)}
 .st-empty-actions{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+.st-w90{width:90px}
+.st-chip.id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--back-color-ink-muted,#877d70);background:transparent;border:1px dashed var(--back-color-line-soft,#ddd2c0)}
+.st-self-grade{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:9px;padding:8px 10px;border-radius:9px;border:1px solid var(--back-color-line-soft,#ece5da);background:var(--back-color-bg-surface-soft,#fbf7f0)}
+.st-pick{display:flex;flex-direction:column;gap:8px;min-height:0}
+.st-pick-list{max-height:46vh;display:flex;flex-direction:column;gap:4px}
+.st-pick-row{display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border-radius:9px;border:1px solid var(--back-color-line-soft,#ece5da);cursor:pointer}
+.st-pick-row:hover{background:var(--back-color-bg-surface-soft,#fbf7f0)}
+.st-pick-row.is-picked{border-color:var(--back-color-accent-primary,#9b5e24);background:var(--back-color-accent-faint,#f5ece0)}
+.st-pick-row input{margin-top:2px}
+.st-pick-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--back-color-ink-muted,#877d70);white-space:nowrap;padding-top:1px}
+.st-pick-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.st-pick-stem{font-size:12px;line-height:1.45;color:var(--back-color-ink-strong,#2f2a24);word-break:break-word}

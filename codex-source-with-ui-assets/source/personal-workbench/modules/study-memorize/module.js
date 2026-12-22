@@ -1,7 +1,7 @@
 // 背记卡片：卡组管理、手动/题库生成卡片、FSRS 间隔复习。
 import {
-  esc, qs, api, fmtDateTime, stemText, openDialog,
-} from '../study/common.js?v=1.0.2';
+  esc, qs, api, fmtDateTime, stemText, openDialog, downloadJson,
+} from '../study/common.js?v=1.1.0';
 
 export default {
   id: 'study-memorize',
@@ -72,7 +72,7 @@ export default {
           <div class="st-empty-actions"><button class="st-btn small primary" data-act="new-deck" type="button">新建卡组</button><button class="st-btn small" data-act="from-questions" type="button">从题库生成</button></div>
         </div>`;
       return `<div class="st-head"><div><h2>背记卡片</h2><p>卡组、卡片与 FSRS 间隔复习</p></div>
-        <div class="st-head-actions"><button class="st-btn small primary" data-act="new-deck" type="button">新建卡组</button><button class="st-btn small" data-act="from-questions" type="button">从题库生成</button></div>
+        <div class="st-head-actions"><button class="st-btn small primary" data-act="new-deck" type="button">新建卡组</button><button class="st-btn small" data-act="from-questions" type="button">从题库生成</button><button class="st-btn small" data-act="export-data" type="button">导出</button></div>
       </div>${tabsHtml()}
       <div class="st-stats">
         <div class="st-stat"><b>${decks.length}</b><span>卡组</span></div>
@@ -92,11 +92,12 @@ export default {
             <div class="st-row-title">${E(card.front)}</div>
             <div class="st-row-sub">答案：${E(card.back.length > 120 ? card.back.slice(0, 120) + '…' : card.back)}</div>
           </div>
-          <div class="st-row-actions"><button class="st-btn small danger" data-act="delete-card" data-id="${card.id}" type="button">删除</button></div>
+          <div class="st-row-actions"><button class="st-btn small ghost" data-act="edit-card" data-id="${card.id}" type="button">编辑</button><button class="st-btn small danger" data-act="delete-card" data-id="${card.id}" type="button">删除</button></div>
         </div>`).join('') : `<div class="st-empty"><strong>这个卡组还是空的</strong>手动添加卡片，或从题库按标签导入。<div class="st-empty-actions"><button class="st-btn small" data-act="add-card" type="button">添加卡片</button><button class="st-btn small" data-act="from-questions" data-deck="${deck.id}" type="button">从题库生成</button></div></div>`;
       return `<div class="st-head"><div><h2>${E(deck.name)}</h2><p>共 ${deck.card_count || 0} 张 · 待复习 ${deck.due_count || 0} 张</p></div>
         <div class="st-head-actions">
           <button class="st-btn small" data-act="back-decks" type="button">返回卡组</button>
+          <button class="st-btn small" data-act="rename-deck" data-id="${deck.id}" type="button">改名</button>
           <button class="st-btn small" data-act="add-card" type="button">添加卡片</button>
           <button class="st-btn small primary" data-act="start-review" data-id="${deck.id}" type="button" ${(deck.due_count || 0) > 0 ? '' : 'disabled'}>开始复习</button>
         </div>
@@ -144,7 +145,7 @@ export default {
         ${review.flipped ? `<div class="sm-divider"></div><div class="sm-back"><div class="st-muted">答案</div><div>${E(card.back)}</div></div>` : ''}
       </div>
       ${review.flipped ? `<div class="st-panel sm-rate">
-        <div class="st-muted st-mb6">这次回忆得怎么样？</div>
+        <div class="st-inline st-between st-mb6"><span class="st-muted">这次回忆得怎么样？</span>${review.lastGrade ? `<button class="st-btn small" data-act="undo-review" type="button">撤销上一张</button>` : ''}</div>
         <div class="sm-rate-grid">
           <button class="st-btn sm-rate-again" data-act="rate" data-rating="again" type="button"><b>重来</b><span>没想起来</span></button>
           <button class="st-btn sm-rate-hard" data-act="rate" data-rating="hard" type="button"><b>困难</b><span>勉强记得</span></button>
@@ -179,17 +180,64 @@ export default {
       });
     }
 
-    function openCardModal() {
+    function openRenameDeckModal(deckId) {
+      const deck = decks.find((d) => d.id === Number(deckId));
+      if (!deck) return;
+      const dialog = openDialog({ title: '改名 / 修改说明', subtitle: '卡片与复习进度不受影响' });
+      dialog.body.innerHTML = `<form class="st-page" data-form="deck-rename">
+        <label class="st-field"><span>卡组名称</span><input class="st-input" name="name" required value="${E(deck.name)}"></label>
+        <label class="st-field"><span>说明（可选）</span><input class="st-input" name="description" value="${E(deck.description || '')}"></label>
+        <div class="st-modal-actions"><button class="st-btn" type="button" data-st-modal-close>取消</button><button class="st-btn primary" type="submit">保存</button></div>
+      </form>`;
+      const form = dialog.body.querySelector('form');
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        const fd = new FormData(form);
+        const name = String(fd.get('name') || '').trim();
+        if (!name) { ctx.toast?.('卡组名称不能为空'); return; }
+        busy = true;
+        try {
+          await call(`/decks/${deck.id}`, 'PUT', {
+            identity_id: identityId, name, description: String(fd.get('description') || '').trim(),
+          });
+          ctx.toast?.('卡组已更新');
+          dialog.close();
+          await refreshDecks(); render();
+        } catch (error) { ctx.toast?.(error.message || '保存失败'); }
+        finally { busy = false; }
+      });
+    }
+
+    async function exportData() {
+      if (busy) return;
+      busy = true;
+      try {
+        const bundle = await call(`/export${qs({ identity_id: identityId })}`);
+        downloadJson(`study-export-${new Date().toISOString().slice(0, 10)}.json`, bundle);
+        ctx.toast?.('已导出学习数据');
+      } catch (error) { ctx.toast?.(error.message || '导出失败'); }
+      finally { busy = false; }
+    }
+
+    function openCardModal(existing = null) {
       if (!activeDeckId) { ctx.toast?.('先进入一个卡组'); return; }
-      const dialog = openDialog({ title: '添加卡片', subtitle: '正面写问题/提示，背面写答案' });
+      const card = existing || null;
+      const type = (card?.card_type || 'qa').toLowerCase();
+      const optionsText = (card?.options || []).map((opt) => `${opt.id}. ${opt.text}`).join('\n');
+      const dialog = openDialog({ title: card ? '编辑卡片' : '添加卡片', subtitle: '正面写问题/提示，背面写答案' });
       dialog.body.innerHTML = `<form class="st-page" data-form="card">
         <div class="st-form-grid">
-          <label class="st-field"><span>卡片类型</span><select class="st-input" name="card_type"><option value="qa">问答卡</option><option value="cloze">填空卡</option><option value="choice">选择题</option></select></label>
-          <label class="st-field"><span>选项（选择题可选，每行一个如 A. 文本）</span><textarea class="st-input st-textarea" name="options" rows="2" placeholder="每行一个，如：A. 选项一"></textarea></label>
-          <label class="st-field span2"><span>正面</span><textarea class="st-input st-textarea" name="front" rows="3" required placeholder="问题或提示"></textarea></label>
-          <label class="st-field span2"><span>背面（答案）</span><textarea class="st-input st-textarea" name="back" rows="3" placeholder="答案或解释"></textarea></label>
+          <label class="st-field"><span>卡片类型</span><select class="st-input" name="card_type">
+            <option value="qa" ${type === 'qa' ? 'selected' : ''}>问答卡</option>
+            <option value="cloze" ${type === 'cloze' ? 'selected' : ''}>填空卡</option>
+            <option value="choice" ${type === 'choice' ? 'selected' : ''}>选择题</option>
+          </select></label>
+          <label class="st-field"><span>选项（选择题可选，每行一个如 A. 文本）</span><textarea class="st-input st-textarea" name="options" rows="2" placeholder="每行一个，如：A. 选项一">${E(optionsText)}</textarea></label>
+          <label class="st-field span2"><span>正面</span><textarea class="st-input st-textarea" name="front" rows="3" required placeholder="问题或提示">${E(card?.front || '')}</textarea></label>
+          <label class="st-field span2"><span>背面（答案）</span><textarea class="st-input st-textarea" name="back" rows="3" placeholder="答案或解释">${E(card?.back || '')}</textarea></label>
         </div>
-        <div class="st-modal-actions"><button class="st-btn" type="button" data-st-modal-close>取消</button><button class="st-btn primary" type="submit">保存卡片</button></div>
+        <div class="st-modal-actions"><button class="st-btn" type="button" data-st-modal-close>取消</button><button class="st-btn primary" type="submit">${card ? '保存修改' : '保存卡片'}</button></div>
       </form>`;
       const form = dialog.body.querySelector('form');
       form.addEventListener('submit', async (event) => {
@@ -204,12 +252,19 @@ export default {
         });
         busy = true;
         try {
-          await call('/cards', 'POST', {
-            identity_id: identityId, deck_id: activeDeckId,
-            card_type: fd.get('card_type'), front,
-            back: String(fd.get('back') || '').trim(), options,
-          });
-          ctx.toast?.('卡片已保存');
+          if (card) {
+            await call(`/cards/${card.id}`, 'PUT', {
+              identity_id: identityId, card_type: fd.get('card_type'), front,
+              back: String(fd.get('back') || '').trim(), options,
+            });
+          } else {
+            await call('/cards', 'POST', {
+              identity_id: identityId, deck_id: activeDeckId,
+              card_type: fd.get('card_type'), front,
+              back: String(fd.get('back') || '').trim(), options,
+            });
+          }
+          ctx.toast?.(card ? '卡片已更新' : '卡片已保存');
           dialog.close();
           await refreshDecks(); await refreshCards(activeDeckId); render();
         } catch (error) { ctx.toast?.(error.message || '保存卡片失败'); }
@@ -269,7 +324,7 @@ export default {
         const res = await call(`/review/queue${qs({ identity_id: identityId, deck_id: deckId || '', limit: 50 })}`);
         if (!res.cards?.length) { ctx.toast?.('当前没有到期的卡片'); return; }
         const deck = decks.find((d) => d.id === Number(deckId));
-        review = { cards: res.cards, index: 0, flipped: false, reviewed: 0, done: false, stats: { again: 0, hard: 0, good: 0, easy: 0 }, deckName: deck?.name || '' };
+        review = { cards: res.cards, index: 0, flipped: false, reviewed: 0, done: false, stats: { again: 0, hard: 0, good: 0, easy: 0 }, deckName: deck?.name || '', lastGrade: null };
         tab = 'review';
         render();
       } catch (error) { ctx.toast?.(error.message || '读取复习队列失败'); }
@@ -282,6 +337,7 @@ export default {
       busy = true;
       try {
         await call('/reviews', 'POST', { identity_id: identityId, card_id: card.id, rating, duration_ms: 0 });
+        review.lastGrade = { cardId: card.id, rating };
         review.stats[rating] = (review.stats[rating] || 0) + 1;
         review.reviewed += 1;
         review.index += 1;
@@ -321,6 +377,33 @@ export default {
         return;
       }
       if (act === 'add-card') { openCardModal(); return; }
+      if (act === 'edit-card') {
+        const id = Number(target.dataset.id);
+        const found = cards.find((c) => c.id === id);
+        if (found) openCardModal(found);
+        return;
+      }
+      if (act === 'rename-deck') { openRenameDeckModal(target.dataset.id); return; }
+      if (act === 'export-data') { await exportData(); return; }
+      if (act === 'undo-review') {
+        if (!review || !review.lastGrade || busy) return;
+        busy = true;
+        try {
+          await call('/reviews/undo', 'POST', { identity_id: identityId, card_id: review.lastGrade.cardId });
+          const rating = review.lastGrade.rating;
+          review.stats[rating] = Math.max(0, (review.stats[rating] || 0) - 1);
+          review.reviewed = Math.max(0, review.reviewed - 1);
+          review.index = Math.max(0, review.index - 1);
+          review.flipped = false;
+          review.done = false;
+          review.lastGrade = null;
+          ctx.toast?.('已撤销上一张的评分');
+          await refreshDecks();
+          render();
+        } catch (error) { ctx.toast?.(error.message || '撤销失败'); }
+        finally { busy = false; }
+        return;
+      }
       if (act === 'delete-card') {
         const id = Number(target.dataset.id);
         if (!window.confirm('确定删除这张卡片？')) return;

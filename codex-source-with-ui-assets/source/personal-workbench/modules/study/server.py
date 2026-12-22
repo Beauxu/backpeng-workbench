@@ -1324,7 +1324,7 @@ def _attempt_summary(row):
     }
 
 
-def _attempt_detail(db, attempt_id, *, include_solution=None):
+def _attempt_detail(db, attempt_id, *, include_solution=None, hide_result=None):
     rows = db.query("SELECT * FROM study_attempts WHERE id=?", (attempt_id,))
     if not rows:
         raise back_host.PluginHttpError(404, "答题记录不存在。")
@@ -1332,6 +1332,8 @@ def _attempt_detail(db, attempt_id, *, include_solution=None):
     items = db.query("SELECT * FROM study_attempt_items WHERE attempt_id=? ORDER BY position", (attempt_id,))
     submitted = attempt["status"] == "submitted"
     show_solution = submitted if include_solution is None else include_solution
+    if hide_result is None:
+        hide_result = submitted is False and attempt["kind"] == "exam"
     out_items = []
     for item in items:
         payload = _loads(item["payload_json"], {})
@@ -1344,6 +1346,10 @@ def _attempt_detail(db, attempt_id, *, include_solution=None):
             "score": item["score"], "pending": bool(item["pending"]), "time_ms": item["time_ms"],
             "flagged": bool(item["flagged"]), "answered_at": item["answered_at"],
         }
+        if hide_result:
+            entry["correct"] = None
+            entry["score"] = None
+            entry["pending"] = False
         if show_solution:
             entry["solution"] = solution
         out_items.append(entry)
@@ -1443,7 +1449,7 @@ def get_attempt(ctx, request):
     return {"ok": True, "attempt": attempt}
 
 
-def _record_answer(conn, attempt, item, answer, time_ms=0, flagged=None):
+def _record_answer(conn, attempt, item, answer, time_ms=0, flagged=None, mark_wrong=None):
     payload = _loads(item["payload_json"], {})
     solution = _loads(item["solution_json"], {})
     result = _grade(payload.get("question_type"), solution, answer, float(item["max_score"] or 1))
@@ -1455,7 +1461,8 @@ def _record_answer(conn, attempt, item, answer, time_ms=0, flagged=None):
          result["score"], 1 if result["pending"] else 0, int(time_ms or 0),
          None if flagged is None else (1 if flagged else 0), now, item["id"]),
     )
-    if result["correct"] is False:
+    should_mark = (attempt["kind"] != "exam") if mark_wrong is None else mark_wrong
+    if result["correct"] is False and should_mark:
         _mark_wrong(conn, attempt["identity_id"], item["question_id"], now)
     return result, {"answer": solution.get("answer"), "explanation": solution.get("explanation", "")}
 
@@ -1473,6 +1480,8 @@ def _auto_submit(conn, attempt):
             pending_count += 1
         if item["correct"]:
             correct_count += 1
+        elif attempt["kind"] == "exam" and item["correct"] is not None:
+            _mark_wrong(conn, attempt["identity_id"], item["question_id"], _iso(_now()))
         total_score += float(item["score"] or 0)
     now = _iso(_now())
     conn.execute(
@@ -1519,9 +1528,14 @@ def answer_attempt(ctx, request):
         counts = conn.execute(
             "SELECT COUNT(*) AS total, SUM(CASE WHEN answer_json IS NOT NULL THEN 1 ELSE 0 END) AS answered "
             "FROM study_attempt_items WHERE attempt_id=?", (attempt_id,)).fetchone()
+    progress = {"answered": int(counts["answered"] or 0), "total": int(counts["total"] or 0)}
+    if attempt["kind"] == "exam":
+        # 考试进行中不回传判分与答案，避免泄题；成绩在交卷后统一给出。
+        return {"ok": True, "item_id": item["id"], "position": item["position"],
+                "recorded": True, "progress": progress}
     return {"ok": True, "item_id": item["id"], "position": item["position"], "result": result,
             "answer": solution["answer"], "explanation": solution["explanation"],
-            "progress": {"answered": int(counts["answered"] or 0), "total": int(counts["total"] or 0)}}
+            "progress": progress}
 
 
 def submit_attempt(ctx, request):
@@ -1556,6 +1570,54 @@ def submit_attempt(ctx, request):
     ctx.emit("study.attempt.submitted", {"identity_id": attempt["identity_id"], "attempt_id": attempt_id,
                                           "kind": attempt["kind"], "score": summary["score"]})
     return {"ok": True, "summary": summary, "attempt": _attempt_detail(db, attempt_id)}
+
+
+def _recompute_attempt_score(conn, attempt_id):
+    item_rows = conn.execute("SELECT * FROM study_attempt_items WHERE attempt_id=? ORDER BY position",
+                             (attempt_id,)).fetchall()
+    total_score, total_max = 0.0, 0.0
+    for item in item_rows:
+        total_max += float(item["max_score"] or 0)
+        total_score += float(item["score"] or 0)
+    conn.execute("UPDATE study_attempts SET score=?,max_score=? WHERE id=?",
+                 (round(total_score, 4), round(total_max, 4), attempt_id))
+
+
+def self_grade_attempt(ctx, request):
+    db = _db(ctx)
+    attempt_id = _int(request.params.get("attempt_id"), "attempt_id", required=True)
+    body = _body(request)
+    rows = db.query("SELECT * FROM study_attempts WHERE id=?", (attempt_id,))
+    if not rows:
+        raise back_host.PluginHttpError(404, "答题记录不存在。")
+    attempt = rows[0]
+    if attempt["status"] not in ("active", "submitted"):
+        raise back_host.PluginHttpError(409, "该记录不可再自评。")
+    score = _int(body.get("score"), "score", required=True, minimum=0, maximum=1000)
+    item_id = body.get("item_id")
+    position = body.get("position")
+    if item_id is not None:
+        item_rows = db.query("SELECT * FROM study_attempt_items WHERE attempt_id=? AND id=?", (attempt_id, int(item_id)))
+    elif position is not None:
+        item_rows = db.query("SELECT * FROM study_attempt_items WHERE attempt_id=? AND position=?", (attempt_id, int(position)))
+    else:
+        raise back_host.PluginHttpError(400, "需要提供 item_id 或 position。")
+    if not item_rows:
+        raise back_host.PluginHttpError(404, "答题项不存在。")
+    item = item_rows[0]
+    max_score = float(item["max_score"] or 1)
+    if score > max_score:
+        raise back_host.PluginHttpError(400, "自评分数不能超过本题满分 %g。" % max_score)
+    now = _iso(_now())
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE study_attempt_items SET score=?,correct=?,pending=0,answered_at=? WHERE id=?",
+            (float(score), 1 if score >= max_score else 0, now, item["id"]),
+        )
+        _recompute_attempt_score(conn, attempt_id)
+    ctx.emit("study.attempt.self_graded", {"identity_id": attempt["identity_id"], "attempt_id": attempt_id,
+                                           "item_id": item["id"]})
+    return {"ok": True, "attempt": _attempt_detail(db, attempt_id)}
 
 
 # ------------------------------------------------------------------ decks / cards
@@ -1611,6 +1673,27 @@ def create_deck(ctx, request):
     identity_id = _identity(ctx, db, body)
     result = _create_deck(db, identity_id, body)
     return {"ok": True, **result}
+
+
+def update_deck(ctx, request):
+    db = _db(ctx)
+    deck_id = _int(request.params.get("deck_id"), "deck_id", required=True)
+    body = _body(request)
+    identity_id = _identity(ctx, db, body)
+    rows = db.query("SELECT * FROM study_decks WHERE id=? AND identity_id=?", (deck_id, identity_id))
+    if not rows:
+        raise back_host.PluginHttpError(404, "卡组不存在。")
+    name = str(body.get("name") or "").strip()[:120]
+    if not name:
+        raise back_host.PluginHttpError(400, "卡组名称不能为空。")
+    description = str(body.get("description", rows[0]["description"]) or "").strip()[:1000]
+    now = _iso(_now())
+    with db.connect() as conn:
+        conn.execute("UPDATE study_decks SET name=?,description=?,updated_at=? WHERE id=?",
+                     (name, description, now, deck_id))
+        row = conn.execute("SELECT * FROM study_decks WHERE id=?", (deck_id,)).fetchone()
+        total, due = 0, 0
+    return {"ok": True, "deck": _deck_out(row, total=total, due=due)}
 
 
 def _normalize_card(raw, *, default_deck_id=None):
@@ -1707,6 +1790,46 @@ def create_card(ctx, request):
         row = conn.execute("SELECT * FROM study_cards WHERE id=?", (card_id,)).fetchone()
         deck_row = conn.execute("SELECT name FROM study_decks WHERE id=?", (norm["deck_id"],)).fetchone()
     return {"ok": True, "status": status, "card": _card_out(row, deck_name=deck_row["name"] if deck_row else "")}
+
+
+
+def update_card(ctx, request):
+    db = _db(ctx)
+    card_id = _int(request.params.get("card_id"), "card_id", required=True)
+    body = _body(request)
+    identity_id = _identity(ctx, db, body)
+    rows = db.query("SELECT * FROM study_cards WHERE id=? AND identity_id=?", (card_id, identity_id))
+    if not rows:
+        raise back_host.PluginHttpError(404, "卡片不存在。")
+    old = rows[0]
+    front = str(body.get("front", old["front"]) or "").strip()[:10000]
+    if not front:
+        raise back_host.PluginHttpError(400, "卡片 front 不能为空。")
+    back = str(body.get("back", old["back"]) or "").strip()[:20000]
+    card_type = str(body.get("card_type", old["card_type"]) or old["card_type"]).strip().lower()
+    if card_type in ("front_back", "basic", "flashcard"):
+        card_type = "qa"
+    if card_type not in CARD_TYPES:
+        raise back_host.PluginHttpError(400, "card_type 只支持 qa / cloze / choice。")
+    options_raw = body.get("options", _loads(old["options_json"], []))
+    options = []
+    if isinstance(options_raw, list):
+        for idx, item in enumerate(options_raw[:12]):
+            if isinstance(item, dict):
+                options.append({"id": str(item.get("id") or chr(65 + idx))[:20],
+                                "text": str(item.get("text") or item.get("label") or "")[:1000]})
+            else:
+                options.append({"id": chr(65 + idx), "text": str(item)[:1000]})
+    checksum = hashlib.sha256(_dumps({"card_type": card_type, "front": front, "back": back, "options": options}).encode()).hexdigest()
+    now = _iso(_now())
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE study_cards SET card_type=?,front=?,back=?,options_json=?,checksum=?,updated_at=? WHERE id=?",
+            (card_type, front, back, _dumps(options), checksum, now, card_id),
+        )
+        row = conn.execute("SELECT * FROM study_cards WHERE id=?", (card_id,)).fetchone()
+        deck_row = conn.execute("SELECT name FROM study_decks WHERE id=?", (old["deck_id"],)).fetchone()
+    return {"ok": True, "card": _card_out(row, deck_name=deck_row["name"] if deck_row else "")}
 
 
 def batch_decks(ctx, request):
@@ -1999,6 +2122,45 @@ def review_card(ctx, request):
                            "reviewed_at": _iso(now)}}
 
 
+def undo_review(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    identity_id = _identity(ctx, db, body)
+    card_id = _int(body.get("card_id"), "card_id", required=True)
+    rows = db.query("SELECT * FROM study_cards WHERE id=? AND identity_id=?", (card_id, identity_id))
+    if not rows:
+        raise back_host.PluginHttpError(404, "卡片不存在。")
+    card = rows[0]
+    review = db.query("SELECT * FROM study_reviews WHERE card_id=? ORDER BY reviewed_at DESC, id DESC LIMIT 1",
+                      (card_id,))
+    if not review:
+        raise back_host.PluginHttpError(400, "这张卡片还没有复习记录可撤销。")
+    review_row = review[0]
+    prev = _loads(review_row["prev_json"], {})
+    due_at = (prev.get("due") or card["due_at"]) if prev else card["due_at"]
+    if not isinstance(due_at, str):
+        due_at = card["due_at"]
+    else:
+        due_at = due_at.replace("+00:00", "Z")
+    reps = max(0, int(card["reps"] or 0) - 1)
+    lapses = max(0, int(card["lapses"] or 0) - (1 if int(review_row["rating"] or 0) == 1 else 0))
+    now = _iso(_now())
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE study_cards SET fsrs_json=?,due_at=?,reps=?,lapses=?,last_review_at=?,last_rating=?,updated_at=? WHERE id=?",
+            (_dumps(prev), due_at, reps, lapses,
+             None if reps == 0 else card["last_review_at"], None if reps == 0 else card["last_rating"], now, card_id),
+        )
+        conn.execute("DELETE FROM study_reviews WHERE id=?", (review_row["id"],))
+        updated = conn.execute("SELECT c.*, d.name AS deck_name FROM study_cards c JOIN study_decks d ON d.id=c.deck_id "
+                               "WHERE c.id=?", (card_id,)).fetchone()
+    return {"ok": True, "card": _card_out(updated, deck_name=updated["deck_name"]),
+            "reverted_review_id": review_row["id"]}
+
+
+# ------------------------------------------------------------------ exam templates
+
+
 # ------------------------------------------------------------------ exam templates
 def _normalize_template_spec(raw_spec, db=None, identity_id=None):
     spec = raw_spec if isinstance(raw_spec, dict) else {}
@@ -2189,6 +2351,49 @@ def start_exam(ctx, request):
     return {"ok": True, "attempt": _attempt_detail(db, attempt_id)}
 
 
+
+def export_data(ctx, request):
+    """导出用户学习数据为 JSON 包（题库/卡组卡片/考试模板/错题本/练习与考试记录）。"""
+    db = _db(ctx)
+    identity_id = _identity(ctx, db, request.query or _body(request))
+    now = _iso(_now())
+    questions = [_question_out(row) for row in db.query(
+        "SELECT * FROM study_questions WHERE identity_id=?", (identity_id,))]
+    decks = []
+    for row in db.query("SELECT * FROM study_decks WHERE identity_id=? ORDER BY id", (identity_id,)):
+        cards = [_card_out(c) for c in db.query(
+            "SELECT * FROM study_cards WHERE deck_id=? ORDER BY id", (row["id"],))]
+        decks.append({**_deck_out(row), "cards": cards})
+    templates = []
+    for row in db.query("SELECT * FROM study_exam_templates WHERE identity_id=? ORDER BY id", (identity_id,)):
+        t = _template_out(row)
+        t.pop("identity_id", None)
+        templates.append(t)
+    wrong = []
+    for row in db.query(
+            "SELECT w.wrong_count,w.last_wrong_at,q.* FROM study_wrong_book w "
+            "JOIN study_questions q ON q.id=w.question_id "
+            "WHERE w.identity_id=? AND w.resolved_at IS NULL", (identity_id,)):
+        item = _question_out(row)
+        item.update({"wrong_count": row["wrong_count"], "last_wrong_at": row["last_wrong_at"]})
+        wrong.append(item)
+    attempts = []
+    for row in db.query("SELECT * FROM study_attempts WHERE identity_id=? ORDER BY started_at DESC, id DESC",
+                        (identity_id,)):
+        attempts.append(_attempt_detail(db, row["id"]))
+    return {
+        "ok": True,
+        "exported_at": now,
+        "identity_id": identity_id,
+        "schema_version": SCHEMA_VERSION,
+        "questions": questions,
+        "decks": decks,
+        "exam_templates": templates,
+        "wrong_book": wrong,
+        "attempts": attempts,
+    }
+
+
 # ------------------------------------------------------------------ register
 ROUTE_FUNCS = [
     ("GET", "/v1/openapi.json", openapi),
@@ -2207,15 +2412,19 @@ ROUTE_FUNCS = [
     ("POST", "/v1/practice/start", start_practice),
     ("GET", "/v1/decks", list_decks),
     ("POST", "/v1/decks", create_deck),
+    ("PUT", "/v1/decks/{deck_id}", update_deck),
     ("POST", "/v1/decks/batch", batch_decks),
     ("DELETE", "/v1/decks/{deck_id}", delete_deck),
     ("GET", "/v1/cards", list_cards),
     ("POST", "/v1/cards", create_card),
+    ("PUT", "/v1/cards/{card_id}", update_card),
     ("POST", "/v1/cards/batch", batch_cards),
     ("POST", "/v1/cards/from-questions", cards_from_questions),
     ("DELETE", "/v1/cards/{card_id}", delete_card),
     ("GET", "/v1/review/queue", review_queue),
     ("POST", "/v1/reviews", review_card),
+    ("POST", "/v1/reviews/undo", undo_review),
+    ("GET", "/v1/export", export_data),
     ("GET", "/v1/exam-templates", list_templates),
     ("POST", "/v1/exam-templates", create_template),
     ("PUT", "/v1/exam-templates/{template_id}", update_template),
@@ -2224,6 +2433,7 @@ ROUTE_FUNCS = [
     ("GET", "/v1/attempts", list_attempts),
     ("GET", "/v1/attempts/{attempt_id}", get_attempt),
     ("POST", "/v1/attempts/{attempt_id}/answer", answer_attempt),
+    ("POST", "/v1/attempts/{attempt_id}/self-grade", self_grade_attempt),
     ("POST", "/v1/attempts/{attempt_id}/submit", submit_attempt),
 ]
 

@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class StudyBrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory(prefix="wb-study-browser-")
+        cls.tmpdir = tempfile.mkdtemp(prefix="wb-study-browser-")
+        cls.tmp = tempfile.TemporaryDirectory(dir=cls.tmpdir)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             cls.port = sock.getsockname()[1]
@@ -121,6 +122,9 @@ class StudyBrowserTests(unittest.TestCase):
           const q = await api('/questions/batch', 'POST', { identity_id: 1, items: [{
             external_id: 'ui1', question_type: 'single_choice', stem: '1+1=?',
             options: ['1', '2', '3'], answer: 'B', explanation: '算术', tags: ['数学'],
+          }, {
+            external_id: 'ui2', question_type: 'short_answer', stem: '说说你为什么学习。',
+            answer: '自学', explanation: '开放题', tags: ['语文'],
           }] }).then(json);
           const qid = q.results[0].id;
           const tpl = await api('/exam-templates', 'POST', { identity_id: 1, title: 'UI小测',
@@ -167,7 +171,15 @@ class StudyBrowserTests(unittest.TestCase):
         page.wait_for_selector('[data-form="template"]')
         form = page.locator('[data-form="template"]')
         form.locator('[name="title"]').fill("界面模板")
-        form.locator('[data-sec="question_ids"]').first.fill(str(seeded["qid"]))
+        # 「指定题目 ID」已换成题库选题器：点开数选，确认后写入隐藏字段
+        form.locator('[data-act="pick-questions"]').first.click()
+        page.wait_for_selector('.st-pick-row', timeout=10000)
+        form.locator('[data-act="pick-questions"]').first.wait_for(state="visible")
+        page.locator(f'.st-pick input[data-qid="{seeded["qid"]}"]').check()
+        page.locator('[data-pick-ok]').click()
+        page.wait_for_selector('.st-pick', state="detached")
+        self.assertEqual(form.locator('[data-sec="question_ids"]').first.input_value(), str(seeded["qid"]))
+        self.assertIn(f"#{seeded['qid']}", form.locator('[data-picked-ids]').first.inner_text())
         self.assertEqual(form.locator("[data-section]").count(), 1)
         form.locator('[data-act="add-section"]').click()
         self.assertEqual(form.locator("[data-section]").count(), 2)
@@ -203,6 +215,10 @@ class StudyBrowserTests(unittest.TestCase):
         # 练习：开始 → 选择 B → 提交 → 完成 → 结果页
         sp.locator('[data-act="open-practice-config"]').first.click()
         page.wait_for_selector('[data-form="practice-config"]')
+        # 按「数学」标签练习，避开简答题，保证第一题是选择题
+        page.locator('[data-form="practice-config"] select[name="scope"]').select_option("tag")
+        page.wait_for_timeout(200)
+        page.locator('[data-form="practice-config"] select[name="tag"]').select_option("数学")
         page.locator('[data-form="practice-config"] button[type="submit"]').click()
         page.wait_for_selector("[data-practice-item]", timeout=10000)
         sp.locator('input[type="radio"][value="B"]').check()
@@ -219,6 +235,22 @@ class StudyBrowserTests(unittest.TestCase):
         se.locator('.st-row', has_text="UI小测").locator('[data-act="start-template"]').click()
         page.wait_for_selector("[data-exam-timer]", timeout=10000)
         se.locator('input[type="radio"][value="B"]').check()
+        # 考试逐题存服务端：作答后自动保存，且不泄露判分/答案；交卷后才给成绩
+        page.wait_for_timeout(1500)
+        active = page.evaluate("""async () => {
+          const list = await fetch('/api/plugins/study/v1/attempts?identity_id=1&kind=exam&limit=5').then((r) => r.json());
+          const act = (list.items || []).find((a) => a.status === 'active');
+          if (!act) return null;
+          const detail = await fetch('/api/plugins/study/v1/attempts/' + act.id).then((r) => r.json());
+          return detail.attempt;
+        }""")
+        self.assertIsNotNone(active, "考试进行中应能在服务端找到进行中的记录（逐题保存后）")
+        answered = [it for it in active["items"] if it.get("answer")]
+        self.assertTrue(answered, "作答应在服务端被记录")
+        for it in active["items"]:
+            self.assertIsNone(it.get("correct"), "考试进行中不应回传判分")
+            self.assertNotIn("solution", it, "考试进行中不应回传答案")
+        self.assertIn("已保存", se.locator("[data-saved-hint]").inner_text())
         se.locator('[data-act="exam-submit"]').click()
         page.wait_for_selector("text=考试结果", timeout=10000)
         self.assertIn("10", se.locator(".st-stats").inner_text())
@@ -240,7 +272,58 @@ class StudyBrowserTests(unittest.TestCase):
         self.assertEqual(page.locator('[data-form="card"] textarea[name="options"]').count(), 1)
         page.locator('[data-form="card"] [data-st-modal-close]').last.click()
         page.wait_for_selector('[data-form="card"]', state="detached")
+
+        # 卡片编辑与卡组改名
+        sm.locator('[data-act="edit-card"]').first.click()
+        page.wait_for_selector('[data-form="card"]')
+        self.assertIn("编辑卡片", page.locator('.st-modal h3').first.inner_text())
+        page.locator('[data-form="card"] textarea[name="back"]').fill('4（已修改）')
+        page.locator('[data-form="card"] button[type="submit"]').click()
+        page.wait_for_selector('[data-form="card"]', state="detached")
+        page.wait_for_timeout(600)
+        self.assertIn("已修改", sm.inner_text())
+        sm.locator('[data-act="rename-deck"]').first.click()
+        page.wait_for_selector('[data-form="deck-rename"]')
+        page.locator('[data-form="deck-rename"] [name="name"]').fill('改名后的卡组')
+        page.locator('[data-form="deck-rename"] button[type="submit"]').click()
+        page.wait_for_selector('[data-form="deck-rename"]', state="detached")
+        page.wait_for_timeout(600)
+        self.assertIn("改名后的卡组", sm.inner_text())
         self.assertTrue(any("交卷" in msg for msg in dialogs))
+
+        # 撤销上次评分：接口可用且把卡片放回待复习
+        undo = page.evaluate("""async () => {
+          const api = (path, method, body) => fetch('/api/plugins/study/v1' + path, {
+            method, headers: { 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          }).then((r) => r.json());
+          const deck = await api('/decks', 'POST', { identity_id: 1, name: '撤销卡组' });
+          const add = await api('/cards', 'POST', { identity_id: 1, deck_id: deck.deck.id, front: '撤销测试', back: '答案' });
+          const queue = await api('/review/queue?identity_id=1&deck_id=' + deck.deck.id + '&limit=5');
+          const card = queue.cards[0];
+          await api('/reviews', 'POST', { identity_id: 1, card_id: card.id, rating: 'good', duration_ms: 1200 });
+          const afterRate = await api('/decks?identity_id=1');
+          const undoRes = await api('/reviews/undo', 'POST', { identity_id: 1, card_id: card.id });
+          const afterUndo = await api('/decks?identity_id=1');
+          const d1 = (afterRate.items || []).find((d) => d.id === deck.deck.id);
+          const d2 = (afterUndo.items || []).find((d) => d.id === deck.deck.id);
+          return { dueAfterRate: d1?.due_count, dueAfterUndo: d2?.due_count, undoOk: undoRes.ok, cardId: add.card.id };
+        }""")
+        self.assertTrue(undo["undoOk"], "撤销评分接口应成功")
+        self.assertEqual(undo["dueAfterRate"], 0)
+        self.assertEqual(undo["dueAfterUndo"], 1, "撤销后卡片应回到待复习")
+
+        # 导出：三模块导出按钮触发下载（先把刷题切回题库列表）
+        if sp.locator('[data-act="result-bank"]').count():
+            sp.locator('[data-act="result-bank"]').first.click()
+            page.wait_for_selector('[data-act="export-data"]', timeout=10000)
+        with page.expect_download() as download_info:
+            sp.locator('[data-act="export-data"]').first.click()
+        download = download_info.value
+        self.assertTrue(download.suggested_filename.startswith("study-export-"))
+        export_path = download.path()
+        import json as _json
+        self.assertIn("questions", _json.load(open(export_path, encoding="utf-8")))
 
         # 手机宽度下三张卡片不横向溢出
         page.set_viewport_size({"width": 390, "height": 844})
@@ -251,6 +334,94 @@ class StudyBrowserTests(unittest.TestCase):
             self.assertLessEqual(width["sw"], width["cw"] + 1)
         self.assertEqual(errors, [])
         self.assertEqual(csp_errors, [])
+
+
+    def test_study_self_grade_and_picker(self):
+        """主观题自评（练习+考试）与考试模板题库选题器搜索。"""
+        context = self.browser.new_context(viewport={"width": 1400, "height": 1000}, accept_downloads=True)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("dialog", lambda dialog: dialog.accept())
+        self.login(page)
+        # 已由上一个用例加入三张卡片；这里只补一道简答题
+        seeded = page.evaluate("""async () => {
+          const api = (path, method, body) => fetch('/api/plugins/study/v1' + path, {
+            method, headers: { 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          }).then((r) => r.json());
+          const q = await api('/questions/batch', 'POST', { identity_id: 1, items: [{
+            external_id: 'ui-sa', question_type: 'short_answer', stem: '请谈谈你的学习方法。',
+            answer: {'reference': '先做题再看解析'}, explanation: '开放题，无标准答案', tags: ['语文'],
+          }] });
+          return { qid: q.results[0].id };
+        }""")
+        page.locator("text=学习者").first.click()
+        page.wait_for_selector(".sp-root", timeout=15000)
+        page.wait_for_timeout(800)
+        sp = page.locator(".sp-root")
+
+        # 练习主观题 → 待自评 → 自评给分
+        sp.locator('[data-act="open-practice-config"]').first.click()
+        page.wait_for_selector('[data-form="practice-config"]')
+        page.locator('[data-form="practice-config"] select[name="scope"]').select_option("tag")
+        page.wait_for_timeout(200)
+        page.locator('[data-form="practice-config"] select[name="tag"]').select_option("语文")
+        page.locator('[data-form="practice-config"] button[type="submit"]').click()
+        page.wait_for_selector("[data-practice-item]", timeout=10000)
+        sp.locator(".st-textarea").first.fill("先做题再看解析")
+        sp.locator('[data-act="practice-answer"]').click()
+        page.wait_for_selector('.st-feedback', timeout=10000)
+        self.assertIn("待自评", sp.locator(".st-feedback").inner_text())
+        sp.locator('[data-grade-input]').fill("1")
+        sp.locator('[data-act="self-grade"]').click()
+        page.wait_for_timeout(600)
+        fb_text = sp.locator(".st-feedback").inner_text()
+        self.assertNotIn("待自评", fb_text)
+        self.assertIn("分", fb_text)
+        # 结束练习
+        sp.locator('[data-act="practice-stop"]').click()
+        page.wait_for_selector("text=练习结果", timeout=10000)
+
+        # 考试模板选题器：搜索过滤
+        se = page.locator(".se-root")
+        se.locator('[data-act="new-template"]').first.click()
+        page.wait_for_selector('[data-form="template"]')
+        form = page.locator('[data-form="template"]')
+        form.locator('[data-act="pick-questions"]').first.click()
+        page.wait_for_selector('.st-pick-row', timeout=10000)
+        before = page.locator('.st-pick-row').count()
+        page.locator('[data-pick-search]').fill("学习方法")
+        page.wait_for_timeout(300)
+        after = page.locator('.st-pick-row').count()
+        self.assertLessEqual(after, before)
+        self.assertGreaterEqual(after, 1)
+        page.locator(f'.st-pick input[data-qid="{seeded["qid"]}"]').check()
+        page.locator('[data-pick-ok]').click()
+        page.wait_for_selector('.st-pick', state="detached")
+        form.locator('[name="title"]').fill("简答小测")
+        form.locator('[name="duration_minutes"]').fill("15")
+        # 该分节已选题目；直接把每题分值保持默认
+        form.locator('button[type="submit"]').click()
+        page.wait_for_selector('[data-form="template"]', state="detached")
+        page.wait_for_timeout(400)
+        self.assertIn("简答小测", se.inner_text())
+
+        # 考试主观题 → 交卷 → 待自评 → 自评
+        se.locator('[data-act="reload-templates"]').click()
+        page.wait_for_timeout(400)
+        se.locator('.st-row', has_text="简答小测").locator('[data-act="start-template"]').click()
+        page.wait_for_selector("[data-exam-timer]", timeout=10000)
+        se.locator(".st-textarea").first.fill("刷题并复盘")
+        page.wait_for_timeout(1200)
+        se.locator('[data-act="exam-submit"]').click()
+        page.wait_for_selector("text=考试结果", timeout=10000)
+        page.wait_for_selector('[data-act="self-grade"]', timeout=10000)
+        se.locator('[data-grade-input]').fill("2")
+        se.locator('[data-act="self-grade"]').click()
+        page.wait_for_timeout(600)
+        self.assertNotEqual("待自评", se.locator('.st-chip.warn').first.inner_text() if se.locator('.st-chip.warn').count() else "")
+        self.assertEqual(errors, [])
 
 
 if __name__ == "__main__":

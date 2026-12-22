@@ -1,8 +1,8 @@
 // 刷题：题库管理、导入、练习（立即判分/整卷交卷）与错题本。
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime,
-  stemText, stemHtml, formatAnswer, createAnswerForm, openDialog,
-} from '../study/common.js?v=1.0.2';
+  stemText, stemHtml, formatAnswer, createAnswerForm, openDialog, downloadJson,
+} from '../study/common.js?v=1.1.0';
 
 export default {
   id: 'study-practice',
@@ -101,6 +101,7 @@ export default {
             <button class="st-btn small primary" data-act="open-practice-config" type="button">开始练习</button>
             <button class="st-btn small" data-act="new-question" type="button">新建</button>
             <button class="st-btn small" data-act="open-import" type="button">导入</button>
+            <button class="st-btn small" data-act="export-data" type="button">导出</button>
           </div>
         </div>
         ${tabsHtml()}
@@ -126,6 +127,7 @@ export default {
       return `<div class="st-row">
         <div class="st-row-main">
           <div class="st-meta">
+            <span class="st-chip id">#${q.id}</span>
             <span class="st-chip">${E(typeLabel(q.question_type))}</span>
             <span class="st-chip muted">难度 ${Number(q.difficulty) || 3}</span>
             ${q.version > 1 ? `<span class="st-chip muted">v${q.version}</span>` : ''}
@@ -204,14 +206,22 @@ export default {
 
     function feedbackHtml(feedback) {
       const result = feedback.result || {};
-      const cls = result.pending ? 'pending' : (result.correct ? 'ok' : 'bad');
-      const title = result.pending ? '待自评' : (result.correct ? '回答正确' : '回答错误');
+      const graded = !result.pending && result.correct !== null && result.correct !== undefined;
+      const cls = result.pending ? 'pending' : (result.correct === true ? 'ok' : 'bad');
+      const title = result.pending ? '待自评' : (result.correct === true ? '回答正确' : (graded ? '回答错误' : '已评分'));
       const answerHtml = feedback.answer ? `<div class="st-feedback-body"><span class="st-feedback-label">正确答案：</span>${E(formatAnswer(feedback.payload || {}, feedback.answer))}</div>` : '';
       const explainHtml = feedback.explanation ? `<div class="st-feedback-body"><span class="st-feedback-label">解析：</span>${E(feedback.explanation)}</div>` : '';
+      const gradeHtml = result.pending
+        ? `<div class="st-self-grade">
+            <span class="st-muted">主观题请自评（满分 ${Number(feedback.maxScore || 0) || 0} 分）：</span>
+            <input class="st-input st-w90" type="number" min="0" max="${Number(feedback.maxScore || 0) || 100}" step="0.5" value="${Number(result.score || 0)}" data-grade-input data-item="${feedback.itemId || ''}">
+            <button class="st-btn small primary" data-act="self-grade" data-item="${feedback.itemId || ''}" type="button">提交自评</button>
+          </div>`
+        : '';
       return `<div class="st-feedback ${cls}">
         <b>${title}${result.score != null && result.max_score ? ` · ${result.score} / ${result.max_score} 分` : ''}</b>
         ${result.detail ? `<div class="st-feedback-body">${E(result.detail)}</div>` : ''}
-        ${answerHtml}${explainHtml}
+        ${answerHtml}${explainHtml}${gradeHtml}
       </div>`;
     }
 
@@ -225,14 +235,18 @@ export default {
       const list = items.map((item) => {
         const payload = item.payload;
         const sol = item.solution || {};
-        const cls = item.pending ? 'pending' : (item.correct ? 'ok' : 'bad');
-        const title = item.pending ? '待自评' : (item.correct ? '正确' : '错误');
+        const graded = !item.pending && item.correct !== null && item.correct !== undefined;
+        const cls = item.pending ? 'pending' : (item.correct === true ? 'ok' : 'bad');
+        const title = item.pending ? '待自评' : (item.correct === true ? '正确' : (graded ? '错误' : '已评分'));
         return `<div class="st-card st-question-card">
           <div class="st-question-head"><span class="st-question-index">第 ${item.position} 题</span><span class="st-chip">${E(typeLabel(payload.question_type))}</span><span class="st-chip ${cls === 'ok' ? 'ok' : (cls === 'bad' ? 'danger' : 'warn')}">${title}</span><span class="st-chip muted">${Number(item.score || 0)} / ${item.max_score} 分</span></div>
           <div class="st-stem">${stemHtml(ctx, payload)}</div>
           <div class="st-row-sub"><b>你的答案：</b>${E(formatAnswer(payload, item.answer))}</div>
           <div class="st-row-sub"><b>正确答案：</b>${E(formatAnswer(payload, sol.answer))}</div>
           ${sol.explanation ? `<div class="st-row-sub"><b>解析：</b>${E(sol.explanation)}</div>` : ''}
+          ${item.pending ? `<div class="st-self-grade"><span class="st-muted">主观题请自评（满分 ${item.max_score} 分）：</span>
+            <input class="st-input st-w90" type="number" min="0" max="${item.max_score}" step="0.5" value="${Number(item.score || 0)}" data-grade-input data-item="${item.id}">
+            <button class="st-btn small primary" data-act="self-grade" data-item="${item.id}" type="button">提交自评</button></div>` : ''}
         </div>`;
       }).join('');
       return `
@@ -252,7 +266,7 @@ export default {
       const list = wrongItems.length ? wrongItems.map((q) => `
         <div class="st-row">
           <div class="st-row-main">
-            <div class="st-meta"><span class="st-chip">${E(typeLabel(q.question_type))}</span>${(q.tags || []).map((tag) => `<span class="st-chip muted">${E(tag)}</span>`).join('')}<span class="st-chip warn">错 ${q.wrong_count} 次</span></div>
+            <div class="st-meta"><span class="st-chip id">#${q.id}</span><span class="st-chip">${E(typeLabel(q.question_type))}</span>${(q.tags || []).map((tag) => `<span class="st-chip muted">${E(tag)}</span>`).join('')}<span class="st-chip warn">错 ${q.wrong_count} 次</span></div>
             <div class="st-row-title">${E(stemText(q))}</div>
             <div class="st-row-sub">最近答错：${E(fmtDateTime(q.last_wrong_at))}</div>
           </div>
@@ -342,6 +356,8 @@ export default {
           answer: res.answer,
           explanation: res.explanation,
           payload: item.payload,
+          itemId: item.id,
+          maxScore: item.max_score,
         };
         render();
       } catch (error) {
@@ -366,6 +382,57 @@ export default {
         render();
       } catch (error) {
         ctx.toast?.(error.message || '交卷失败');
+      } finally {
+        busy = false;
+      }
+    }
+
+    async function selfGrade(itemId, maxScore, button) {
+      const attemptId = practiceResult ? practiceResult.id : practice?.attempt?.id;
+      if (!attemptId || busy) return;
+      const holder = button?.closest('.st-self-grade') || root;
+      const input = holder.querySelector('[data-grade-input]');
+      const raw = Number(input?.value);
+      if (!Number.isFinite(raw) || raw < 0) { ctx.toast?.('填写 0 到满分的分数'); return; }
+      if (maxScore && raw > Number(maxScore)) { ctx.toast?.(`分数不能超过 ${maxScore}`); return; }
+      busy = true;
+      button && (button.disabled = true);
+      try {
+        const res = await call(`/attempts/${attemptId}/self-grade`, 'POST', { item_id: itemId, score: raw });
+        if (practiceResult) {
+          practiceResult = res.attempt;
+        } else if (practice) {
+          const fresh = (res.attempt.items || []).find((it) => it.id === itemId);
+          const item = practice.attempt.items.find((it) => it.id === itemId);
+          if (item && fresh) {
+            item.correct = fresh.correct; item.pending = fresh.pending; item.score = fresh.score;
+          }
+          const fb = practice.results?.[itemId];
+          if (fb && fresh) {
+            fb.result = { ...(fb.result || {}), correct: fresh.correct, pending: fresh.pending,
+              score: fresh.score, max_score: fresh.max_score, detail: fb.result?.detail };
+          }
+        }
+        ctx.toast?.('已记录自评');
+        render();
+      } catch (error) {
+        ctx.toast?.(error.message || '自评失败');
+        button && (button.disabled = false);
+      } finally {
+        busy = false;
+      }
+    }
+
+    async function exportData() {
+      if (busy) return;
+      busy = true;
+      try {
+        const bundle = await call(`/export${qs({ identity_id: identityId })}`);
+        const stamp = new Date().toISOString().slice(0, 10);
+        downloadJson(`study-export-${stamp}.json`, bundle);
+        ctx.toast?.('已导出学习数据');
+      } catch (error) {
+        ctx.toast?.(error.message || '导出失败');
       } finally {
         busy = false;
       }
@@ -692,6 +759,16 @@ export default {
         return;
       }
       if (act === 'open-import') { openImportModal(); return; }
+      if (act === 'export-data') { await exportData(); return; }
+      if (act === 'self-grade') {
+        const holder = target.closest('.st-self-grade');
+        const itemId = Number(target.dataset.item || holder?.querySelector('[data-grade-input]')?.dataset.item);
+        const maxScore = practiceResult
+          ? (practiceResult.items || []).find((it) => it.id === itemId)?.max_score
+          : (practice?.attempt.items || []).find((it) => it.id === itemId)?.max_score;
+        await selfGrade(itemId, maxScore, target);
+        return;
+      }
       if (act === 'open-practice-config') { openPracticeConfig(); return; }
       if (act === 'quick-practice') {
         const scope = target.dataset.scope || 'all';

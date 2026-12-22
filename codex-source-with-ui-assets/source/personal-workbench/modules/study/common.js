@@ -255,3 +255,107 @@ export function renderAnswerFigure(ctx, payload, answer) {
   }
   return `<div class="st-result-answer">${esc(ctx, formatAnswer(payload, answer))}</div>`;
 }
+
+// 触发浏览器下载一个 JSON 文件（用于数据导出）。
+export function downloadJson(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// 从题库多选题目；返回选中的题目 ID 数组。
+// questions: 已加载的题目数组（含 id / stem / question_type / tags）。
+export function openQuestionPicker(ctx, { questions = [], selected = [], title = '从题库选题', onConfirm } = {}) {
+  const chosen = new Set((selected || []).map((id) => Number(id)).filter(Boolean));
+  let search = '';
+  let typeFilter = '';
+
+  const dialog = openDialog({ title, subtitle: '搜索或按题型筛选，勾选要加入的题目', wide: true });
+  const body = dialog.body;
+
+  function visible() {
+    const keyword = search.trim().toLowerCase();
+    return questions.filter((q) => {
+      if (typeFilter && q.question_type !== typeFilter) return false;
+      if (!keyword) return true;
+      const hay = `${q.id} ${stemText(q)} ${(q.tags || []).join(' ')}`.toLowerCase();
+      return hay.includes(keyword);
+    });
+  }
+
+  function renderBody() {
+    const typeOptions = ['<option value="">全部题型</option>',
+      ...Object.entries(TYPE_LABELS).map(([value, label]) => `<option value="${value}" ${typeFilter === value ? 'selected' : ''}>${esc(document, label)}</option>`)].join('');
+    const list = visible();
+    const rows = list.length ? list.map((q) => {
+      const checked = chosen.has(Number(q.id));
+      const tags = (q.tags || []).map((tag) => `<span class="st-chip muted">${esc(document, tag)}</span>`).join('');
+      return `<label class="st-pick-row ${checked ? 'is-picked' : ''}">
+        <input type="checkbox" data-qid="${q.id}" ${checked ? 'checked' : ''}>
+        <span class="st-pick-id">#${q.id}</span>
+        <span class="st-pick-main">
+          <span class="st-pick-stem">${esc(document, stemText(q)) || '（无题干）'}</span>
+          <span class="st-meta"><span class="st-chip">${esc(document, typeLabel(q.question_type))}</span>${tags}</span>
+        </span>
+      </label>`;
+    }).join('') : '<div class="st-empty">没有匹配的题目。</div>';
+    body.innerHTML = `<div class="st-pick">
+      <div class="st-inline">
+        <input class="st-input st-grow" data-pick-search type="search" value="${esc(document, search)}" placeholder="搜索题干 / 标签 / 编号" aria-label="搜索题目">
+        <select class="st-input st-w130" data-pick-type aria-label="题型">${typeOptions}</select>
+      </div>
+      <div class="st-row-sub">共 ${list.length} 道 · 已选 <b data-pick-count>${chosen.size}</b> 道</div>
+      <div class="st-list st-scroll st-pick-list">${rows}</div>
+      <div class="st-modal-actions">
+        <button class="st-btn" type="button" data-st-modal-close>取消</button>
+        <button class="st-btn" type="button" data-pick-clear>清空已选</button>
+        <button class="st-btn primary" type="button" data-pick-ok>确定（${chosen.size} 道）</button>
+      </div>
+    </div>`;
+  }
+
+  body.addEventListener('click', (event) => {
+    const check = event.target.closest('input[data-qid]');
+    if (check) {
+      const id = Number(check.dataset.qid);
+      if (check.checked) chosen.add(id); else chosen.delete(id);
+      check.closest('.st-pick-row')?.classList.toggle('is-picked', check.checked);
+      const countEl = body.querySelector('[data-pick-count]');
+      if (countEl) countEl.textContent = String(chosen.size);
+      const okBtn = body.querySelector('[data-pick-ok]');
+      if (okBtn) okBtn.textContent = `确定（${chosen.size} 道）`;
+      return;
+    }
+    if (event.target.closest('[data-pick-clear]')) {
+      chosen.clear();
+      renderBody();
+      return;
+    }
+    if (event.target.closest('[data-pick-ok]')) {
+      dialog.close();
+      onConfirm?.([...chosen], questions.filter((q) => chosen.has(Number(q.id))));
+    }
+  });
+  body.addEventListener('input', (event) => {
+    if (!event.target.matches('[data-pick-search]')) return;
+    search = event.target.value;
+    const caret = event.target.selectionStart;
+    renderBody();
+    const next = body.querySelector('[data-pick-search]');
+    if (next) { next.focus(); try { next.setSelectionRange(caret, caret); } catch (_) {} }
+  });
+  body.addEventListener('change', (event) => {
+    if (!event.target.matches('[data-pick-type]')) return;
+    typeFilter = event.target.value;
+    renderBody();
+  });
+
+  renderBody();
+  return dialog;
+}

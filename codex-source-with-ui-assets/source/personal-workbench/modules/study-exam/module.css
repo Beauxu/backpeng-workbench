@@ -1,4 +1,4 @@
-@import url("/modules/study/common.css?v=1.0.2");
+@import url("/modules/study/common.css?v=1.1.0");
 .se-root{height:100%;min-height:0}
 .se-scroll{max-height:min(58vh,620px);overflow:auto;padding-right:2px}
 .se-exam-grid{display:grid;grid-template-columns:minmax(0,1fr) 168px;gap:10px;align-items:start}

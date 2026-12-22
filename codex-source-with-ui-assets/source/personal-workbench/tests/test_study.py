@@ -315,3 +315,133 @@ def test_decks_cards_fsrs_and_from_questions(study):
     assert study.call("GET", "/v1/cards", query={"identity_id": 1, "deck_id": deck["id"]})[1]["items"].__len__() == 2
     study.call("DELETE", f"/v1/decks/{deck['id']}", query={"identity_id": 1})
     assert study.call("GET", "/v1/decks", query={"identity_id": 1})[1]["items"] == []
+
+def test_self_grade_updates_score_and_total(study):
+    study.call("POST", "/v1/questions/batch", {"identity_id": 1, "items": [
+        {"external_id": "sg1", "question_type": "essay", "stem": "简述光合作用",
+         "answer": {"reference": "植物利用光能合成有机物"}, "rubric": {"keywords": ["光能", "有机物"], "max_score": 10}},
+        make_choice("sg2"),
+    ]})
+    att = study.call("POST", "/v1/practice/start", {"identity_id": 1, "scope": "all", "count": 5})[1]["attempt"]
+    essay = next(it for it in att["items"] if it["payload"]["question_type"] == "essay")
+    study.call("POST", f"/v1/attempts/{att['id']}/answer", {"item_id": essay["id"], "answer": {"text": "不知道"}})
+    detail = study.call("GET", f"/v1/attempts/{att['id']}")[1]["attempt"]
+    item = next(it for it in detail["items"] if it["id"] == essay["id"])
+    assert item["pending"] is True
+    max_score = item["max_score"]
+    # over-max rejected
+    status, _ = study.call("POST", f"/v1/attempts/{att['id']}/self-grade",
+                           {"item_id": essay["id"], "score": int(max_score) + 5}, expect_ok=False)
+    assert status == 400
+    graded = study.call("POST", f"/v1/attempts/{att['id']}/self-grade",
+                        {"item_id": essay["id"], "score": max_score})[1]["attempt"]
+    g = next(it for it in graded["items"] if it["id"] == essay["id"])
+    assert g["pending"] == 0 and float(g["score"]) == max_score
+    assert float(graded["score"]) >= max_score
+    # works after submit too
+    sub = study.call("POST", f"/v1/attempts/{att['id']}/submit", {})[1]["attempt"]
+    assert sub["status"] == "submitted"
+
+
+def test_self_grade_validation(study):
+    study.call("POST", "/v1/questions/batch", {"identity_id": 1, "items": [make_choice()]})
+    att = study.call("POST", "/v1/practice/start", {"identity_id": 1, "scope": "all", "count": 1})[1]["attempt"]
+    status, _ = study.call("POST", f"/v1/attempts/{att['id']}/self-grade", {"score": 1}, expect_ok=False)
+    assert status == 400
+    status, _ = study.call("POST", "/v1/attempts/999999/self-grade",
+                           {"item_id": 1, "score": 1}, expect_ok=False)
+    assert status == 404
+
+
+def test_deck_rename_and_card_edit(study):
+    deck = study.call("POST", "/v1/decks", {"identity_id": 1, "name": "旧名"})[1]["deck"]
+    renamed = study.call("PUT", f"/v1/decks/{deck['id']}",
+                         {"identity_id": 1, "name": "新名", "description": "说明"})[1]["deck"]
+    assert renamed["name"] == "新名" and renamed["description"] == "说明"
+    status, _ = study.call("PUT", f"/v1/decks/{deck['id']}", {"identity_id": 1, "name": ""}, expect_ok=False)
+    assert status == 400
+    status, _ = study.call("PUT", f"/v1/decks/{deck['id']}", {"identity_id": 2, "name": "x"}, expect_ok=False)
+    assert status == 404
+
+    card = study.call("POST", "/v1/cards", {"identity_id": 1, "deck_id": deck["id"],
+                                            "front": "apple", "back": "苹果"})[1]["card"]
+    edited = study.call("PUT", f"/v1/cards/{card['id']}", {
+        "identity_id": 1, "front": "apple", "back": "苹果（水果）",
+        "card_type": "choice", "options": [{"id": "A", "text": "香蕉"}, {"id": "B", "text": "苹果"}],
+    })[1]["card"]
+    assert edited["back"] == "苹果（水果）" and edited["card_type"] == "choice"
+    assert len(edited["options"]) == 2
+    status, _ = study.call("PUT", f"/v1/cards/{card['id']}", {"identity_id": 2, "front": "x"}, expect_ok=False)
+    assert status == 404
+
+
+def test_review_undo_restores_previous_state(study):
+    deck = study.call("POST", "/v1/decks", {"identity_id": 1, "name": "撤销卡组"})[1]["deck"]
+    card = study.call("POST", "/v1/cards", {"identity_id": 1, "deck_id": deck["id"],
+                                            "front": "k", "back": "v"})[1]["card"]
+    status, _ = study.call("POST", "/v1/reviews/undo", {"identity_id": 1, "card_id": card["id"]}, expect_ok=False)
+    assert status == 400  # nothing to undo
+    r1 = study.call("POST", "/v1/reviews", {"identity_id": 1, "card_id": card["id"], "rating": "good"})[1]
+    assert r1["card"]["reps"] == 1
+    undone = study.call("POST", "/v1/reviews/undo", {"identity_id": 1, "card_id": card["id"]})[1]
+    assert undone["card"]["reps"] == 0 and undone["card"]["last_rating"] is None
+    assert undone["reverted_review_id"] == r1["review_log"].get("id", undone["reverted_review_id"])
+    # card is due again
+    queue = study.call("GET", "/v1/review/queue", query={"identity_id": 1, "deck_id": deck["id"]})[1]
+    assert queue["count"] == 1
+
+
+def test_export_bundle(study):
+    study.call("POST", "/v1/questions/batch", {"identity_id": 1, "items": [make_choice("e1")]})
+    deck = study.call("POST", "/v1/decks", {"identity_id": 1, "name": "导出卡组"})[1]["deck"]
+    study.call("POST", "/v1/cards", {"identity_id": 1, "deck_id": deck["id"], "front": "a", "back": "b"})
+    study.call("POST", "/v1/exam-templates", {"identity_id": 1, "title": "导出卷",
+                                              "spec": {"sections": [{"title": "s", "tag": "数学", "count": 1}]}})
+    bundle = study.call("GET", "/v1/export", query={"identity_id": 1})[1]
+    assert bundle["ok"] is True
+    assert len(bundle["questions"]) == 1
+    assert bundle["decks"][0]["cards"][0]["front"] == "a"
+    assert len(bundle["exam_templates"]) == 1
+    assert bundle["exported_at"]
+    # isolation
+    other = study.call("GET", "/v1/export", query={"identity_id": 2})[1]
+    assert other["questions"] == [] and other["decks"] == []
+
+def test_exam_progress_does_not_leak_answers_and_marks_wrong_on_submit(study):
+    q = study.call("POST", "/v1/questions/batch", {"identity_id": 1, "items": [
+        make_choice("lk1"), make_choice("lk2", stem="2+2=?", options=["4", "5"], answer="A"),
+    ]})[1]["results"]
+    tpl = study.call("POST", "/v1/exam-templates", {"identity_id": 1, "title": "防泄题",
+                                                    "spec": {"sections": [{"title": "s", "count": 2, "score_per": 5}]}})[1]["template"]
+    att = study.call("POST", "/v1/exams/start", {"identity_id": 1, "template_id": tpl["id"]})[1]["attempt"]
+    item = att["items"][0]
+    res = study.call("POST", f"/v1/attempts/{att['id']}/answer",
+                     {"item_id": item["id"], "answer": {"option_ids": ["A"]}})[1]
+    assert res["ok"] is True and res.get("recorded") is True
+    assert "result" not in res and "answer" not in res and "explanation" not in res
+    # detail during active exam must not leak correctness or solution
+    detail = study.call("GET", f"/v1/attempts/{att['id']}")[1]["attempt"]
+    active_item = next(it for it in detail["items"] if it["id"] == item["id"])
+    assert active_item["correct"] is None and active_item["score"] is None
+    assert "solution" not in active_item
+    assert active_item["answer"] is not None  # answers kept for resume
+    # wrong book stays empty until submit
+    assert study.call("GET", "/v1/wrong-book", query={"identity_id": 1})[1]["count"] == 0
+    # submit: unanswered counts 0, answered-wrong enters wrong book
+    sub = study.call("POST", f"/v1/attempts/{att['id']}/submit", {})[1]
+    assert sub["attempt"]["status"] == "submitted"
+    wrong = study.call("GET", "/v1/wrong-book", query={"identity_id": 1})[1]
+    assert wrong["count"] == 1
+    assert "solution" in sub["attempt"]["items"][0]
+
+
+def test_practice_immediate_still_returns_grading(study):
+    study.call("POST", "/v1/questions/batch", {"identity_id": 1, "items": [make_choice()]})
+    att = study.call("POST", "/v1/practice/start", {"identity_id": 1, "scope": "all", "count": 1,
+                                                    "mode": "immediate"})[1]["attempt"]
+    item = att["items"][0]
+    res = study.call("POST", f"/v1/attempts/{att['id']}/answer",
+                     {"item_id": item["id"], "answer": {"option_ids": ["A"]}})[1]
+    assert res["result"]["correct"] is False
+    assert res["answer"] is not None
+

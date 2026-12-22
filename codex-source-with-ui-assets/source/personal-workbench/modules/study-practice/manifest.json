@@ -1,25 +1,25 @@
 {
-  "id": "study-practice",
-  "name": "刷题",
-  "version": "1.0.2",
-  "description": "题库管理、导入、练习（立即判分/整卷交卷）、错题本自动收录并支持移出。",
-  "category": "学习",
-  "kind": "card",
-  "protocol": "back/3",
-  "api_version": 3,
-  "surface": [
-    "identity"
-  ],
-  "placement": [
-    "identity"
-  ],
-  "multiple": true,
-  "default_size": {
-    "w": 24,
-    "h": 30
-  },
-  "entry": "client.js",
-  "style": "module.css",
-  "icon": "materials",
-  "data_scope": "identity"
+ "id": "study-practice",
+ "name": "刷题",
+ "version": "1.1.0",
+ "description": "题库管理、导入、练习（立即判分/整卷交卷）、错题本自动收录并支持移出。",
+ "category": "学习",
+ "kind": "card",
+ "protocol": "back/3",
+ "api_version": 3,
+ "surface": [
+  "identity"
+ ],
+ "placement": [
+  "identity"
+ ],
+ "multiple": true,
+ "default_size": {
+  "w": 24,
+  "h": 30
+ },
+ "entry": "client.js",
+ "style": "module.css",
+ "icon": "materials",
+ "data_scope": "identity"
 }
