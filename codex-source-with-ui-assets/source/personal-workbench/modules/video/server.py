@@ -727,6 +727,188 @@ def proxy(ctx, request):
     )
 
 
+# ------------------------------------------------------------------ live TV
+LIVE_PLAYLISTS = [
+    ("iptv-org 全量", "https://iptv-org.github.io/iptv/index.m3u"),
+    ("famelack 剧集频道", "https://data.famelack.com/tv/categories/series.json"),
+]
+_LIVE_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_LIVE_TTL = 900
+
+
+def _live_parse_m3u(text: str) -> list[dict]:
+    rows = []
+    pending = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#EXTINF"):
+            name = ""
+            if ',' in line:
+                name = line.rsplit(',', 1)[1].strip()
+            attrs = {}
+            for key in ("tvg-id", "tvg-logo", "group-title"):
+                import re as _re
+                m = _re.search(key + r'="([^"]*)"', line)
+                if m:
+                    attrs[key] = m.group(1).strip()
+            pending = {"name": name or "未命名频道", "logo": attrs.get("tvg-logo", ""),
+                       "group": attrs.get("group-title", "") or "未分类"}
+        elif line.startswith("#"):
+            continue
+        elif pending is not None:
+            pending["url"] = line
+            rows.append(pending)
+            pending = None
+    return rows
+
+
+def _live_parse_json(payload) -> list[dict]:
+    items = payload if isinstance(payload, list) else payload.get("items") or payload.get("list") or []
+    rows = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        streams = (item.get("sources") or {}).get("streams") or item.get("streams") or []
+        url = next((u for u in streams if isinstance(u, str) and u.strip()), "")
+        if not url:
+            continue
+        rows.append({
+            "name": str(item.get("name") or "未命名频道").strip(),
+            "logo": str(item.get("logo") or item.get("icon") or "").strip(),
+            "group": str(item.get("country") or item.get("group") or "国际").upper(),
+            "url": url.strip(),
+            "country": str(item.get("country") or "").lower(),
+            "id": str(item.get("nanoid") or ""),
+        })
+    return rows
+
+
+def _live_fetch(playlist_url: str) -> list[dict]:
+    import time as _time
+    hit = _LIVE_CACHE.get(playlist_url)
+    if hit and _time.time() - hit[0] < _LIVE_TTL:
+        return hit[1]
+    body, _ct = _read_url(playlist_url, accept="application/vnd.apple.mpegurl, application/json, text/plain, */*", limit=32 * 1024 * 1024)
+    text = body.decode("utf-8", "replace").strip()
+    if text.startswith("["):
+        try:
+            rows = _live_parse_json(json.loads(text))
+        except ValueError:
+            rows = _live_parse_m3u(text)
+    elif text.startswith("{"):
+        try:
+            rows = _live_parse_json(json.loads(text))
+        except ValueError:
+            rows = _live_parse_m3u(text)
+    else:
+        rows = _live_parse_m3u(text)
+    _LIVE_CACHE[playlist_url] = (_time.time(), rows)
+    return rows
+
+
+def live_lists(ctx, request):
+    """Return the built-in live playlist catalog."""
+    return {"ok": True, "items": [{"name": n, "url": u} for n, u in LIVE_PLAYLISTS]}
+
+
+def live_channels(ctx, request):
+    """List live channels from built-in IPTV playlists, filterable by group/q."""
+    db = _db(ctx)
+    identity_id = _identity(ctx, db, request)
+    query = request.query or {}
+    playlist = str(query.get("playlist") or LIVE_PLAYLISTS[0][1]).strip()
+    if playlist not in [u for _, u in LIVE_PLAYLISTS]:
+        raise back_host.PluginHttpError(400, "未知的播放列表。")
+    group = str(query.get("group") or "").strip()
+    phrase = str(query.get("q") or "").strip().lower()
+    page = _int(query.get("pg"), "pg", default=1, minimum=1, maximum=500)
+    try:
+        rows = _live_fetch(playlist)
+    except back_host.PluginHttpError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise back_host.PluginHttpError(502, f"直播列表读取失败：{exc}")
+    groups: dict[str, int] = {}
+    for row in rows:
+        g = row.get("group") or "未分类"
+        groups[g] = groups.get(g, 0) + 1
+    filtered = rows
+    if group:
+        filtered = [r for r in filtered if (r.get("group") or "未分类").lower() == group.lower()]
+    if phrase:
+        filtered = [r for r in filtered if phrase in r["name"].lower()]
+    per_page = 40
+    start = (page - 1) * per_page
+    slice_rows = filtered[start:start + per_page]
+    items = []
+    for row in slice_rows:
+        items.append({
+            "id": row.get("id") or ("live:" + row["url"]),
+            "name": row["name"],
+            "logo": row.get("logo", ""),
+            "group": row.get("group", ""),
+            "url": row["url"],
+        })
+    top_groups = sorted(groups.items(), key=lambda kv: -kv[1])[:40]
+    return {"ok": True, "items": items, "total": len(filtered), "page": page,
+            "has_more": start + per_page < len(filtered),
+            "groups": [{"name": n, "count": c} for n, c in top_groups]}
+
+
+LIVE_PROXY_PATH = "/api/plugins/video/v1/live/proxy"
+
+
+def _live_proxy_url(url: str) -> str:
+    return LIVE_PROXY_PATH + "?url=" + urllib.parse.quote(url, safe="")
+
+
+def _rewrite_live_playlist(text: str, base: str) -> str:
+    """Rewrite every playlist/segment/key reference to go through this same-origin proxy."""
+    import re as _re
+
+    out = []
+    uri_re = _re.compile(r'(URI=")([^"]+)(")')
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            out.append(line)
+            continue
+        if stripped.startswith("#"):
+            def _repl(match):
+                target = urllib.parse.urljoin(base, match.group(2))
+                return match.group(1) + _live_proxy_url(target) + match.group(3)
+            out.append(uri_re.sub(_repl, line))
+            continue
+        out.append(_live_proxy_url(urllib.parse.urljoin(base, stripped)))
+    return "\n".join(out) + "\n"
+
+
+def live_proxy(ctx, request):
+    """Same-origin proxy for live HLS playlists, segments and keys.
+
+    Playlists are rewritten so that hls.js fetches child playlists/segments/keys
+    through this endpoint too, which removes CORS requirements on the origin.
+    """
+    query = request.query or {}
+    url = str(query.get("url") or "").strip()
+    if not url:
+        raise back_host.PluginHttpError(400, "url 不能为空。")
+    _validate_url(url)
+    body, _ct = _read_url(url, accept="*/*", limit=8 * 1024 * 1024, timeout=20)
+    lower = url.lower().split("?", 1)[0]
+    if lower.endswith(".m3u8") or b"#EXTM3U" in body[:200]:
+        text = body.decode("utf-8", "replace")
+        base = url.rsplit("/", 1)[0] + "/"
+        return back_host.PluginHttpResponse(_rewrite_live_playlist(text, base), status=200,
+            content_type="application/vnd.apple.mpegurl; charset=utf-8",
+            headers={"Cache-Control": "no-store"})
+    return back_host.PluginHttpResponse(body, status=200,
+        content_type=_ct or "application/octet-stream",
+        headers={"Cache-Control": "no-store"})
+
+
 # ------------------------------------------------------------------ register
 ROUTE_FUNCS = [
     ("GET", "/v1/sources", list_sources),
@@ -742,6 +924,9 @@ ROUTE_FUNCS = [
     ("POST", "/v1/history", save_history),
     ("DELETE", "/v1/history", delete_history),
     ("GET", "/v1/proxy", proxy),
+    ("GET", "/v1/live/lists", live_lists),
+    ("GET", "/v1/live/channels", live_channels),
+    ("GET", "/v1/live/proxy", live_proxy),
 ]
 
 

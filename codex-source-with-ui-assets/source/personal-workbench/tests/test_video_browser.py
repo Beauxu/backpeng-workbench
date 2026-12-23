@@ -169,6 +169,18 @@ class VideoBrowserTests(unittest.TestCase):
         self.assertEqual(page.locator(".vd-player-dialog").count(), 0)
         self.assertEqual(page.evaluate("() => [...document.querySelectorAll('dialog')].filter(d => d.open).length"), 0)
 
+        # 直播 tab：频道列表 → 点开播 → 弹窗可关闭
+        page.locator("[data-vd-tab='live']").click()
+        page.wait_for_selector(".vd-live-item", timeout=10000)
+        self.assertIn("测试频道", page.locator(".vd-live-item").first.inner_text())
+        page.locator(".vd-live-item").first.click()
+        page.wait_for_selector(".vd-live-dialog", timeout=10000)
+        page.wait_for_selector(".vd-live-dialog .art-video-player", timeout=15000)
+        self.assertIn("测试频道", page.locator(".vd-live-dialog").inner_text())
+        page.locator(".vd-live-dialog [data-vd-close]").click()
+        page.wait_for_timeout(200)
+        self.assertEqual(page.locator(".vd-live-dialog").count(), 0)
+
         # 最近观看 tab
         page.locator("[data-vd-tab='history']").click()
         page.wait_for_timeout(300)
@@ -194,6 +206,14 @@ class VideoBrowserTests(unittest.TestCase):
             body = {"ok": True, "item": {**_search_item(), "lines": [
                 {"name": "线路A", "episodes": [{"name": "第1集", "url": "https://cdn.example/1.m3u8"}]},
             ]}}
+        elif path == "/live/channels":
+            body = {"ok": True, "items": [
+                {"id": "live:1", "name": "测试频道", "logo": "", "group": "News", "url": "https://cdn.example/live.m3u8"},
+                {"id": "live:2", "name": "二号频道", "logo": "", "group": "Movies", "url": "https://cdn.example/live2.m3u8"},
+            ], "total": 2, "page": 1, "has_more": False,
+                "groups": [{"name": "News", "count": 1}, {"name": "Movies", "count": 1}]}
+        elif path == "/live/proxy":
+            body = {"ok": True}
         elif path == "/history" and method == "GET":
             body = {"ok": True, "items": []}
         elif path == "/history" and method == "POST":

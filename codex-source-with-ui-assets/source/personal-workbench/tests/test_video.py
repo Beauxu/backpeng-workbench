@@ -249,6 +249,53 @@ def test_recommend_latest_and_classes(video, monkeypatch):
     assert data["items"] == [] and data["classes"] == [] and len(calls) == before
 
 
+SAMPLE_M3U = """#EXTM3U
+#EXTINF:-1 tvg-id="a.us" tvg-logo="https://img.example/a.png" group-title="News",Alpha News
+https://cdn.example/a.m3u8
+#EXTINF:-1 tvg-id="b.cn" tvg-logo="https://img.example/b.png" group-title="Movies",Beta Movies
+https://cdn.example/b.m3u8
+#EXTINF:-1 group-title="News",Alpha Two
+https://cdn.example/c.m3u8
+"""
+
+
+def test_live_channels_parse_filter_and_paging(video, monkeypatch):
+    monkeypatch.setattr(video.server, "_live_fetch", lambda url: video.server._live_parse_m3u(SAMPLE_M3U))
+    status, data = video.call("GET", "/v1/live/channels", query={"identity_id": "1"})
+    assert status == 200 and len(data["items"]) == 3
+    assert data["items"][0]["name"] == "Alpha News" and data["items"][0]["group"] == "News"
+    assert data["items"][0]["logo"] == "https://img.example/a.png"
+    assert data["items"][0]["url"] == "https://cdn.example/a.m3u8"
+    groups = {g["name"]: g["count"] for g in data["groups"]}
+    assert groups == {"News": 2, "Movies": 1}
+
+    status, data = video.call("GET", "/v1/live/channels", query={"identity_id": "1", "group": "News"})
+    assert [i["name"] for i in data["items"]] == ["Alpha News", "Alpha Two"]
+
+    status, data = video.call("GET", "/v1/live/channels", query={"identity_id": "1", "q": "beta"})
+    assert [i["name"] for i in data["items"]] == ["Beta Movies"]
+
+    status, data = video.call("GET", "/v1/live/lists")
+    assert status == 200 and len(data["items"]) == 2
+
+    status, data = video.call("GET", "/v1/live/channels", query={"identity_id": "2", "playlist": "https://evil.example/x.m3u"}, expect_ok=False)
+    assert status == 400
+
+
+def test_live_proxy_rewrites_relative_urls(video, monkeypatch):
+    captured = {}
+    def fake_read_url(url, **kwargs):
+        captured["url"] = url
+        return b"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\nseg-1.ts\n", "application/vnd.apple.mpegurl"
+    monkeypatch.setattr(video.server, "_read_url", fake_read_url)
+    monkeypatch.setattr(video.server, "_validate_url", lambda url: url)
+    resp = video.host.dispatch("video", "GET", "/v1/live/proxy", query={"url": "https://cdn.example/live/stream.m3u8"}, user=video.user)
+    text = resp.body if isinstance(resp.body, str) else str(resp.body)
+    assert "/api/plugins/video/v1/live/proxy?url=https%3A%2F%2Fcdn.example%2Flive%2Fseg-1.ts" in text
+    assert "/api/plugins/video/v1/live/proxy?url=https%3A%2F%2Fcdn.example%2Flive%2Fkey.bin" in text
+    assert captured["url"] == "https://cdn.example/live/stream.m3u8"
+
+
 def test_history_roundtrip(video):
     payload = {
         "identity_id": 1, "source_id": 7, "source_name": "源", "vod_id": "42",

@@ -301,3 +301,20 @@
 }
 .vd-class-chip:hover{ color: var(--vd-ink, #fff); }
 .vd-class-chip.is-active{ background: var(--vd-accent, #e5a93e); border-color: var(--vd-accent, #e5a93e); color: var(--vd-accent-ink, #1c1306); font-weight: 650; }
+
+
+/* live TV */
+.vd-live-grid{ display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.vd-live-item{
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left;
+  border: 1px solid var(--vd-line, rgba(255,255,255,.12)); border-radius: 12px;
+  background: var(--vd-panel, rgba(255,255,255,.04)); color: inherit; cursor: pointer; min-width: 0;
+}
+.vd-live-item:hover{ border-color: var(--vd-accent, #e5a93e); }
+.vd-live-logo{ width: 40px; height: 40px; border-radius: 8px; object-fit: contain; background: rgba(255,255,255,.08); flex: none; }
+.vd-live-logo-fallback{ display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+.vd-live-copy{ display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.vd-live-name{ font-size: var(--back-font-size-13, 13px); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-live-group{ font-size: var(--back-font-size-11, 11px); opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-live-url{ font-size: 11px; word-break: break-all; opacity: .7; }
+.vd-live-dialog .vd-player-side{ display: flex; flex-direction: column; gap: 8px; }

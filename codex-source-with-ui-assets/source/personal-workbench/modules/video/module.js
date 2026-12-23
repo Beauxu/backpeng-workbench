@@ -116,6 +116,7 @@ export default {
         </header>
         <div class="vd-tabs" role="tablist">
           <button type="button" class="vd-tab is-active" data-vd-tab="recommend" role="tab">推荐</button>
+          <button type="button" class="vd-tab" data-vd-tab="live" role="tab">直播</button>
           <button type="button" class="vd-tab" data-vd-tab="search" role="tab">搜索</button>
           <button type="button" class="vd-tab" data-vd-tab="history" role="tab">最近观看</button>
         </div>
@@ -148,6 +149,15 @@ export default {
       recommendLoading: false,
       classes: [],
       classFilter: '',
+      liveItems: [],
+      liveGroups: [],
+      liveGroup: '',
+      livePage: 1,
+      liveHasMore: false,
+      liveLoading: false,
+      liveQuery: '',
+      liveSeq: 0,
+      livePlaylist: 'https://iptv-org.github.io/iptv/index.m3u',
       art: null,
       recommendSeq: 0,
       history: [],
@@ -234,6 +244,35 @@ export default {
       else els.sourceSelect.disabled = false;
     }
 
+    async function doLive(page = 1) {
+      const seq = ++state.liveSeq;
+      state.liveLoading = true;
+      state.livePage = page;
+      render();
+      try {
+        const data = await call(`/live/channels${qs({
+          identity_id: identityId,
+          playlist: state.livePlaylist,
+          group: state.liveGroup,
+          q: state.liveQuery,
+          pg: page,
+        })}`);
+        if (seq !== state.liveSeq) return;
+        const incoming = data.items || [];
+        state.liveItems = page === 1 ? incoming : state.liveItems.concat(incoming);
+        state.liveHasMore = Boolean(data.has_more);
+        if (data.groups && data.groups.length) state.liveGroups = data.groups;
+      } catch (error) {
+        if (page === 1) state.liveItems = [];
+        setStatus(error.message || '读取直播频道失败', true);
+      } finally {
+        if (seq === state.liveSeq) {
+          state.liveLoading = false;
+          render();
+        }
+      }
+    }
+
     async function doRecommend(page = 1) {
       if (!state.sources.length) { render(); return; }
       const seq = ++state.recommendSeq;
@@ -316,6 +355,7 @@ export default {
       await loadSources();
       if (state.tab === 'history') await loadHistory();
       else if (state.tab === 'recommend') await doRecommend(1);
+      else if (state.tab === 'live') await doLive(1);
       else if (state.tab === 'search' && state.query) await doSearch(1);
     }
 
@@ -366,6 +406,37 @@ export default {
       return `<div class="vd-chip-row vd-class-chips">${chips}</div>`;
     }
 
+    function liveChipsHtml() {
+      const chips = [{ name: '', label: '全部', count: 0 }].concat(state.liveGroups.map((g) => ({ name: g.name, label: g.name, count: g.count })));
+      return `<div class="vd-chip-row vd-class-chips">${chips.map((g) => `<button type="button" class="vd-class-chip ${String(state.liveGroup) === String(g.name) ? 'is-active' : ''}" data-vd-live-group="${esc(g.name)}">${esc(g.label)}${g.count ? ` ${g.count}` : ''}</button>`).join('')}</div>`;
+    }
+
+    function renderLive() {
+      if (state.liveLoading && !state.liveItems.length) {
+        els.body.innerHTML = `<div class="vd-empty"><strong>正在加载直播频道…</strong></div>`;
+        return;
+      }
+      if (!state.liveItems.length) {
+        els.body.innerHTML = `<div class="vd-empty">
+          <strong>暂无直播频道</strong>
+          <span>直播列表来自 iptv-org 公开播放列表，稍后再试或换一个分类。</span>
+        </div>`;
+        return;
+      }
+      const rows = state.liveItems.map((ch) => {
+        const logo = ch.logo ? `<img class="vd-live-logo" src="${esc(ch.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : `<span class="vd-live-logo vd-live-logo-fallback">${esc((ch.name || '?').slice(0, 1))}</span>`;
+        return `<button type="button" class="vd-live-item" data-vd-live-open="${esc(ch.id)}">
+          ${logo}
+          <span class="vd-live-copy">
+            <span class="vd-live-name">${esc(ch.name)}</span>
+            <span class="vd-live-group">${esc(ch.group || '未分类')}</span>
+          </span>
+        </button>`;
+      }).join('');
+      els.body.innerHTML = `<div class="vd-live-grid">${rows}</div>
+        ${state.liveHasMore ? '<div class="vd-more"><button type="button" class="vd-more-btn" data-vd-more>加载更多</button></div>' : ''}`;
+    }
+
     function render() {
       if (state.disposed) return;
       root.querySelectorAll('.vd-tab').forEach((tab) => {
@@ -376,11 +447,21 @@ export default {
         : '还没有来源，点右上角添加';
       const searchSource = root.querySelector('.vd-searchbar');
       searchSource.classList.toggle('is-hidden', state.tab !== 'search');
-      els.classes.hidden = !(state.tab === 'recommend' && state.sources.length && state.classes.length);
-      els.classes.innerHTML = els.classes.hidden ? '' : classChipsHtml();
+      if (state.tab === 'live') {
+        els.classes.hidden = !state.liveGroups.length;
+        els.classes.innerHTML = els.classes.hidden ? '' : liveChipsHtml();
+      } else {
+        els.classes.hidden = !(state.tab === 'recommend' && state.sources.length && state.classes.length);
+        els.classes.innerHTML = els.classes.hidden ? '' : classChipsHtml();
+      }
 
       if (state.tab === 'history') {
         els.body.innerHTML = historyHtml();
+        return;
+      }
+
+      if (state.tab === 'live') {
+        renderLive();
         return;
       }
 
@@ -478,6 +559,85 @@ export default {
           duration_seconds: duration,
         });
       } catch (_) {}
+    }
+
+    function openLivePlayer(channel) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'vd-dialog vd-player-dialog vd-live-dialog';
+      document.body.appendChild(dialog);
+      state.dialog = dialog;
+      const logo = channel.logo ? `<img class="vd-live-logo" src="${esc(channel.logo)}" alt="" />` : '';
+      dialog.innerHTML = `<div class="vd-dialog-shell vd-player-shell">
+        <header class="vd-dialog-head">
+          <div>
+            <span class="vd-dialog-kicker">直播 · ${esc(channel.group || '未分类')}</span>
+            <h2>${esc(channel.name)}</h2>
+          </div>
+          <button class="vd-dialog-close" type="button" data-vd-close aria-label="关闭">×</button>
+        </header>
+        <div class="vd-player-body">
+          <div class="vd-player-stage">
+            <div class="vd-art" data-vd-stage></div>
+          </div>
+          <div class="vd-player-side">
+            <div class="vd-detail-meta">${logo}<span class="vd-tag">LIVE</span></div>
+            <p class="vd-detail-desc">${esc(channel.name)} · 直播频道</p>
+            <div class="vd-line-row"><span class="vd-sub-label">地址</span><code class="vd-live-url">${esc(channel.url)}</code></div>
+          </div>
+        </div>
+      </div>`;
+      const stage = dialog.querySelector('[data-vd-stage]');
+      dialog.addEventListener('close', () => {
+        if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
+        if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
+        dialog.remove();
+      });
+      dialog.querySelector('[data-vd-close]').addEventListener('click', (event) => {
+        event.preventDefault();
+        closePlayer();
+      });
+      dialog.addEventListener('click', (event) => { if (event.target === dialog) closePlayer(); });
+
+      const proxied = `${API}/live/proxy${qs({ url: channel.url })}`;
+      loadArtplayer().then((Artplayer) => {
+        if (!Artplayer || !dialog.isConnected || state.disposed) return;
+        const art = new Artplayer({
+          container: stage,
+          url: proxied,
+          type: 'm3u8',
+          autoplay: true,
+          isLive: true,
+          volume: 0.8,
+          theme: '#e5a93e',
+          lang: 'zh-cn',
+          pip: true,
+          fullscreen: true,
+          fullscreenWeb: true,
+          hotkey: true,
+          setting: true,
+          customType: {
+            m3u8(video, targetUrl) {
+              loadHls().then((Hls) => {
+                if (!Hls || !dialog.isConnected) return;
+                if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
+                if (Hls.isSupported()) {
+                  const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+                  state.hls = hls;
+                  hls.loadSource(targetUrl);
+                  hls.attachMedia(video);
+                  hls.on(Hls.Events.ERROR, (event, data) => {
+                    if (data && data.fatal) setStatus(`直播出错：${data.type || '未知'}`, true);
+                  });
+                } else {
+                  video.src = targetUrl;
+                }
+              }).catch((error) => setStatus(error.message || '播放器加载失败', true));
+            },
+          },
+        });
+        state.art = art;
+      }).catch((error) => setStatus(error.message || '播放器加载失败', true));
+      dialog.showModal();
     }
 
     function renderPlayer(detail, playingState) {
@@ -823,6 +983,7 @@ export default {
         render();
         if (state.tab === 'history') loadHistory();
         if (state.tab === 'recommend' && state.sources.length) doRecommend(1);
+        if (state.tab === 'live') doLive(1);
         if (state.tab === 'search') setTimeout(() => els.input.focus(), 0);
         return;
       }
@@ -835,9 +996,22 @@ export default {
         doRecommend(1);
         return;
       }
+      const lgroup = event.target.closest('[data-vd-live-group]');
+      if (lgroup) {
+        state.liveGroup = lgroup.dataset.vdLiveGroup || '';
+        doLive(1);
+        return;
+      }
       if (event.target.closest('[data-vd-more]')) {
         if (state.tab === 'recommend') doRecommend(state.recommendPage + 1);
+        else if (state.tab === 'live') doLive(state.livePage + 1);
         else doSearch(state.page + 1);
+        return;
+      }
+      const liveOpen = event.target.closest('[data-vd-live-open]');
+      if (liveOpen) {
+        const ch = state.liveItems.find((row) => String(row.id) === liveOpen.dataset.vdLiveOpen);
+        if (ch) openLivePlayer(ch);
         return;
       }
       const open = event.target.closest('[data-vd-open]');
