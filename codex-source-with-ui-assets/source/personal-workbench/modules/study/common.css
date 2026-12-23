@@ -126,3 +126,7 @@
 .st-pick-id{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--back-color-ink-muted,#877d70);white-space:nowrap;padding-top:1px}
 .st-pick-main{display:flex;flex-direction:column;gap:3px;min-width:0}
 .st-pick-stem{font-size:12px;line-height:1.45;color:var(--back-color-ink-strong,#2f2a24);word-break:break-word}
+.st-tag-suggest{display:flex;flex-direction:column;gap:2px;margin-top:4px;padding:4px;border-radius:9px;border:1px solid var(--back-color-line-soft,#ece5da);background:var(--back-color-bg-surface,#fff);max-height:180px;overflow:auto}
+.st-tag-suggest[hidden]{display:none}
+.st-tag-option{display:block;text-align:left;padding:5px 8px;border:0;border-radius:7px;background:transparent;font:inherit;font-size:12px;color:var(--back-color-ink-strong,#2f2a24);cursor:pointer}
+.st-tag-option:hover,.st-tag-option.is-active{background:var(--back-color-accent-soft)}

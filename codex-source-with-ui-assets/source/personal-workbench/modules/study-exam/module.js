@@ -2,7 +2,7 @@
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime, fmtDuration,
   stemHtml, formatAnswer, createAnswerForm, openDialog, openQuestionPicker, downloadJson,
-} from '../study/common.js?v=1.1.0';
+} from '../study/common.js?v=1.1.1';
 
 export default {
   id: 'study-exam',

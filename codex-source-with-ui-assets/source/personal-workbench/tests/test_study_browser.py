@@ -369,7 +369,8 @@ class StudyBrowserTests(unittest.TestCase):
         page.locator('[data-form="practice-config"] select[name="tag"]').select_option("语文")
         page.locator('[data-form="practice-config"] button[type="submit"]').click()
         page.wait_for_selector("[data-practice-item]", timeout=10000)
-        sp.locator(".st-textarea").first.fill("先做题再看解析")
+        # 主观题作答 → 判为待自评，再过自评给分
+        sp.locator(".st-textarea").first.fill("另一种回答")
         sp.locator('[data-act="practice-answer"]').click()
         page.wait_for_selector('.st-feedback', timeout=10000)
         self.assertIn("待自评", sp.locator(".st-feedback").inner_text())
@@ -421,6 +422,78 @@ class StudyBrowserTests(unittest.TestCase):
         se.locator('[data-act="self-grade"]').click()
         page.wait_for_timeout(600)
         self.assertNotEqual("待自评", se.locator('.st-chip.warn').first.inner_text() if se.locator('.st-chip.warn').count() else "")
+        self.assertEqual(errors, [])
+
+
+    def test_study_card_type_form_and_tag_suggest(self):
+        """卡片弹窗按类型切换字段、标签输入实时联想。"""
+        context = self.browser.new_context(viewport={"width": 1400, "height": 1000})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("dialog", lambda dialog: dialog.accept())
+        self.login(page)
+        # 准备一个带卡片的卡组和两个已有标签；若画布还没挂三个学习模块则一并挂上
+        ids = page.evaluate("""async () => {
+          const canvas = await fetch('/api/canvases/identity:1').then((r) => r.json());
+          const layout = canvas.layout;
+          const have = new Set(layout.instances.map((item) => item.type_id));
+          let y = 50, my = 100;
+          for (const [instanceId, typeId] of [['w_study_practice', 'identity.study-practice'], ['w_study_exam', 'identity.study-exam'], ['w_study_memorize', 'identity.study-memorize']]) {
+            if (!have.has(typeId)) {
+              layout.instances.push({ instance_id: instanceId, type_id: typeId, config: { settings: {} },
+                desktop: { x: 1, y, w: 24, h: 30, z: 0 }, mobile: { x: 1, y: my, w: 24, h: 30, z: 0 } });
+            }
+            y += 32; my += 32;
+          }
+          const putRes = await fetch('/api/canvases/identity:1', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ layout }) });
+          if (!putRes.ok) return { error: await putRes.text() };
+          const api = (path, method, body) => fetch('/api/plugins/study/v1' + path, {
+            method, headers: { 'Content-Type': 'application/json' },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          }).then((r) => r.json());
+          const deck = await api('/decks', 'POST', { identity_id: 1, name: '类型测试组' });
+          await api('/cards', 'POST', { identity_id: 1, deck_id: deck.deck.id, front: '旧卡', back: '旧答案' });
+          await api('/questions/batch', 'POST', { identity_id: 1, items: [
+            { external_id: 'tag-1', question_type: 'single_choice', stem: '标签题1', options: ['a','b'], answer: 'A', tags: ['高等数学'] },
+            { external_id: 'tag-2', question_type: 'single_choice', stem: '标签题2', options: ['a','b'], answer: 'A', tags: ['高中物理'] },
+          ] });
+          return deck.deck.id;
+        }""")
+        self.assertFalse(isinstance(ids, dict), ids)
+        page.locator("text=学习者").first.click()
+        page.wait_for_selector(".sm-root", timeout=15000)
+        page.wait_for_timeout(1200)
+        sm = page.locator(".sm-root")
+        # 进入卡组 → 编辑卡片 → 三个类型卡片都在、默认 qa 时选项区隐藏
+        sm.locator(f'[data-act="open-deck"][data-id="{ids}"]').click()
+        page.wait_for_selector('[data-act="edit-card"]', timeout=10000)
+        sm.locator('[data-act="edit-card"]').first.click()
+        page.wait_for_selector('[data-form="card"]')
+        self.assertEqual(page.locator('[data-type-card]').count(), 3)
+        self.assertTrue(page.locator('[data-form="card"] [data-choice-only]').is_hidden())
+        page.locator('[data-type-card="choice"]').click()
+        page.wait_for_timeout(200)
+        self.assertTrue(page.locator('[data-form="card"] [data-choice-only]').is_visible())
+        page.locator('[data-form="card"] textarea[name="options"]').fill("A. 选项一\nB. 选项二")
+        page.wait_for_timeout(150)
+        self.assertIn("已识别 2 个选项", page.locator('[data-options-preview]').inner_text())
+        page.locator('[data-form="card"] [data-st-modal-close]').last.click()
+        page.wait_for_selector('[data-form="card"]', state="detached")
+
+        # 刷题：新建题目，标签输入「高」→ 实时出现「高等数学 / 高中物理」→ 选其一填入
+        sp = page.locator(".sp-root")
+        sp.locator('[data-act="new-question"]').first.click()
+        page.wait_for_selector('[data-form="question"]')
+        tag_input = page.locator('[data-form="question"] [data-tag-input]')
+        tag_input.fill("高")
+        page.wait_for_timeout(250)
+        options_text = page.locator('[data-form="question"] [data-tag-list]').inner_text()
+        self.assertIn("高等数学", options_text)
+        self.assertIn("高中物理", options_text)
+        page.locator('[data-form="question"] [data-tag-option]', has_text="高等数学").click()
+        self.assertEqual(tag_input.input_value(), "高等数学")
+        self.assertTrue(page.locator('[data-form="question"] [data-tag-list]').is_hidden())
         self.assertEqual(errors, [])
 
 

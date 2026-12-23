@@ -1,7 +1,7 @@
 // 背记卡片：卡组管理、手动/题库生成卡片、FSRS 间隔复习。
 import {
   esc, qs, api, fmtDateTime, stemText, openDialog, downloadJson,
-} from '../study/common.js?v=1.1.0';
+} from '../study/common.js?v=1.1.1';
 
 export default {
   id: 'study-memorize',
@@ -85,15 +85,22 @@ export default {
     function deckDetailHtml() {
       const deck = decks.find((d) => d.id === activeDeckId);
       if (!deck) return `${tabsHtml()}<div class="st-empty">卡组不存在。</div>`;
-      const list = cards.length ? cards.map((card) => `
+      const list = cards.length ? cards.map((card) => {
+        const type = (card.card_type || 'qa').toLowerCase();
+        const typeName = type === 'choice' ? '选择题' : (type === 'cloze' ? '填空卡' : '问答卡');
+        const cardOptions = type === 'choice' && (card.options || []).length
+          ? `<div class="sm-card-options">${card.options.map((opt) => `<span class="sm-card-opt"><b>${E(opt.id)}</b>${E(opt.text)}</span>`).join('')}</div>` : '';
+        return `
         <div class="st-row">
           <div class="st-row-main">
-            <div class="st-meta"><span class="st-chip muted">${E(card.card_type === 'choice' ? '选择题' : (card.card_type === 'cloze' ? '填空卡' : '问答卡'))}</span><span class="st-chip muted">复习 ${card.reps || 0} 次</span>${card.source_question_id ? '<span class="st-chip">来源题库</span>' : ''}<span class="st-chip muted">下次 ${E(fmtDateTime(card.due_at))}</span></div>
+            <div class="st-meta"><span class="st-chip muted">${E(typeName)}</span><span class="st-chip muted">复习 ${card.reps || 0} 次</span>${card.source_question_id ? '<span class="st-chip">来源题库</span>' : ''}<span class="st-chip muted">下次 ${E(fmtDateTime(card.due_at))}</span></div>
             <div class="st-row-title">${E(card.front)}</div>
+            ${cardOptions}
             <div class="st-row-sub">答案：${E(card.back.length > 120 ? card.back.slice(0, 120) + '…' : card.back)}</div>
           </div>
           <div class="st-row-actions"><button class="st-btn small ghost" data-act="edit-card" data-id="${card.id}" type="button">编辑</button><button class="st-btn small danger" data-act="delete-card" data-id="${card.id}" type="button">删除</button></div>
-        </div>`).join('') : `<div class="st-empty"><strong>这个卡组还是空的</strong>手动添加卡片，或从题库按标签导入。<div class="st-empty-actions"><button class="st-btn small" data-act="add-card" type="button">添加卡片</button><button class="st-btn small" data-act="from-questions" data-deck="${deck.id}" type="button">从题库生成</button></div></div>`;
+        </div>`;
+      }).join('') : `<div class="st-empty"><strong>这个卡组还是空的</strong>手动添加卡片，或从题库按标签导入。<div class="st-empty-actions"><button class="st-btn small" data-act="add-card" type="button">添加卡片</button><button class="st-btn small" data-act="from-questions" data-deck="${deck.id}" type="button">从题库生成</button></div></div>`;
       return `<div class="st-head"><div><h2>${E(deck.name)}</h2><p>共 ${deck.card_count || 0} 张 · 待复习 ${deck.due_count || 0} 张</p></div>
         <div class="st-head-actions">
           <button class="st-btn small" data-act="back-decks" type="button">返回卡组</button>
@@ -133,13 +140,13 @@ export default {
       const card = review.cards[review.index];
       if (!card) { review.done = true; render(); return ''; }
       const percent = Math.round((review.reviewed / Math.max(1, review.cards.length)) * 100);
-      const optionsHtml = (card.options || []).length ? `<div class="st-memorize-options">${card.options.map((opt) => `<div class="st-option"><span class="st-option-id">${E(opt.id)}</span><span class="st-option-text">${E(opt.text)}</span></div>`).join('')}</div>` : '';
+      const optionsHtml = (card.options || []).length ? `<div class="sm-options">${card.options.map((opt) => `<div class="sm-option"><span class="sm-option-id">${E(opt.id)}</span><span class="sm-option-text">${E(opt.text)}</span></div>`).join('')}</div>` : '';
       return `<div class="st-head"><div><h2>复习中</h2><p>${review.deckName ? E(review.deckName) + ' · ' : ''}第 ${review.index + 1} / ${review.cards.length} 张</p></div>
         <div class="st-head-actions"><button class="st-btn small" data-act="review-exit" type="button">退出</button></div>
       </div>
       <progress class="st-progress" max="100" value="${percent}"></progress>
       <div class="st-card sm-flashcard" data-card-id="${card.id}">
-        <div class="st-meta"><span class="st-chip muted">${E(card.deck_name || '')}</span><span class="st-chip muted">复习 ${card.reps || 0} 次</span><span class="st-chip muted">遗漏 ${card.lapses || 0} 次</span></div>
+        <div class="st-meta"><span class="st-chip muted">${E(card.deck_name || '')}</span><span class="st-chip">${E((card.card_type === 'choice') ? '选择题' : (card.card_type === 'cloze' ? '填空卡' : '问答卡'))}</span><span class="st-chip muted">复习 ${card.reps || 0} 次</span><span class="st-chip muted">遗漏 ${card.lapses || 0} 次</span></div>
         <div class="sm-front">${E(card.front)}</div>
         ${optionsHtml}
         ${review.flipped ? `<div class="sm-divider"></div><div class="sm-back"><div class="st-muted">答案</div><div>${E(card.back)}</div></div>` : ''}
@@ -223,44 +230,96 @@ export default {
     function openCardModal(existing = null) {
       if (!activeDeckId) { ctx.toast?.('先进入一个卡组'); return; }
       const card = existing || null;
-      const type = (card?.card_type || 'qa').toLowerCase();
-      const optionsText = (card?.options || []).map((opt) => `${opt.id}. ${opt.text}`).join('\n');
-      const dialog = openDialog({ title: card ? '编辑卡片' : '添加卡片', subtitle: '正面写问题/提示，背面写答案' });
+      const initialType = (card?.card_type || 'qa').toLowerCase();
+      const dialog = openDialog({ title: card ? '编辑卡片' : '添加卡片', subtitle: '先选卡片类型，表单会只保留该类型需要的字段', wide: true });
       dialog.body.innerHTML = `<form class="st-page" data-form="card">
         <div class="st-form-grid">
-          <label class="st-field"><span>卡片类型</span><select class="st-input" name="card_type">
-            <option value="qa" ${type === 'qa' ? 'selected' : ''}>问答卡</option>
-            <option value="cloze" ${type === 'cloze' ? 'selected' : ''}>填空卡</option>
-            <option value="choice" ${type === 'choice' ? 'selected' : ''}>选择题</option>
-          </select></label>
-          <label class="st-field"><span>选项（选择题可选，每行一个如 A. 文本）</span><textarea class="st-input st-textarea" name="options" rows="2" placeholder="每行一个，如：A. 选项一">${E(optionsText)}</textarea></label>
-          <label class="st-field span2"><span>正面</span><textarea class="st-input st-textarea" name="front" rows="3" required placeholder="问题或提示">${E(card?.front || '')}</textarea></label>
-          <label class="st-field span2"><span>背面（答案）</span><textarea class="st-input st-textarea" name="back" rows="3" placeholder="答案或解释">${E(card?.back || '')}</textarea></label>
+          <div class="st-field span2"><span>卡片类型</span>
+            <div class="sm-type-grid" role="radiogroup" aria-label="卡片类型">
+              <label class="sm-type-card ${initialType === 'qa' ? 'is-on' : ''}" data-type-card="qa">
+                <input type="radio" name="card_type" value="qa" ${initialType === 'qa' ? 'checked' : ''}>
+                <b>问答卡</b><span>正面是问题，背面是答案</span>
+              </label>
+              <label class="sm-type-card ${initialType === 'cloze' ? 'is-on' : ''}" data-type-card="cloze">
+                <input type="radio" name="card_type" value="cloze" ${initialType === 'cloze' ? 'checked' : ''}>
+                <b>填空卡</b><span>正面留空，背面填缺失内容</span>
+              </label>
+              <label class="sm-type-card ${initialType === 'choice' ? 'is-on' : ''}" data-type-card="choice">
+                <input type="radio" name="card_type" value="choice" ${initialType === 'choice' ? 'checked' : ''}>
+                <b>选择题</b><span>正面题干 + 选项，背面答案</span>
+              </label>
+            </div>
+          </div>
+          <div class="st-field span2" data-choice-only ${initialType === 'choice' ? '' : 'hidden'}>
+            <span>选项（每行一个，如 A. 选项内容）</span>
+            <textarea class="st-input st-textarea" name="options" rows="3" placeholder="A. 选项一&#10;B. 选项二">${E((card?.options || []).map((opt) => `${opt.id}. ${opt.text}`).join('\n'))}</textarea>
+            <small class="st-muted" data-options-preview></small>
+          </div>
+          <label class="st-field span2"><span data-front-label>${initialType === 'cloze' ? '正面（含挖空）' : (initialType === 'choice' ? '题干' : '正面（问题/提示）')}</span>
+            <textarea class="st-input st-textarea" name="front" rows="3" required placeholder="${initialType === 'cloze' ? '如：中国的首都是____。' : (initialType === 'choice' ? '选择题的题干' : '问题或提示')}">${E(card?.front || '')}</textarea>
+          </label>
+          <label class="st-field span2"><span data-back-label>${initialType === 'choice' ? '背面（答案解析）' : '背面（答案）'}</span>
+            <textarea class="st-input st-textarea" name="back" rows="3" placeholder="${initialType === 'choice' ? '为什么选这个答案' : '答案或解释'}">${E(card?.back || '')}</textarea>
+          </label>
         </div>
         <div class="st-modal-actions"><button class="st-btn" type="button" data-st-modal-close>取消</button><button class="st-btn primary" type="submit">${card ? '保存修改' : '保存卡片'}</button></div>
       </form>`;
       const form = dialog.body.querySelector('form');
+      const optionsField = form.querySelector('[data-choice-only]');
+      const optionsInput = form.querySelector('[name="options"]');
+      const optionsPreview = form.querySelector('[data-options-preview]');
+      const frontLabel = form.querySelector('[data-front-label]');
+      const backLabel = form.querySelector('[data-back-label]');
+      const frontInput = form.querySelector('[name="front"]');
+      const backInput = form.querySelector('[name="back"]');
+
+      function parseOptions(text) {
+        return String(text || '').split('\n').map((line) => line.trim()).filter(Boolean).map((line, idx) => {
+          const m = line.match(/^([A-Za-z])[\.、\)．:：]\s*(.+)$/);
+          return m ? { id: m[1].toUpperCase(), text: m[2].trim() } : { id: String.fromCharCode(65 + idx), text: line };
+        });
+      }
+
+      function applyType(type) {
+        form.querySelectorAll('[data-type-card]').forEach((el) => el.classList.toggle('is-on', el.dataset.typeCard === type));
+        optionsField.hidden = type !== 'choice';
+        frontLabel.textContent = type === 'cloze' ? '正面（含挖空）' : (type === 'choice' ? '题干' : '正面（问题/提示）');
+        backLabel.textContent = type === 'choice' ? '背面（答案解析）' : '背面（答案）';
+        frontInput.placeholder = type === 'cloze' ? '如：中国的首都是____。' : (type === 'choice' ? '选择题的题干' : '问题或提示');
+        backInput.placeholder = type === 'choice' ? '为什么选这个答案' : '答案或解释';
+        updatePreview();
+      }
+
+      function updatePreview() {
+        const list = parseOptions(optionsInput.value);
+        if (!list.length) { optionsPreview.textContent = ''; return; }
+        optionsPreview.textContent = `已识别 ${list.length} 个选项：${list.map((o) => o.id).join(' / ')}`;
+      }
+
+      form.addEventListener('change', (event) => {
+        if (event.target.matches('input[name="card_type"]')) applyType(event.target.value);
+      });
+      optionsInput.addEventListener('input', updatePreview);
+      applyType(initialType);
+
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (busy) return;
         const fd = new FormData(form);
         const front = String(fd.get('front') || '').trim();
         if (!front) { ctx.toast?.('填写卡片正面'); return; }
-        const options = String(fd.get('options') || '').split('\n').map((line) => line.trim()).filter(Boolean).map((line, idx) => {
-          const m = line.match(/^([A-Za-z])[\.、\)．:：]\s*(.+)$/);
-          return m ? { id: m[1].toUpperCase(), text: m[2].trim() } : { id: String.fromCharCode(65 + idx), text: line };
-        });
+        const type = String(fd.get('card_type') || 'qa');
+        const options = type === 'choice' ? parseOptions(fd.get('options')) : [];
         busy = true;
         try {
           if (card) {
             await call(`/cards/${card.id}`, 'PUT', {
-              identity_id: identityId, card_type: fd.get('card_type'), front,
+              identity_id: identityId, card_type: type, front,
               back: String(fd.get('back') || '').trim(), options,
             });
           } else {
             await call('/cards', 'POST', {
-              identity_id: identityId, deck_id: activeDeckId,
-              card_type: fd.get('card_type'), front,
+              identity_id: identityId, deck_id: activeDeckId, card_type: type, front,
               back: String(fd.get('back') || '').trim(), options,
             });
           }

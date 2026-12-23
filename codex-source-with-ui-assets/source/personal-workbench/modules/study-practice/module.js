@@ -1,8 +1,8 @@
 // 刷题：题库管理、导入、练习（立即判分/整卷交卷）与错题本。
 import {
   TYPE_LABELS, TYPE_OPTIONS, typeLabel, esc, qs, api, fmtDateTime,
-  stemText, stemHtml, formatAnswer, createAnswerForm, openDialog, downloadJson,
-} from '../study/common.js?v=1.1.0';
+  stemText, stemHtml, formatAnswer, createAnswerForm, openDialog, downloadJson, attachTagSuggest,
+} from '../study/common.js?v=1.1.1';
 
 export default {
   id: 'study-practice',
@@ -565,10 +565,11 @@ export default {
           <label class="st-field span2"><span>解析（可选）</span>
             <textarea class="st-input st-textarea" name="explanation" rows="2" placeholder="解析、依据或记忆提示">${E(payload.explanation || '')}</textarea>
           </label>
-          <label class="st-field"><span>标签（逗号分隔）</span>
-            <input class="st-input" name="tags" value="${E((payload.tags || []).join(', '))}" placeholder="数学, 基础"></label>
-          <label class="st-field"><span>外部编号（可选，用于幂等更新）</span>
-            <input class="st-input" name="external_id" value="${E(payload.external_id || '')}" placeholder="如 math-001"></label>
+          <label class="st-field"><span>标签（逗号分隔，输入时会提示已有标签）</span>
+            <input class="st-input" name="tags" value="${E((payload.tags || []).join(', '))}" placeholder="如 高等数学, 极限" autocomplete="off" data-tag-input>
+            <div class="st-tag-suggest" hidden data-tag-list></div></label>
+          <label class="st-field"><span>外部编号（可选 · 导入/更新时的去重键）</span>
+            <input class="st-input" name="external_id" value="${E(payload.external_id || '')}" placeholder="如 math-001；留空则按内容去重"></label>
         </div>
         <div class="st-modal-actions">
           <button class="st-btn" type="button" data-st-modal-close>取消</button>
@@ -576,6 +577,11 @@ export default {
         </div>
       </form>`;
       const form = dialog.body.querySelector('form');
+      attachTagSuggest({
+        input: form.querySelector('[data-tag-input]'),
+        listHost: form.querySelector('[data-tag-list]'),
+        candidates: Object.keys(contextData?.by_tag || {}),
+      });
       const typeSelect = form.querySelector('[name="question_type"]');
       const optionsField = form.querySelector('[data-options-field]');
       const answerEditor = form.querySelector('[data-answer-editor]');

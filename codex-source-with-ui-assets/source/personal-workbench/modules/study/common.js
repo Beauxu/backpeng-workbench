@@ -359,3 +359,74 @@ export function openQuestionPicker(ctx, { questions = [], selected = [], title =
   renderBody();
   return dialog;
 }
+
+// 标签输入：逗号分隔 + 实时下拉联想（按已输入的片段做前缀/包含匹配）。
+// root: 容器元素；input: 文本框；candidates: 已有标签数组（可带计数对象 {标签: 次数}）。
+export function attachTagSuggest({ input, listHost, candidates = [] }) {
+  if (!input || !listHost) return null;
+  const nameList = Array.isArray(candidates) ? candidates : Object.keys(candidates || {});
+  const pool = [...new Set(nameList.map((n) => String(n)).filter(Boolean))];
+  let active = -1;
+  let shown = [];
+
+  function currentFragment() {
+    const raw = input.value;
+    const parts = raw.split(/[,，]/);
+    const last = parts[parts.length - 1] || '';
+    return { text: last.trim(), start: parts.slice(0, -1).join(','), hasPrev: parts.length > 1 };
+  }
+
+  function matches(fragment) {
+    if (!fragment) return pool.slice(0, 8);
+    const low = fragment.toLowerCase();
+    const picked = new Set(input.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean));
+    return pool.filter((tag) => !picked.has(tag) && tag.toLowerCase().includes(low))
+      .sort((a, b) => (a.startsWith(fragment) === b.startsWith(fragment) ? a.length - b.length : (a.startsWith(fragment) ? -1 : 1)))
+      .slice(0, 8);
+  }
+
+  function hide() {
+    listHost.innerHTML = '';
+    listHost.hidden = true;
+    active = -1;
+  }
+
+  function paint() {
+    const { text, hasPrev } = currentFragment();
+    shown = matches(text);
+    if (!shown.length) { hide(); return; }
+    listHost.innerHTML = shown.map((tag, i) => `<button type="button" class="st-tag-option ${i === active ? 'is-active' : ''}" data-tag-option="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join('');
+    listHost.hidden = false;
+  }
+
+  function apply(tag) {
+    const { start } = currentFragment();
+    const parts = input.value.split(/[,，]/);
+    parts.pop();
+    parts.push(tag);
+    input.value = parts.join(', ');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    hide();
+  }
+
+  input.addEventListener('input', paint);
+  input.addEventListener('focus', paint);
+  input.addEventListener('keydown', (event) => {
+    if (listHost.hidden) return;
+    if (event.key === 'ArrowDown') { event.preventDefault(); active = (active + 1) % shown.length; paint(); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); active = (active - 1 + shown.length) % shown.length; paint(); }
+    else if (event.key === 'Enter' && active >= 0) { event.preventDefault(); apply(shown[active]); }
+    else if (event.key === 'Escape') { hide(); }
+  });
+  listHost.addEventListener('mousedown', (event) => {
+    const btn = event.target.closest('[data-tag-option]');
+    if (btn) { event.preventDefault(); apply(btn.dataset.tagOption); }
+  });
+  input.addEventListener('blur', () => setTimeout(hide, 120));
+  return { hide };
+}
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
