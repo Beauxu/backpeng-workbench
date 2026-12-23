@@ -408,7 +408,13 @@ export default {
 
     function liveChipsHtml() {
       const chips = [{ name: '', label: '全部', count: 0 }].concat(state.liveGroups.map((g) => ({ name: g.name, label: g.name, count: g.count })));
-      return `<div class="vd-chip-row vd-class-chips">${chips.map((g) => `<button type="button" class="vd-class-chip ${String(state.liveGroup) === String(g.name) ? 'is-active' : ''}" data-vd-live-group="${esc(g.name)}">${esc(g.label)}${g.count ? ` ${g.count}` : ''}</button>`).join('')}</div>`;
+      const playlists = [
+        { url: 'https://iptv-org.github.io/iptv/index.m3u', label: '全部频道' },
+        { url: 'https://data.famelack.com/tv/categories/series.json', label: '剧集频道' },
+      ];
+      const pl = playlists.map((p) => `<button type="button" class="vd-class-chip ${state.livePlaylist === p.url ? 'is-active' : ''}" data-vd-live-playlist="${p.url}">${p.label}</button>`).join('');
+      return `<div class="vd-chip-row vd-class-chips vd-live-playlists">${pl}</div>
+        <div class="vd-chip-row vd-class-chips">${chips.map((g) => `<button type="button" class="vd-class-chip ${String(state.liveGroup) === String(g.name) ? 'is-active' : ''}" data-vd-live-group="${esc(g.name)}">${esc(g.label)}${g.count ? ` ${g.count}` : ''}</button>`).join('')}</div>`;
     }
 
     function renderLive() {
@@ -994,6 +1000,14 @@ export default {
       if (cls) {
         state.classFilter = cls.dataset.vdClass || '';
         doRecommend(1);
+        return;
+      }
+      const lpl = event.target.closest('[data-vd-live-playlist]');
+      if (lpl) {
+        state.livePlaylist = lpl.dataset.vdLivePlaylist;
+        state.liveGroup = '';
+        state.liveQuery = '';
+        doLive(1);
         return;
       }
       const lgroup = event.target.closest('[data-vd-live-group]');
