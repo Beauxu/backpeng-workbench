@@ -88,9 +88,9 @@ class ModuleCanvasAutoscrollTests(unittest.TestCase):
         made = page.evaluate("""async () => {
           const res = await fetch('/api/canvases/overview').then(r => r.json());
           const layout = res.layout;
-          const target = layout.instances[0];
-          target.desktop = { ...target.desktop, y: 300 };
-          target.mobile = { ...(target.mobile || target.desktop), y: 300 };
+          const target = layout.instances[layout.instances.length - 1];
+          target.desktop = { ...target.desktop, y: 60 };
+          target.mobile = { ...(target.mobile || target.desktop), y: 60 };
           const put = await fetch('/api/canvases/overview', {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ layout }),
@@ -147,6 +147,107 @@ class ModuleCanvasAutoscrollTests(unittest.TestCase):
 
         self.assertGreater(after_scroll, before_scroll, "拖到视口底部时页面应自动向下滚动")
         self.assertGreater(saved, 1, "被拖的模块应落到更靠下的行，位置随页面滚动一起移动")
+        self.assertEqual(errors, [])
+
+    def _login(self, page):
+        page.goto(self.url)
+        page.wait_for_selector("#authScreen:not([hidden])")
+        page.locator("#authPassword").fill("canvas-test-password")
+        if page.locator("#authConfirm").is_visible():
+            page.locator("#authConfirm").fill("canvas-test-password")
+        page.locator("#authSubmit").click()
+        page.wait_for_selector("[data-identity-route]", timeout=15000)
+
+    def _drag_to_bottom_edge(self, page, selector):
+        page.evaluate("window.scrollTo(0, 0)")
+        handle = page.locator(selector).first
+        handle.scroll_into_view_if_needed()
+        box = handle.bounding_box()
+        sx, sy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        vh = page.evaluate("window.innerHeight")
+        before = page.evaluate("window.scrollY")
+        page.mouse.move(sx, sy)
+        page.mouse.down()
+        page.mouse.move(sx, sy + 20, steps=4)
+        page.mouse.move(sx, vh - 10, steps=6)
+        for _ in range(8):
+            page.wait_for_timeout(100)
+        after = page.evaluate("window.scrollY")
+        page.mouse.up()
+        page.wait_for_timeout(300)
+        return before, after
+
+    def test_identity_page_canvas_autoscroll(self):
+        """身份页（identity 模块 → module-canvas.js）拖到视口底边自动滚页。"""
+        context = self.browser.new_context(viewport={"width": 1280, "height": 620})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self._login(page)
+        page.locator("[data-identity-route]").first.click()
+        page.wait_for_selector(".module-tile:not([hidden])", timeout=15000)
+        page.wait_for_timeout(600)
+        # 把一个实例挪到很靠下的行，撑高文档以便测试滚动
+        made = page.evaluate("""async () => {
+          const id = document.querySelector('[data-identity-route]').dataset.identityRoute;
+          const res = await fetch('/api/canvases/identity:' + id).then(r => r.json());
+          const layout = res.layout;
+          const target = layout.instances[layout.instances.length - 1];
+          target.desktop = { ...target.desktop, y: 60 };
+          target.mobile = { ...(target.mobile || target.desktop), y: 60 };
+          const put = await fetch('/api/canvases/identity:' + id, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ layout }),
+          });
+          return put.ok ? true : await put.text();
+        }""")
+        self.assertIs(made, True, str(made))
+        page.reload()
+        page.wait_for_selector("[data-identity-route]", timeout=15000)
+        page.wait_for_timeout(800)
+        page.locator("[data-identity-route]").first.click()
+        page.wait_for_timeout(1500)
+        page.wait_for_selector(".module-tile:not([hidden])", timeout=15000)
+        page.wait_for_timeout(600)
+        page.locator("[data-mc-edit]").first.click()
+        page.wait_for_timeout(300)
+        before, after = self._drag_to_bottom_edge(page, "[data-mc-grid] .module-tile .module-drag-handle")
+        self.assertGreater(after, before, "身份页拖到视口底边应自动滚页")
+        self.assertEqual(errors, [])
+
+    def test_toolbox_canvas_autoscroll(self):
+        """工具箱页（canvas.js）拖到视口底边自动滚页。"""
+        context = self.browser.new_context(viewport={"width": 1280, "height": 620})
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        self._login(page)
+        page.locator("#topToolbox").click()
+        page.wait_for_selector(".canvas-tile:not([hidden])", timeout=15000)
+        page.wait_for_timeout(600)
+        # 把某个工具箱模块摆到很靠下的行，撑高文档
+        made = page.evaluate("""async () => {
+          const res = await fetch('/api/canvases/toolbox').then(r => r.json());
+          const layout = res.layout;
+          const target = layout.instances[layout.instances.length - 1];
+          target.desktop = { ...target.desktop, y: 60 };
+          target.mobile = { ...(target.mobile || target.desktop), y: 60 };
+          const put = await fetch('/api/canvases/toolbox', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ layout }),
+          });
+          return put.ok ? true : await put.text();
+        }""")
+        self.assertIs(made, True, str(made))
+        page.reload()
+        page.wait_for_selector("#topToolbox", timeout=15000)
+        page.locator("#topToolbox").click()
+        page.wait_for_selector(".canvas-tile:not([hidden])", timeout=15000)
+        page.wait_for_timeout(600)
+        page.locator("[data-canvas-action=edit]").click()
+        page.wait_for_timeout(300)
+        before, after = self._drag_to_bottom_edge(page, ".canvas-tile:not([hidden]) [data-canvas-drag]")
+        self.assertGreater(after, before, "工具箱页拖到视口底边应自动滚页")
         self.assertEqual(errors, [])
 
 

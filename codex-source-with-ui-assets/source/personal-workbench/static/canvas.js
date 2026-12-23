@@ -1,8 +1,8 @@
 // Shared module canvas. State belongs to this mount, never to another account.
 import {normalizeModuleConfig, applyModuleConfigStyles} from '/layout.js';
 import {openModuleSettingsDialog} from '/module-settings.js';
-import backKernel from '/back-core.js?v=20261217e';
-const ASSET_VERSION='20261217e';
+import backKernel from '/back-core.js?v=20261217f';
+const ASSET_VERSION='20261217f';
 const withVersion=url=>url.includes('?v=')?url:`${url}${url.includes('?')?'&':'?'}v=${ASSET_VERSION}`;
 const MODULE_STYLE_CACHE=new Set();
 async function ensureModuleStyle(definition){
@@ -240,13 +240,29 @@ export function mountCanvas({moduleRoot,heading,cards,context,canvasId}) {
     if(resizeHandle?gestureCfg.lockedSize:gestureCfg.locked)return;
     event.preventDefault();const initial=clone(item[profile()]),p=profile(),x=event.clientX,y=event.clientY,resize=resizeHandle,pid=event.pointerId;
     const css=getComputedStyle(grid),gap=parseFloat(css.columnGap)||6,pitch=(grid.clientWidth+gap)/24,rowPitch=(parseFloat(css.gridAutoRows)||17)+(parseFloat(css.rowGap)||6);
-    const move=e=>{if(e.pointerId!==pid)return;const dx=Math.round((e.clientX-x)/pitch),dy=Math.round((e.clientY-y)/rowPitch);let g;
+    // 指针靠近视口上下边缘时自动滚动整页（和总览页 module-canvas 一致的体验）。
+    // 位移统一用“文档坐标”算：clientY + scrollY，页面滚了多少，模块在文档里也跟多少。
+    const SCROLL_EDGE=72,SCROLL_MAX=28,startScrollY=window.scrollY;
+    let lastPointer={clientX:x,clientY:y},scrollRaf=0;
+    const apply=(clientX,clientY)=>{const dx=Math.round((clientX-x)/pitch),dy=Math.round((clientY+window.scrollY-(y+startScrollY))/rowPitch);let g;
       if(resize){g={...initial,w:Math.max(2,Math.min(25-initial.x,initial.w+dx)),h:Math.max(6,Math.min(80,361-initial.y,initial.h+dy))};if(!free(item,g,p))return;}
       else g=nearest(item,{...initial,x:initial.x+dx,y:initial.y+dy},p);
-      if(g){item[p]=g;render();}
+      if(g){const cur=item[p];if(cur.x!==g.x||cur.y!==g.y||cur.w!==g.w||cur.h!==g.h){item[p]=g;render();}}
     };
-    const end=e=>{if(e&&e.pointerId!==pid)return;document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.removeEventListener('pointercancel',cancel);gesture=null;if(!disposed&&JSON.stringify(initial)!==JSON.stringify(item[p]))persist();};
-    const cancel=e=>{if(e&&e.pointerId!==pid)return;item[p]=initial;end(e);render();};
+    const scrollVelocity=clientY=>{
+      const topDist=clientY,bottomDist=window.innerHeight-clientY;
+      if(topDist<SCROLL_EDGE)return -SCROLL_MAX*Math.min(1,(SCROLL_EDGE-topDist)/SCROLL_EDGE)**1.4;
+      if(bottomDist<SCROLL_EDGE)return SCROLL_MAX*Math.min(1,(SCROLL_EDGE-bottomDist)/SCROLL_EDGE)**1.4;
+      return 0;
+    };
+    const scrollTick=()=>{scrollRaf=0;if(disposed)return;const v=scrollVelocity(lastPointer.clientY);if(!v)return;
+      const before=window.scrollY;window.scrollBy(0,v);
+      apply(lastPointer.clientX,lastPointer.clientY);
+      scrollRaf=requestAnimationFrame(scrollTick);
+    };
+    const move=e=>{if(e.pointerId!==pid)return;lastPointer={clientX:e.clientX,clientY:e.clientY};apply(e.clientX,e.clientY);if(!scrollRaf)scrollRaf=requestAnimationFrame(scrollTick);};
+    const end=e=>{if(e&&e.pointerId!==pid)return;if(scrollRaf){cancelAnimationFrame(scrollRaf);scrollRaf=0;}document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',end);document.removeEventListener('pointercancel',cancel);gesture=null;if(!disposed&&JSON.stringify(initial)!==JSON.stringify(item[p]))persist();};
+    const cancel=e=>{if(e&&e.pointerId!==pid)return;if(scrollRaf){cancelAnimationFrame(scrollRaf);scrollRaf=0;}item[p]=initial;end(e);render();};
     gesture=()=>cancel();document.addEventListener('pointermove',move);document.addEventListener('pointerup',end);document.addEventListener('pointercancel',cancel);
   };
   grid.onkeydown=event=>{
