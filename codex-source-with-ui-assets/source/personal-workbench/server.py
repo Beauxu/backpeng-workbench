@@ -1850,7 +1850,7 @@ class WorkbenchHandler(ToolboxRoutesMixin, BaseHTTPRequestHandler):
         else:
             # connect-src must allow the browser-direct storage.to uploads:
             # presigned PUTs go straight to Cloudflare R2, not through us.
-            csp = getattr(self, "_openlist_csp", "default-src 'self'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.bilibili.com https://www.bilibili.com; media-src 'self' https:; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self' https://*.r2.cloudflarestorage.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            csp = getattr(self, "_openlist_csp", "default-src 'self'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.bilibili.com https://www.bilibili.com; media-src 'self' https: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https: blob: https://*.r2.cloudflarestorage.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         self.send_header("Content-Security-Policy", csp)
         super().end_headers()
 

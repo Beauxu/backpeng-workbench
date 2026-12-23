@@ -1,7 +1,7 @@
 {
   "id": "video",
   "name": "视频",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "category": "娱乐",
   "description": "订阅式视频播放器：添加苹果CMS接口资源站，搜索影片、用 hls.js 直接播放 m3u8/mp4，记住每部影片的播放进度与线路。",
   "kind": "card",
@@ -62,6 +62,11 @@
       {
         "method": "DELETE",
         "path": "/v1/sources/{source_id}",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/recommend",
         "auth": "session"
       },
       {

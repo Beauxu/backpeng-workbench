@@ -508,6 +508,76 @@ def search(ctx, request):
     return {"ok": True, "items": items, "errors": errors, "has_more": has_more, "page": pg}
 
 
+def _recommend_one(source: dict, pg: int, type_id: str = "") -> tuple[list[dict], str, list[dict]]:
+    base = _api_base(source["api_url"])
+    params = {"ac": "list", "pg": pg}
+    if type_id:
+        params["t"] = type_id
+    payload = _read_json(_with_params(base, **params))
+    rows = payload.get("list") or []
+    items = [_item_from_remote(source, row) for row in rows if isinstance(row, dict)]
+    classes = payload.get("class") if isinstance(payload.get("class"), list) else []
+    clean_classes = []
+    for raw in classes:
+        if not isinstance(raw, dict):
+            continue
+        type_id_raw = raw.get("type_id")
+        name = str(raw.get("type_name") or "").strip()
+        if type_id_raw in (None, "") or not name:
+            continue
+        clean_classes.append({
+            "type_id": str(type_id_raw),
+            "type_name": name,
+            "type_pid": str(raw.get("type_pid") or 0),
+        })
+    return items, str(payload.get("total") or len(items)), clean_classes
+
+
+def recommend(ctx, request):
+    """Latest updates from every subscribed source (no keyword required)."""
+    db = _db(ctx)
+    identity_id = _identity(ctx, db, request)
+    query = request.query or {}
+    pg = _int(query.get("pg"), "pg", default=1, minimum=1, maximum=500)
+    type_id = _clip(query.get("type_id"), 20)
+    source_raw = query.get("source_id")
+    if source_raw not in (None, ""):
+        source_id = _int(source_raw, "source_id", minimum=1)
+        rows = db.query("SELECT * FROM video_sources WHERE identity_id=? AND id=?", (identity_id, source_id))
+        if not rows:
+            raise back_host.PluginHttpError(404, "来源不存在。")
+    else:
+        rows = db.query("SELECT * FROM video_sources WHERE identity_id=? ORDER BY id", (identity_id,))
+    if not rows:
+        return {"ok": True, "items": [], "errors": [], "classes": [], "has_more": False, "page": pg}
+    errors = []
+    items = []
+    classes = []
+    has_more = False
+
+    def run(source):
+        try:
+            return source, _recommend_one(source, pg, type_id), None
+        except Exception as exc:  # noqa: BLE001 - collect per-source errors
+            return source, None, str(exc)
+
+    with ThreadPoolExecutor(max_workers=min(6, len(rows))) as pool:
+        for source, payload, error in pool.map(run, rows):
+            if error:
+                errors.append({"source_id": source["id"], "source_name": source["name"], "error": error})
+                continue
+            result_items, total, source_classes = payload
+            items.extend(result_items)
+            if not classes and source_classes:
+                classes = source_classes
+            try:
+                if int(total) > pg * 20:
+                    has_more = True
+            except (TypeError, ValueError):
+                pass
+    return {"ok": True, "items": items, "errors": errors, "classes": classes, "has_more": has_more, "page": pg}
+
+
 def detail(ctx, request):
     db = _db(ctx)
     identity_id = _identity(ctx, db, request)
@@ -666,6 +736,7 @@ ROUTE_FUNCS = [
     ("PUT", "/v1/sources/{source_id}", update_source),
     ("DELETE", "/v1/sources/{source_id}", delete_source),
     ("GET", "/v1/search", search),
+    ("GET", "/v1/recommend", recommend),
     ("GET", "/v1/detail", detail),
     ("GET", "/v1/history", list_history),
     ("POST", "/v1/history", save_history),

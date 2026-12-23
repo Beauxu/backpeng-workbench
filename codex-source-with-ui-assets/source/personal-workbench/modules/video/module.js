@@ -3,6 +3,38 @@ const API = '/api/plugins/video/v1';
 const HLS_SRC = '/modules/video/hls.min.js';
 
 const hlsState = { loaded: false, promise: null };
+const artState = { loaded: false, promise: null, css: false };
+
+function loadArtCss() {
+  if (artState.css || document.querySelector('link[data-vd-artplayer-css]')) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = '/modules/video/artplayer.css';
+  link.dataset.vdArtplayerCss = '1';
+  document.head.appendChild(link);
+  artState.css = true;
+}
+
+function loadArtplayer() {
+  loadArtCss();
+  if (window.Artplayer) return Promise.resolve(window.Artplayer);
+  if (artState.promise) return artState.promise;
+  artState.promise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/modules/video/artplayer.js';
+    script.async = true;
+    script.onload = () => {
+      artState.loaded = true;
+      resolve(window.Artplayer || null);
+    };
+    script.onerror = () => {
+      artState.promise = null;
+      reject(new Error('播放器脚本加载失败'));
+    };
+    document.head.appendChild(script);
+  });
+  return artState.promise;
+}
 
 function loadHls() {
   if (window.Hls) return Promise.resolve(window.Hls);
@@ -70,7 +102,7 @@ export default {
             </span>
             <div class="vd-title-copy">
               <h2 class="module-card-title">视频</h2>
-              <p class="module-card-sub" data-vd-sub>订阅资源站，在线搜索播放</p>
+              <p class="module-card-sub" data-vd-sub>订阅资源站，推荐 / 搜索 / 播放</p>
             </div>
           </div>
           <div class="vd-header-actions">
@@ -83,7 +115,8 @@ export default {
           </div>
         </header>
         <div class="vd-tabs" role="tablist">
-          <button type="button" class="vd-tab is-active" data-vd-tab="search" role="tab">搜索</button>
+          <button type="button" class="vd-tab is-active" data-vd-tab="recommend" role="tab">推荐</button>
+          <button type="button" class="vd-tab" data-vd-tab="search" role="tab">搜索</button>
           <button type="button" class="vd-tab" data-vd-tab="history" role="tab">最近观看</button>
         </div>
         <div class="vd-searchbar">
@@ -94,6 +127,7 @@ export default {
           <select class="vd-source-select" data-vd-source aria-label="搜索来源"></select>
           <button type="button" class="vd-search-btn" data-vd-search>搜索</button>
         </div>
+        <div class="vd-class-row" data-vd-classes hidden></div>
         <div class="vd-body" data-vd-body></div>
         <div class="vd-status" data-vd-status></div>
       </div>`;
@@ -105,9 +139,17 @@ export default {
     if (!identityId) return null;
 
     const state = {
-      tab: 'search',
+      tab: 'recommend',
       sources: [],
       items: [],
+      recommendItems: [],
+      recommendPage: 1,
+      recommendHasMore: false,
+      recommendLoading: false,
+      classes: [],
+      classFilter: '',
+      art: null,
+      recommendSeq: 0,
       history: [],
       loading: false,
       error: '',
@@ -134,6 +176,7 @@ export default {
 
     const els = {
       body: root.querySelector('[data-vd-body]'),
+      classes: root.querySelector('[data-vd-classes]'),
       status: root.querySelector('[data-vd-status]'),
       input: root.querySelector('[data-vd-input]'),
       sourceSelect: root.querySelector('[data-vd-source]'),
@@ -175,6 +218,9 @@ export default {
       }
       renderSourceOptions();
       render();
+      if (state.tab === 'recommend' && state.sources.length && !state.recommendItems.length && !state.recommendLoading) {
+        doRecommend(1);
+      }
     }
 
     function renderSourceOptions() {
@@ -186,6 +232,38 @@ export default {
       if (state.sourceFilter) els.sourceSelect.value = String(state.sourceFilter);
       if (!state.sources.length) els.sourceSelect.disabled = true;
       else els.sourceSelect.disabled = false;
+    }
+
+    async function doRecommend(page = 1) {
+      if (!state.sources.length) { render(); return; }
+      const seq = ++state.recommendSeq;
+      state.recommendLoading = true;
+      state.recommendPage = page;
+      render();
+      try {
+        const data = await call(`/recommend${qs({
+          identity_id: identityId,
+          pg: page,
+          source_id: state.sourceFilter,
+          type_id: state.classFilter,
+        })}`);
+        if (seq !== state.recommendSeq) return;
+        const incoming = data.items || [];
+        state.recommendItems = page === 1 ? incoming : state.recommendItems.concat(incoming);
+        state.recommendHasMore = Boolean(data.has_more);
+        if (data.classes && data.classes.length) state.classes = data.classes;
+        if (data.errors && data.errors.length) {
+          setStatus(`部分来源失败：${data.errors.map((e) => e.source_name).join('、')}`, true);
+        }
+      } catch (error) {
+        if (page === 1) state.recommendItems = [];
+        setStatus(error.message || '读取推荐失败', true);
+      } finally {
+        if (seq === state.recommendSeq) {
+          state.recommendLoading = false;
+          render();
+        }
+      }
     }
 
     async function doSearch(page = 1) {
@@ -237,6 +315,8 @@ export default {
     async function refreshAll() {
       await loadSources();
       if (state.tab === 'history') await loadHistory();
+      else if (state.tab === 'recommend') await doRecommend(1);
+      else if (state.tab === 'search' && state.query) await doSearch(1);
     }
 
     // ---------------------------------------------------------------- render
@@ -279,6 +359,13 @@ export default {
       }).join('')}</div>`;
     }
 
+    function classChipsHtml() {
+      const tops = state.classes.filter((c) => !c.type_pid || String(c.type_pid) === '0');
+      if (!tops.length) return '';
+      const chips = [{ type_id: '', type_name: '全部' }, ...tops].map((c) => `<button type="button" class="vd-class-chip ${String(state.classFilter) === String(c.type_id) ? 'is-active' : ''}" data-vd-class="${esc(c.type_id)}">${esc(c.type_name)}</button>`).join('');
+      return `<div class="vd-chip-row vd-class-chips">${chips}</div>`;
+    }
+
     function render() {
       if (state.disposed) return;
       root.querySelectorAll('.vd-tab').forEach((tab) => {
@@ -289,6 +376,8 @@ export default {
         : '还没有来源，点右上角添加';
       const searchSource = root.querySelector('.vd-searchbar');
       searchSource.classList.toggle('is-hidden', state.tab !== 'search');
+      els.classes.hidden = !(state.tab === 'recommend' && state.sources.length && state.classes.length);
+      els.classes.innerHTML = els.classes.hidden ? '' : classChipsHtml();
 
       if (state.tab === 'history') {
         els.body.innerHTML = historyHtml();
@@ -301,6 +390,23 @@ export default {
           <span>点击右上角来源管理，填入苹果CMS接口地址；也可以一键导入 TVBox 配置。</span>
           <button type="button" class="vd-empty-btn" data-vd-sources>打开来源管理</button>
         </div>`;
+        return;
+      }
+
+      if (state.tab === 'recommend') {
+        if (state.recommendLoading && !state.recommendItems.length) {
+          els.body.innerHTML = `<div class="vd-empty"><strong>正在加载推荐…</strong></div>`;
+          return;
+        }
+        if (!state.recommendItems.length) {
+          els.body.innerHTML = `<div class="vd-empty">
+            <strong>暂无推荐内容</strong>
+            <span>资源站没有返回最新列表，换个来源或稍后再试。</span>
+          </div>`;
+          return;
+        }
+        els.body.innerHTML = `<div class="vd-grid">${state.recommendItems.map(cardHtml).join('')}</div>
+          ${state.recommendHasMore ? '<div class="vd-more"><button type="button" class="vd-more-btn" data-vd-more>加载更多</button></div>' : ''}`;
         return;
       }
 
@@ -324,15 +430,20 @@ export default {
     // ---------------------------------------------------------------- player
     function closePlayer() {
       stopSaveTimer();
+      const dialog = state.dialog;
+      state.dialog = null;
+      if (state.art) {
+        try { state.art.destroy(); } catch (_) {}
+        state.art = null;
+      }
       if (state.hls) {
         try { state.hls.destroy(); } catch (_) {}
         state.hls = null;
       }
-      const video = state.dialog?.querySelector('video');
-      if (video) {
-        try { video.pause(); video.removeAttribute('src'); video.load(); } catch (_) {}
+      if (dialog) {
+        try { if (dialog.open) dialog.close(); } catch (_) {}
+        if (dialog.isConnected) dialog.remove();
       }
-      if (state.dialog?.open) state.dialog.close();
     }
 
     function stopSaveTimer() {
@@ -369,39 +480,6 @@ export default {
       } catch (_) {}
     }
 
-    function attachPlayer(video, url) {
-      if (state.hls) {
-        try { state.hls.destroy(); } catch (_) {}
-        state.hls = null;
-      }
-      const isM3u8 = /\.m3u8(\?|$)/i.test(url);
-      if (isM3u8) {
-        const nativeHls = video.canPlayType('application/vnd.apple.mpegurl');
-        if (nativeHls) {
-          video.src = url;
-          return;
-        }
-        loadHls().then((Hls) => {
-          if (!Hls || !state.dialog || state.disposed) return;
-          if (Hls.isSupported()) {
-            const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
-            state.hls = hls;
-            hls.loadSource(url);
-            hls.attachMedia(video);
-            hls.on(Hls.Events.ERROR, (event, data) => {
-              if (data && data.fatal) {
-                setStatus(`播放出错：${data.type || '未知'}`, true);
-              }
-            });
-          } else {
-            video.src = url;
-          }
-        }).catch((error) => setStatus(error.message || '播放器加载失败', true));
-      } else {
-        video.src = url;
-      }
-    }
-
     function renderPlayer(detail, playingState) {
       const dialog = document.createElement('dialog');
       dialog.className = 'vd-dialog vd-player-dialog';
@@ -427,7 +505,7 @@ export default {
         </header>
         <div class="vd-player-body">
           <div class="vd-player-stage">
-            <video class="vd-video" controls playsinline preload="metadata"></video>
+            <div class="vd-art" data-vd-stage></div>
           </div>
           <div class="vd-player-side">
             <div class="vd-detail-meta">
@@ -443,16 +521,20 @@ export default {
         </div>
       </div>`;
 
-      const video = dialog.querySelector('video');
+      const stage = dialog.querySelector('[data-vd-stage]');
       const beforeUnload = () => saveProgress(true);
       window.addEventListener('beforeunload', beforeUnload);
       dialog.addEventListener('close', () => {
         window.removeEventListener('beforeunload', beforeUnload);
         stopSaveTimer();
+        if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
         if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
         dialog.remove();
       });
-      dialog.querySelector('[data-vd-close]').addEventListener('click', () => closePlayer());
+      dialog.querySelector('[data-vd-close]').addEventListener('click', (event) => {
+        event.preventDefault();
+        closePlayer();
+      });
       dialog.addEventListener('click', (event) => {
         if (event.target === dialog) closePlayer();
       });
@@ -461,6 +543,8 @@ export default {
         const line = lines[lIdx];
         const ep = line?.episodes?.[eIdx];
         if (!ep) return;
+        lineIndex = lIdx;
+        episodeIndex = eIdx;
         state.playing = {
           source_id: playingState.source_id,
           source_name: playingState.source_name,
@@ -475,19 +559,77 @@ export default {
         };
         dialog.querySelectorAll('.vd-line-btn').forEach((btn) => btn.classList.toggle('is-active', Number(btn.dataset.vdLine) === lIdx));
         dialog.querySelectorAll('.vd-ep-btn').forEach((btn) => btn.classList.toggle('is-active', Number(btn.dataset.vdEp) === eIdx));
-        attachPlayer(video, ep.url);
-        if (resumeAt > 0) {
-          const onMeta = () => {
-            if (Number.isFinite(video.duration) && resumeAt < video.duration - 5) video.currentTime = resumeAt;
-            video.removeEventListener('loadedmetadata', onMeta);
-          };
-          video.addEventListener('loadedmetadata', onMeta);
-        }
         state.lastProgress = resumeAt;
         stopSaveTimer();
         state.saveTimer = setInterval(() => saveProgress(false), 15000);
         saveProgress(true);
+        if (state.art) {
+          try { state.art.currentTime = 0; } catch (_) {}
+          state.art.url = ep.url;
+          pendingResume = resumeAt > 0 ? resumeAt : 0;
+        } else {
+          createArt(ep.url, resumeAt);
+        }
       };
+
+      let pendingResume = 0;
+
+      function createArt(url, resumeAt) {
+        pendingResume = resumeAt > 0 ? resumeAt : 0;
+        const isM3u8 = /\.m3u8(\?|$)/i.test(url);
+        loadArtplayer().then((Artplayer) => {
+          if (!Artplayer || !dialog.isConnected || state.disposed) return;
+          const art = new Artplayer({
+            container: stage,
+            url,
+            type: isM3u8 ? 'm3u8' : undefined,
+            autoplay: false,
+            volume: 0.8,
+            theme: '#e5a93e',
+            lang: 'zh-cn',
+            pip: true,
+            fullscreen: true,
+            fullscreenWeb: true,
+            hotkey: true,
+            setting: true,
+            playbackRate: true,
+            aspectRatio: true,
+            customType: {
+              m3u8(video, targetUrl) {
+                loadHls().then((Hls) => {
+                  if (!Hls || !dialog.isConnected) return;
+                  if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
+                  if (Hls.isSupported()) {
+                    const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+                    state.hls = hls;
+                    hls.loadSource(targetUrl);
+                    hls.attachMedia(video);
+                    hls.on(Hls.Events.ERROR, (event, data) => {
+                      if (data && data.fatal) setStatus(`播放出错：${data.type || '未知'}`, true);
+                    });
+                  } else {
+                    video.src = targetUrl;
+                  }
+                }).catch((error) => setStatus(error.message || '播放器加载失败', true));
+              },
+            },
+          });
+          state.art = art;
+          const applyResume = () => {
+            if (pendingResume > 0 && Number.isFinite(art.duration) && pendingResume < art.duration - 5) {
+              try { art.currentTime = pendingResume; } catch (_) {}
+            }
+            pendingResume = 0;
+          };
+          art.on('ready', applyResume);
+          art.on('video:loadedmetadata', applyResume);
+          art.on('video:timeupdate', () => {
+            const duration = Number(art.duration) || 0;
+            const current = Number(art.currentTime) || 0;
+            if (duration > 0 && current >= duration - 1) saveProgress(true);
+          });
+        }).catch((error) => setStatus(error.message || '播放器加载失败', true));
+      }
 
       dialog.querySelectorAll('.vd-line-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -503,12 +645,6 @@ export default {
       });
       dialog.querySelectorAll('.vd-ep-btn').forEach((btn) => {
         btn.addEventListener('click', () => playEpisode(lineIndex, Number(btn.dataset.vdEp)));
-      });
-
-      video.addEventListener('timeupdate', () => {
-        const duration = Number(video.duration) || 0;
-        const current = Number(video.currentTime) || 0;
-        if (duration > 0 && current >= duration - 1) saveProgress(true);
       });
 
       const resume = Number(playingState.progress_seconds) || 0;
@@ -686,15 +822,29 @@ export default {
         state.tab = tab.dataset.vdTab;
         render();
         if (state.tab === 'history') loadHistory();
+        if (state.tab === 'recommend' && state.sources.length) doRecommend(1);
+        if (state.tab === 'search') setTimeout(() => els.input.focus(), 0);
         return;
       }
       if (event.target.closest('[data-vd-sources]')) { openSourcesDialog(); return; }
       if (event.target.closest('[data-vd-refresh]')) { refreshAll(); return; }
       if (event.target.closest('[data-vd-search]')) { doSearch(1); return; }
-      if (event.target.closest('[data-vd-more]')) { doSearch(state.page + 1); return; }
+      const cls = event.target.closest('[data-vd-class]');
+      if (cls) {
+        state.classFilter = cls.dataset.vdClass || '';
+        doRecommend(1);
+        return;
+      }
+      if (event.target.closest('[data-vd-more]')) {
+        if (state.tab === 'recommend') doRecommend(state.recommendPage + 1);
+        else doSearch(state.page + 1);
+        return;
+      }
       const open = event.target.closest('[data-vd-open]');
       if (open) {
-        const item = state.items.find((row) => String(row.vod_id) === open.dataset.vdOpen && Number(row.source_id) === Number(open.dataset.vdSrc));
+        const pool = state.tab === 'recommend' ? state.recommendItems : state.items;
+        const item = pool.find((row) => String(row.vod_id) === open.dataset.vdOpen && Number(row.source_id) === Number(open.dataset.vdSrc))
+          || state.recommendItems.concat(state.items).find((row) => String(row.vod_id) === open.dataset.vdOpen && Number(row.source_id) === Number(open.dataset.vdSrc));
         if (item) openDetail(item);
         return;
       }
@@ -740,6 +890,7 @@ export default {
     };
     const onSourceChange = () => {
       state.sourceFilter = els.sourceSelect.value;
+      if (state.tab === 'recommend' && state.sources.length) doRecommend(1);
     };
 
     root.addEventListener('click', onRootClick);
@@ -752,6 +903,7 @@ export default {
     return () => {
       state.disposed = true;
       stopSaveTimer();
+      if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
       if (state.hls) { try { state.hls.destroy(); } catch (_) {} }
       root.removeEventListener('click', onRootClick);
       els.input.removeEventListener('keydown', onKeydown);

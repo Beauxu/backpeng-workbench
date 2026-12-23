@@ -213,6 +213,42 @@ def test_search_and_detail(video, monkeypatch):
     assert data["items"] == []
 
 
+def test_recommend_latest_and_classes(video, monkeypatch):
+    calls = []
+
+    def fake_read_json(url):
+        calls.append(url)
+        return {
+            **SAMPLE_SEARCH,
+            "class": [
+                {"type_id": 1, "type_pid": 0, "type_name": "电影片"},
+                {"type_id": 2, "type_pid": 0, "type_name": "连续剧"},
+                {"type_id": 6, "type_pid": 1, "type_name": "动作片"},
+            ],
+        }
+
+    monkeypatch.setattr(video.server, "_read_json", fake_read_json)
+    monkeypatch.setattr(video.server, "_validate_url", lambda url: url)
+    video.call("POST", "/v1/sources", body={
+        "identity_id": 1, "name": "测试源", "api_url": "https://api.example/vod/",
+    })
+
+    status, data = video.call("GET", "/v1/recommend", query={"identity_id": "1"})
+    assert status == 200
+    assert data["items"][0]["vod_id"] == "42" and data["items"][0]["name"] == "测试影片"
+    assert [c["type_id"] for c in data["classes"]] == ["1", "2", "6"]
+    assert [c["type_name"] for c in data["classes"]] == ["电影片", "连续剧", "动作片"]
+    assert "ac=list" in calls[0] and "pg=1" in calls[0]
+
+    status, data = video.call("GET", "/v1/recommend", query={"identity_id": "1", "type_id": "2"})
+    assert status == 200 and "t=2" in calls[-1]
+
+    # identity isolation: no sources -> empty, no remote call
+    before = len(calls)
+    status, data = video.call("GET", "/v1/recommend", query={"identity_id": "2"})
+    assert data["items"] == [] and data["classes"] == [] and len(calls) == before
+
+
 def test_history_roundtrip(video):
     payload = {
         "identity_id": 1, "source_id": 7, "source_name": "源", "vod_id": "42",

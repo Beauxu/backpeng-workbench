@@ -148,17 +148,26 @@ class VideoBrowserTests(unittest.TestCase):
         page.wait_for_timeout(200)
         self.assertEqual(page.locator(".vd-sources-dialog").count(), 0)
 
-        # 搜索 → 结果卡片 → 详情播放器
+        # 默认是推荐页；不输入关键词也有内容
+        page.wait_for_selector(".vd-card-item", timeout=10000)
+        self.assertIn("测试影片", page.locator(".vd-card-item").first.inner_text())
+        self.assertIn("电影片", page.locator("[data-vd-classes]").first.inner_text())
+
+        # 搜索 → 结果卡片 → 详情播放器（ArtPlayer）
+        page.locator("[data-vd-tab='search']").click()
         page.locator("[data-vd-input]").fill("测试")
         page.locator("[data-vd-search]").click()
         page.wait_for_selector(".vd-card-item", timeout=10000)
-        self.assertIn("测试影片", page.locator(".vd-card-item").first.inner_text())
         page.locator(".vd-card-item").first.click()
         page.wait_for_selector(".vd-player-dialog", timeout=10000)
+        page.wait_for_selector(".vd-player-dialog .art-video-player", timeout=15000)
         self.assertTrue(page.locator(".vd-player-dialog video").count() == 1)
         self.assertIn("测试影片", page.locator(".vd-player-dialog").inner_text())
+        # 关闭按钮必须能真正关掉弹窗
         page.locator(".vd-player-dialog [data-vd-close]").click()
         page.wait_for_timeout(200)
+        self.assertEqual(page.locator(".vd-player-dialog").count(), 0)
+        self.assertEqual(page.evaluate("() => [...document.querySelectorAll('dialog')].filter(d => d.open).length"), 0)
 
         # 最近观看 tab
         page.locator("[data-vd-tab='history']").click()
@@ -175,6 +184,10 @@ class VideoBrowserTests(unittest.TestCase):
         path = url.split("/api/plugins/video/v1", 1)[1].split("?", 1)[0]
         if path == "/sources" and method == "GET":
             body = {"ok": True, "items": [_source()]}
+        elif path == "/recommend":
+            body = {"ok": True, "items": [_search_item()], "errors": [], "has_more": False, "page": 1,
+                    "classes": [{"type_id": "1", "type_name": "电影片", "type_pid": "0"},
+                                {"type_id": "2", "type_name": "连续剧", "type_pid": "0"}]}
         elif path == "/search":
             body = {"ok": True, "items": [_search_item()], "errors": [], "has_more": False, "page": 1}
         elif path == "/detail":
