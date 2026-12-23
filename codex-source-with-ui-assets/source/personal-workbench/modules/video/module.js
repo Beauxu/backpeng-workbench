@@ -1,0 +1,761 @@
+// 视频：订阅式资源站 + 搜索 + 站内播放（hls.js）+ 最近观看。
+const API = '/api/plugins/video/v1';
+const HLS_SRC = '/modules/video/hls.min.js';
+
+const hlsState = { loaded: false, promise: null };
+
+function loadHls() {
+  if (window.Hls) return Promise.resolve(window.Hls);
+  if (hlsState.promise) return hlsState.promise;
+  hlsState.promise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = HLS_SRC;
+    script.async = true;
+    script.onload = () => {
+      hlsState.loaded = true;
+      resolve(window.Hls || null);
+    };
+    script.onerror = () => {
+      hlsState.promise = null;
+      reject(new Error('播放器脚本加载失败'));
+    };
+    document.head.appendChild(script);
+  });
+  return hlsState.promise;
+}
+
+function fmtDuration(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function fmtTime(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function progressPercent(progress, duration) {
+  const p = Number(progress) || 0;
+  const d = Number(duration) || 0;
+  if (d <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((p / d) * 100)));
+}
+
+export default {
+  id: 'video',
+  apiVersion: 2,
+
+  render(ctx) {
+    const root = document.createElement('div');
+    root.className = 'vd-card';
+    const identityId = Number(ctx.identity?.id || 0);
+    if (!identityId) {
+      root.innerHTML = '<div class="vd-empty"><strong>视频模块需要放在身份页</strong>请把这个模块添加到某个身份下再使用。</div>';
+      return root;
+    }
+
+    root.innerHTML = `
+      <div class="vd-shell">
+        <header class="vd-header">
+          <div class="vd-title-wrap">
+            <span class="vd-title-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m22 8-6 4 6 4V8z"/></svg>
+            </span>
+            <div class="vd-title-copy">
+              <h2 class="module-card-title">视频</h2>
+              <p class="module-card-sub" data-vd-sub>订阅资源站，在线搜索播放</p>
+            </div>
+          </div>
+          <div class="vd-header-actions">
+            <button class="vd-icon-btn" type="button" data-vd-sources title="来源管理" aria-label="来源管理">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>
+            </button>
+            <button class="vd-icon-btn" type="button" data-vd-refresh title="刷新" aria-label="刷新">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.36-6.36L21 9"/><path d="M21 3v6h-6"/><path d="M21 12a9 9 0 0 1-15.36 6.36L3 15"/><path d="M9 21H3v-6"/></svg>
+            </button>
+          </div>
+        </header>
+        <div class="vd-tabs" role="tablist">
+          <button type="button" class="vd-tab is-active" data-vd-tab="search" role="tab">搜索</button>
+          <button type="button" class="vd-tab" data-vd-tab="history" role="tab">最近观看</button>
+        </div>
+        <div class="vd-searchbar">
+          <span class="vd-search-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </span>
+          <input class="vd-search-input" type="search" data-vd-input placeholder="搜索影片、剧名或关键词…" autocomplete="off" aria-label="搜索视频" />
+          <select class="vd-source-select" data-vd-source aria-label="搜索来源"></select>
+          <button type="button" class="vd-search-btn" data-vd-search>搜索</button>
+        </div>
+        <div class="vd-body" data-vd-body></div>
+        <div class="vd-status" data-vd-status></div>
+      </div>`;
+    return root;
+  },
+
+  mount(root, ctx) {
+    const identityId = Number(ctx.identity?.id || 0);
+    if (!identityId) return null;
+
+    const state = {
+      tab: 'search',
+      sources: [],
+      items: [],
+      history: [],
+      loading: false,
+      error: '',
+      query: '',
+      page: 1,
+      hasMore: false,
+      sourceFilter: '',
+      searching: false,
+      playing: null,
+      hls: null,
+      progressTimer: null,
+      saveTimer: null,
+      disposed: false,
+      dialog: null,
+      lastProgress: 0,
+    };
+
+    const esc = (value) => ctx.escape(value == null ? '' : String(value));
+    const notify = (message, tone = 'info') => {
+      if (typeof ctx.notify === 'function') ctx.notify(message, tone);
+      else if (typeof ctx.toast === 'function') ctx.toast(message, tone === 'error');
+    };
+
+
+    const els = {
+      body: root.querySelector('[data-vd-body]'),
+      status: root.querySelector('[data-vd-status]'),
+      input: root.querySelector('[data-vd-input]'),
+      sourceSelect: root.querySelector('[data-vd-source]'),
+      sub: root.querySelector('[data-vd-sub]'),
+    };
+
+    function setStatus(message, isError = false) {
+      els.status.textContent = message || '';
+      els.status.classList.toggle('is-error', Boolean(isError));
+      if (message) {
+        clearTimeout(setStatus.timer);
+        setStatus.timer = setTimeout(() => {
+          if (!state.disposed) els.status.textContent = '';
+        }, 4200);
+      }
+    }
+
+    function call(path, method = 'GET', body) {
+      return ctx.api(`${API}${path}`, method, body);
+    }
+
+    function qs(params = {}) {
+      const search = new URLSearchParams();
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && value !== '') search.set(key, String(value));
+      });
+      const text = search.toString();
+      return text ? `?${text}` : '';
+    }
+
+    // ---------------------------------------------------------------- data
+    async function loadSources() {
+      try {
+        const data = await call(`/sources${qs({ identity_id: identityId })}`);
+        state.sources = data.items || [];
+      } catch (error) {
+        state.sources = [];
+        setStatus(error.message || '读取来源失败', true);
+      }
+      renderSourceOptions();
+      render();
+    }
+
+    function renderSourceOptions() {
+      const options = ['<option value="">全部来源</option>'];
+      state.sources.forEach((source) => {
+        options.push(`<option value="${source.id}">${esc(source.name)}</option>`);
+      });
+      els.sourceSelect.innerHTML = options.join('');
+      if (state.sourceFilter) els.sourceSelect.value = String(state.sourceFilter);
+      if (!state.sources.length) els.sourceSelect.disabled = true;
+      else els.sourceSelect.disabled = false;
+    }
+
+    async function doSearch(page = 1) {
+      const keyword = els.input.value.trim();
+      if (!keyword && !state.sourceFilter) {
+        setStatus('输入关键词再搜索，或先添加一个来源。');
+        return;
+      }
+      state.query = keyword;
+      state.page = page;
+      state.searching = true;
+      state.error = '';
+      render();
+      try {
+        const data = await call(`/search${qs({
+          identity_id: identityId,
+          wd: keyword,
+          pg: page,
+          source_id: state.sourceFilter,
+        })}`);
+        if (page === 1) state.items = data.items || [];
+        else state.items = state.items.concat(data.items || []);
+        state.hasMore = Boolean(data.has_more);
+        if (data.errors && data.errors.length) {
+          setStatus(`部分来源失败：${data.errors.map((e) => e.source_name).join('、')}`, true);
+        } else if (!state.items.length) {
+          setStatus('没有找到相关影片。');
+        }
+      } catch (error) {
+        if (page === 1) state.items = [];
+        setStatus(error.message || '搜索失败', true);
+      } finally {
+        state.searching = false;
+        render();
+      }
+    }
+
+    async function loadHistory() {
+      try {
+        const data = await call(`/history${qs({ identity_id: identityId })}`);
+        state.history = data.items || [];
+      } catch (error) {
+        state.history = [];
+        setStatus(error.message || '读取观看记录失败', true);
+      }
+      render();
+    }
+
+    async function refreshAll() {
+      await loadSources();
+      if (state.tab === 'history') await loadHistory();
+    }
+
+    // ---------------------------------------------------------------- render
+    function cardHtml(item) {
+      const pic = item.pic ? `<img class="vd-poster-img" src="${esc(item.pic)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : '';
+      const tags = [item.type_name, item.year].filter(Boolean).map((t) => `<span class="vd-tag">${esc(t)}</span>`).join('');
+      const score = item.score ? `<span class="vd-score">${esc(item.score)}</span>` : '';
+      return `<button type="button" class="vd-card-item" data-vd-open="${esc(item.vod_id)}" data-vd-src="${item.source_id}">
+        <span class="vd-poster">${pic}<span class="vd-poster-fallback">${esc((item.name || '?').slice(0, 1))}</span>
+          ${item.remarks ? `<span class="vd-remarks">${esc(item.remarks)}</span>` : ''}
+          ${score}
+        </span>
+        <span class="vd-card-name">${esc(item.name)}</span>
+        <span class="vd-card-meta">${tags}<span class="vd-card-source">${esc(item.source_name)}</span></span>
+      </button>`;
+    }
+
+    function historyHtml() {
+      if (!state.history.length) {
+        return `<div class="vd-empty">
+          <strong>还没有观看记录</strong>
+          <span>搜索一部影片开始播放，进度会自动记住。</span>
+        </div>`;
+      }
+      return `<div class="vd-history-list">${state.history.map((item) => {
+        const pct = progressPercent(item.progress_seconds, item.duration_seconds);
+        const pic = item.vod_pic ? `<img class="vd-history-poster" src="${esc(item.vod_pic)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : `<span class="vd-history-poster vd-history-poster-empty">${esc((item.vod_name || '?').slice(0, 1))}</span>`;
+        return `<div class="vd-history-item">
+          <button type="button" class="vd-history-main" data-vd-continue="${esc(item.vod_id)}" data-vd-src="${item.source_id}">
+            ${pic}
+            <span class="vd-history-copy">
+              <span class="vd-history-name">${esc(item.vod_name || item.vod_id)}</span>
+              <span class="vd-history-sub">${esc(item.line_name)} ${esc(item.episode_name)} · ${fmtTime(item.updated_at)}</span>
+              <span class="vd-history-bar"><progress class="vd-history-progress" max="100" value="${pct}"></progress></span>
+              <span class="vd-history-time">${fmtDuration(item.progress_seconds)}${item.duration_seconds ? ` / ${fmtDuration(item.duration_seconds)}` : ''}</span>
+            </span>
+          </button>
+          <button type="button" class="vd-history-del" data-vd-remove-history="${esc(item.vod_id)}" data-vd-src="${item.source_id}" title="移除记录" aria-label="移除记录">×</button>
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    function render() {
+      if (state.disposed) return;
+      root.querySelectorAll('.vd-tab').forEach((tab) => {
+        tab.classList.toggle('is-active', tab.dataset.vdTab === state.tab);
+      });
+      els.sub.textContent = state.sources.length
+        ? `${state.sources.length} 个来源已连接`
+        : '还没有来源，点右上角添加';
+      const searchSource = root.querySelector('.vd-searchbar');
+      searchSource.classList.toggle('is-hidden', state.tab !== 'search');
+
+      if (state.tab === 'history') {
+        els.body.innerHTML = historyHtml();
+        return;
+      }
+
+      if (!state.sources.length) {
+        els.body.innerHTML = `<div class="vd-empty">
+          <strong>先添加一个资源站</strong>
+          <span>点击右上角来源管理，填入苹果CMS接口地址；也可以一键导入 TVBox 配置。</span>
+          <button type="button" class="vd-empty-btn" data-vd-sources>打开来源管理</button>
+        </div>`;
+        return;
+      }
+
+      if (state.searching) {
+        els.body.innerHTML = `<div class="vd-empty"><strong>正在搜索…</strong></div>`;
+        return;
+      }
+
+      if (!state.items.length) {
+        els.body.innerHTML = `<div class="vd-empty">
+          <strong>搜索想看的影片</strong>
+          <span>在上方输入片名，回车或点搜索。</span>
+        </div>`;
+        return;
+      }
+
+      els.body.innerHTML = `<div class="vd-grid">${state.items.map(cardHtml).join('')}</div>
+        ${state.hasMore ? '<div class="vd-more"><button type="button" class="vd-more-btn" data-vd-more>加载更多</button></div>' : ''}`;
+    }
+
+    // ---------------------------------------------------------------- player
+    function closePlayer() {
+      stopSaveTimer();
+      if (state.hls) {
+        try { state.hls.destroy(); } catch (_) {}
+        state.hls = null;
+      }
+      const video = state.dialog?.querySelector('video');
+      if (video) {
+        try { video.pause(); video.removeAttribute('src'); video.load(); } catch (_) {}
+      }
+      if (state.dialog?.open) state.dialog.close();
+    }
+
+    function stopSaveTimer() {
+      if (state.saveTimer) {
+        clearInterval(state.saveTimer);
+        state.saveTimer = null;
+      }
+    }
+
+    async function saveProgress(force = false) {
+      const video = state.dialog?.querySelector('video');
+      const playing = state.playing;
+      if (!video || !playing) return;
+      const progress = Number(video.currentTime) || 0;
+      const duration = Number(video.duration) || 0;
+      if (!force && Math.abs(progress - state.lastProgress) < 3) return;
+      state.lastProgress = progress;
+      try {
+        await call('/history', 'POST', {
+          identity_id: identityId,
+          source_id: playing.source_id,
+          source_name: playing.source_name,
+          vod_id: playing.vod_id,
+          vod_name: playing.vod_name,
+          vod_pic: playing.vod_pic,
+          line_name: playing.line_name,
+          line_index: playing.line_index,
+          episode_name: playing.episode_name,
+          episode_index: playing.episode_index,
+          episode_url: playing.url,
+          progress_seconds: progress,
+          duration_seconds: duration,
+        });
+      } catch (_) {}
+    }
+
+    function attachPlayer(video, url) {
+      if (state.hls) {
+        try { state.hls.destroy(); } catch (_) {}
+        state.hls = null;
+      }
+      const isM3u8 = /\.m3u8(\?|$)/i.test(url);
+      if (isM3u8) {
+        const nativeHls = video.canPlayType('application/vnd.apple.mpegurl');
+        if (nativeHls) {
+          video.src = url;
+          return;
+        }
+        loadHls().then((Hls) => {
+          if (!Hls || !state.dialog || state.disposed) return;
+          if (Hls.isSupported()) {
+            const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+            state.hls = hls;
+            hls.loadSource(url);
+            hls.attachMedia(video);
+            hls.on(Hls.Events.ERROR, (event, data) => {
+              if (data && data.fatal) {
+                setStatus(`播放出错：${data.type || '未知'}`, true);
+              }
+            });
+          } else {
+            video.src = url;
+          }
+        }).catch((error) => setStatus(error.message || '播放器加载失败', true));
+      } else {
+        video.src = url;
+      }
+    }
+
+    function renderPlayer(detail, playingState) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'vd-dialog vd-player-dialog';
+      document.body.appendChild(dialog);
+      state.dialog = dialog;
+      const item = detail;
+      const lines = item.lines || [];
+      let lineIndex = playingState.line_index;
+      let episodeIndex = playingState.episode_index;
+      if (!lines[lineIndex]) lineIndex = 0;
+      if (lines[lineIndex] && !lines[lineIndex].episodes[episodeIndex]) episodeIndex = 0;
+
+      const lineButtons = lines.map((line, idx) => `<button type="button" class="vd-line-btn ${idx === lineIndex ? 'is-active' : ''}" data-vd-line="${idx}">${esc(line.name)}</button>`).join('');
+      const episodes = (lines[lineIndex]?.episodes || []).map((ep, idx) => `<button type="button" class="vd-ep-btn ${idx === episodeIndex ? 'is-active' : ''}" data-vd-ep="${idx}">${esc(ep.name)}</button>`).join('');
+
+      dialog.innerHTML = `<div class="vd-dialog-shell vd-player-shell">
+        <header class="vd-dialog-head">
+          <div>
+            <span class="vd-dialog-kicker">${esc(item.source_name || '')}</span>
+            <h2>${esc(item.name || item.vod_name)}</h2>
+          </div>
+          <button class="vd-dialog-close" type="button" data-vd-close aria-label="关闭">×</button>
+        </header>
+        <div class="vd-player-body">
+          <div class="vd-player-stage">
+            <video class="vd-video" controls playsinline preload="metadata"></video>
+          </div>
+          <div class="vd-player-side">
+            <div class="vd-detail-meta">
+              ${item.remarks ? `<span class="vd-tag">${esc(item.remarks)}</span>` : ''}
+              ${item.year ? `<span class="vd-tag">${esc(item.year)}</span>` : ''}
+              ${item.type_name ? `<span class="vd-tag">${esc(item.type_name)}</span>` : ''}
+              ${item.area ? `<span class="vd-tag">${esc(item.area)}</span>` : ''}
+            </div>
+            <p class="vd-detail-desc">${esc(item.content || item.remarks || '')}</p>
+            <div class="vd-line-row"><span class="vd-sub-label">线路</span><div class="vd-chip-row">${lineButtons}</div></div>
+            <div class="vd-line-row"><span class="vd-sub-label">选集</span><div class="vd-chip-row vd-ep-row">${episodes}</div></div>
+          </div>
+        </div>
+      </div>`;
+
+      const video = dialog.querySelector('video');
+      const beforeUnload = () => saveProgress(true);
+      window.addEventListener('beforeunload', beforeUnload);
+      dialog.addEventListener('close', () => {
+        window.removeEventListener('beforeunload', beforeUnload);
+        stopSaveTimer();
+        if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
+        dialog.remove();
+      });
+      dialog.querySelector('[data-vd-close]').addEventListener('click', () => closePlayer());
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) closePlayer();
+      });
+
+      const playEpisode = (lIdx, eIdx, resumeAt = 0) => {
+        const line = lines[lIdx];
+        const ep = line?.episodes?.[eIdx];
+        if (!ep) return;
+        state.playing = {
+          source_id: playingState.source_id,
+          source_name: playingState.source_name,
+          vod_id: playingState.vod_id,
+          vod_name: playingState.vod_name,
+          vod_pic: playingState.vod_pic,
+          line_name: line.name,
+          line_index: lIdx,
+          episode_name: ep.name,
+          episode_index: eIdx,
+          url: ep.url,
+        };
+        dialog.querySelectorAll('.vd-line-btn').forEach((btn) => btn.classList.toggle('is-active', Number(btn.dataset.vdLine) === lIdx));
+        dialog.querySelectorAll('.vd-ep-btn').forEach((btn) => btn.classList.toggle('is-active', Number(btn.dataset.vdEp) === eIdx));
+        attachPlayer(video, ep.url);
+        if (resumeAt > 0) {
+          const onMeta = () => {
+            if (Number.isFinite(video.duration) && resumeAt < video.duration - 5) video.currentTime = resumeAt;
+            video.removeEventListener('loadedmetadata', onMeta);
+          };
+          video.addEventListener('loadedmetadata', onMeta);
+        }
+        state.lastProgress = resumeAt;
+        stopSaveTimer();
+        state.saveTimer = setInterval(() => saveProgress(false), 15000);
+        saveProgress(true);
+      };
+
+      dialog.querySelectorAll('.vd-line-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.vdLine);
+          lineIndex = idx;
+          episodeIndex = 0;
+          dialog.querySelectorAll('.vd-line-btn').forEach((b) => b.classList.toggle('is-active', b === btn));
+          const ep = lines[idx]?.episodes || [];
+          dialog.querySelector('.vd-ep-row').innerHTML = ep.map((e, i) => `<button type="button" class="vd-ep-btn ${i === 0 ? 'is-active' : ''}" data-vd-ep="${i}">${esc(e.name)}</button>`).join('');
+          dialog.querySelectorAll('.vd-ep-btn').forEach((eb) => eb.addEventListener('click', () => playEpisode(lineIndex, Number(eb.dataset.vdEp))));
+          playEpisode(idx, 0);
+        });
+      });
+      dialog.querySelectorAll('.vd-ep-btn').forEach((btn) => {
+        btn.addEventListener('click', () => playEpisode(lineIndex, Number(btn.dataset.vdEp)));
+      });
+
+      video.addEventListener('timeupdate', () => {
+        const duration = Number(video.duration) || 0;
+        const current = Number(video.currentTime) || 0;
+        if (duration > 0 && current >= duration - 1) saveProgress(true);
+      });
+
+      const resume = Number(playingState.progress_seconds) || 0;
+      playEpisode(lineIndex, episodeIndex, resume > 10 ? resume : 0);
+      if (dialog.showModal) dialog.showModal();
+    }
+
+    async function openDetail(item) {
+      const playingState = {
+        source_id: item.source_id,
+        source_name: item.source_name,
+        vod_id: item.vod_id,
+        vod_name: item.vod_name || item.name,
+        vod_pic: item.vod_pic || item.pic || '',
+        line_name: item.line_name || '',
+        line_index: Number(item.line_index) || 0,
+        episode_name: item.episode_name || '',
+        episode_index: Number(item.episode_index) || 0,
+        progress_seconds: Number(item.progress_seconds) || 0,
+      };
+      try {
+        const data = await call(`/detail${qs({
+          identity_id: identityId,
+          source_id: item.source_id,
+          vod_id: item.vod_id,
+        })}`);
+        const detail = { ...data.item, source_name: item.source_name || data.item.source_name };
+        // 若历史记录指定了线路/集数，但超出范围，则重置
+        if (detail.lines && detail.lines[playingState.line_index]) {
+          const eps = detail.lines[playingState.line_index].episodes || [];
+          if (!eps[playingState.episode_index]) playingState.episode_index = 0;
+        } else {
+          playingState.line_index = 0;
+          playingState.episode_index = 0;
+        }
+        renderPlayer(detail, playingState);
+      } catch (error) {
+        setStatus(error.message || '读取详情失败', true);
+      }
+    }
+
+    // ---------------------------------------------------------------- sources dialog
+    function openSourcesDialog() {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'vd-dialog vd-sources-dialog';
+      document.body.appendChild(dialog);
+      dialog.innerHTML = `<div class="vd-dialog-shell">
+        <header class="vd-dialog-head">
+          <div>
+            <span class="vd-dialog-kicker">播放源</span>
+            <h2>资源站管理</h2>
+            <p>添加苹果CMS接口地址作为订阅源；支持一键导入 TVBox 配置。</p>
+          </div>
+          <button class="vd-dialog-close" type="button" data-vd-dialog-close aria-label="关闭">×</button>
+        </header>
+        <div class="vd-sources-body">
+          <div class="vd-add-form">
+            <input class="vd-input" data-vd-src-name placeholder="来源名称，如：量子资源" maxlength="40" />
+            <input class="vd-input vd-input-wide" data-vd-src-url placeholder="接口地址，如 https://cj.lziapi.com/api.php/provide/vod/" />
+            <button type="button" class="vd-primary-btn" data-vd-src-add>添加</button>
+          </div>
+          <div class="vd-tvbox-row">
+            <input class="vd-input vd-input-wide" data-vd-tvbox-url placeholder="TVBox 配置地址（可选），如 https://…/tvbox.json" />
+            <button type="button" class="vd-secondary-btn" data-vd-tvbox>导入 TVBox 配置</button>
+            <button type="button" class="vd-secondary-btn" data-vd-test>测试接口</button>
+          </div>
+          <div class="vd-source-list" data-vd-source-list></div>
+        </div>
+      </div>`;
+      const list = dialog.querySelector('[data-vd-source-list]');
+      const nameInput = dialog.querySelector('[data-vd-src-name]');
+      const urlInput = dialog.querySelector('[data-vd-src-url]');
+      const tvboxInput = dialog.querySelector('[data-vd-tvbox-url]');
+
+      function paintList() {
+        if (!state.sources.length) {
+          list.innerHTML = '<div class="vd-empty vd-empty-small"><strong>暂无来源</strong></div>';
+          return;
+        }
+        list.innerHTML = state.sources.map((source) => `<div class="vd-source-row">
+          <span class="vd-source-dot"></span>
+          <span class="vd-source-copy">
+            <strong>${esc(source.name)}</strong>
+            <span class="vd-source-url">${esc(source.api_url)}</span>
+          </span>
+          <button type="button" class="vd-source-btn" data-vd-src-rename="${source.id}" title="重命名">改名</button>
+          <button type="button" class="vd-source-btn is-danger" data-vd-src-del="${source.id}" title="删除">删除</button>
+        </div>`).join('');
+      }
+
+      async function reloadSources() {
+        await loadSources();
+        paintList();
+      }
+
+      dialog.addEventListener('click', async (event) => {
+        const close = event.target.closest('[data-vd-dialog-close]');
+        if (close) { dialog.close(); return; }
+        const add = event.target.closest('[data-vd-src-add]');
+        if (add) {
+          const name = nameInput.value.trim();
+          const apiUrl = urlInput.value.trim();
+          if (!name || !apiUrl) { notify('请填写名称和接口地址'); return; }
+          add.disabled = true;
+          try {
+            await call('/sources', 'POST', { identity_id: identityId, name, api_url: apiUrl });
+            nameInput.value = '';
+            urlInput.value = '';
+            notify('已添加来源');
+            await reloadSources();
+          } catch (error) {
+            notify(error.message || '添加失败');
+          } finally { add.disabled = false; }
+          return;
+        }
+        const test = event.target.closest('[data-vd-test]');
+        if (test) {
+          const apiUrl = urlInput.value.trim();
+          if (!apiUrl) { notify('先填接口地址再测试'); return; }
+          test.disabled = true;
+          try {
+            const result = await call('/sources/test', 'POST', { api_url: apiUrl });
+            if (result.ok) notify(`接口正常，示例：${result.sample?.name || '（空）'}`);
+            else notify(result.error || '接口测试失败');
+          } catch (error) {
+            notify(error.message || '接口测试失败');
+          } finally { test.disabled = false; }
+          return;
+        }
+        const tvbox = event.target.closest('[data-vd-tvbox]');
+        if (tvbox) {
+          const url = tvboxInput.value.trim();
+          if (!url) { notify('先填 TVBox 配置地址'); return; }
+          tvbox.disabled = true;
+          try {
+            const result = await call('/sources/import-tvbox', 'POST', { identity_id: identityId, url });
+            notify(`已导入 ${result.added?.length || 0} 个来源，跳过 ${result.skipped || 0} 个`);
+            await reloadSources();
+          } catch (error) {
+            notify(error.message || '导入失败');
+          } finally { tvbox.disabled = false; }
+          return;
+        }
+        const del = event.target.closest('[data-vd-src-del]');
+        if (del) {
+          const id = Number(del.dataset.vdSrcDel);
+          try {
+            await call(`/sources/${id}${qs({ identity_id: identityId })}`, 'DELETE');
+            await reloadSources();
+          } catch (error) { notify(error.message || '删除失败'); }
+          return;
+        }
+        const rename = event.target.closest('[data-vd-src-rename]');
+        if (rename) {
+          const id = Number(rename.dataset.vdSrcRename);
+          const source = state.sources.find((s) => s.id === id);
+          if (!source) return;
+          const next = window.prompt('新的来源名称', source.name);
+          if (!next || !next.trim()) return;
+          try {
+            await call(`/sources/${id}`, 'PUT', { identity_id: identityId, name: next.trim() });
+            await reloadSources();
+          } catch (error) { notify(error.message || '改名失败'); }
+        }
+      });
+      dialog.addEventListener('close', () => dialog.remove());
+      paintList();
+      if (dialog.showModal) dialog.showModal();
+    }
+
+    // ---------------------------------------------------------------- events
+    function onRootClick(event) {
+      const tab = event.target.closest('[data-vd-tab]');
+      if (tab) {
+        state.tab = tab.dataset.vdTab;
+        render();
+        if (state.tab === 'history') loadHistory();
+        return;
+      }
+      if (event.target.closest('[data-vd-sources]')) { openSourcesDialog(); return; }
+      if (event.target.closest('[data-vd-refresh]')) { refreshAll(); return; }
+      if (event.target.closest('[data-vd-search]')) { doSearch(1); return; }
+      if (event.target.closest('[data-vd-more]')) { doSearch(state.page + 1); return; }
+      const open = event.target.closest('[data-vd-open]');
+      if (open) {
+        const item = state.items.find((row) => String(row.vod_id) === open.dataset.vdOpen && Number(row.source_id) === Number(open.dataset.vdSrc));
+        if (item) openDetail(item);
+        return;
+      }
+      const cont = event.target.closest('[data-vd-continue]');
+      if (cont) {
+        const item = state.history.find((row) => String(row.vod_id) === cont.dataset.vdContinue && Number(row.source_id) === Number(cont.dataset.vdSrc));
+        if (item) openDetail({
+          source_id: item.source_id,
+          source_name: item.source_name,
+          vod_id: item.vod_id,
+          vod_name: item.vod_name,
+          vod_pic: item.vod_pic,
+          line_name: item.line_name,
+          line_index: item.line_index,
+          episode_name: item.episode_name,
+          episode_index: item.episode_index,
+          progress_seconds: item.progress_seconds,
+        });
+        return;
+      }
+      const remove = event.target.closest('[data-vd-remove-history]');
+      if (remove) {
+        removeHistory(remove.dataset.vdRemoveHistory, remove.dataset.vdSrc);
+      }
+    }
+
+    async function removeHistory(vodId, sourceId) {
+      try {
+        await call(`/history${qs({ identity_id: identityId, vod_id: vodId, source_id: sourceId })}`, 'DELETE');
+        state.history = state.history.filter((row) => !(String(row.vod_id) === String(vodId) && Number(row.source_id) === Number(sourceId)));
+        render();
+      } catch (error) {
+        setStatus(error.message || '删除记录失败', true);
+      }
+    }
+
+    const onKeydown = (event) => {
+      if (event.target !== els.input) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        doSearch(1);
+      }
+    };
+    const onSourceChange = () => {
+      state.sourceFilter = els.sourceSelect.value;
+    };
+
+    root.addEventListener('click', onRootClick);
+    els.input.addEventListener('keydown', onKeydown);
+    els.sourceSelect.addEventListener('change', onSourceChange);
+
+    render();
+    loadSources();
+
+    return () => {
+      state.disposed = true;
+      stopSaveTimer();
+      if (state.hls) { try { state.hls.destroy(); } catch (_) {} }
+      root.removeEventListener('click', onRootClick);
+      els.input.removeEventListener('keydown', onKeydown);
+      els.sourceSelect.removeEventListener('change', onSourceChange);
+    };
+  },
+};

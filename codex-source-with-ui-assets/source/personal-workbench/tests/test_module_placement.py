@@ -28,6 +28,7 @@ EXPECTED = {
     'trading-market': ['identity'],
     'trading-position': ['identity'],
     'trading-rolling': ['identity'],
+    'video': ['identity'],
     'x-feed': ['identity'],
 }
 EXPECTED_SCOPE = {
@@ -52,6 +53,7 @@ EXPECTED_SCOPE = {
     'trading-market': 'none',
     'trading-position': 'none',
     'trading-rolling': 'none',
+    'video': 'instance',
     'x-feed': 'instance',
 }
 

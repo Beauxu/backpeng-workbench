@@ -1,0 +1,679 @@
+"""BACK/3 video plugin: subscription sources (AppleCMS), search, playback, history.
+
+Routes are mounted under /api/plugins/video/v1/... and every row is scoped by
+identity_id so each identity keeps its own sources and watch history.
+"""
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+import socket
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from typing import Any
+
+import back_host
+
+SCHEMA_VERSION = 1
+MAX_SOURCES = 20
+MAX_HISTORY = 200
+MAX_BODY_BYTES = 4 * 1024 * 1024
+TIMEOUT = 12
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/120.0 Safari/537.36"
+)
+
+
+# ------------------------------------------------------------------ schema
+def migrate(ctx, conn):
+    _ddl = """
+        CREATE TABLE IF NOT EXISTS video_sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            api_url TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_video_sources_identity ON video_sources(identity_id, id);
+        CREATE TABLE IF NOT EXISTS video_history (
+            identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+            source_id INTEGER NOT NULL,
+            source_name TEXT NOT NULL DEFAULT '',
+            vod_id TEXT NOT NULL,
+            vod_name TEXT NOT NULL DEFAULT '',
+            vod_pic TEXT NOT NULL DEFAULT '',
+            line_name TEXT NOT NULL DEFAULT '',
+            line_index INTEGER NOT NULL DEFAULT 0,
+            episode_name TEXT NOT NULL DEFAULT '',
+            episode_index INTEGER NOT NULL DEFAULT 0,
+            episode_url TEXT NOT NULL DEFAULT '',
+            progress_seconds REAL NOT NULL DEFAULT 0,
+            duration_seconds REAL NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (identity_id, source_id, vod_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_video_history_identity ON video_history(identity_id, updated_at DESC);
+        """
+    for _stmt in _ddl.split(";"):
+        if _stmt.strip():
+            conn.execute(_stmt)
+
+
+# ------------------------------------------------------------------ helpers
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _iso(dt):
+    return dt.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _body(request):
+    body = request.body
+    if body is None:
+        return {}
+    if not isinstance(body, dict):
+        raise back_host.PluginHttpError(400, "请求体必须是 JSON 对象。")
+    return body
+
+
+def _db(ctx):
+    db = ctx.back.get("db")
+    if db is None:
+        raise back_host.PluginHttpError(500, "数据库服务不可用。")
+    return db
+
+
+def _identity(ctx, db, request, *, required=True):
+    raw = None
+    if request.method in ("POST", "PUT", "PATCH"):
+        body = request.body if isinstance(request.body, dict) else {}
+        raw = body.get("identity_id")
+    if raw is None:
+        raw = (request.query or {}).get("identity_id")
+    if raw is None or raw == "":
+        if required:
+            raise back_host.PluginHttpError(400, "identity_id 不能为空。")
+        return None
+    try:
+        identity_id = int(raw)
+    except (TypeError, ValueError):
+        raise back_host.PluginHttpError(400, "identity_id 无效。")
+    row = db.query("SELECT id FROM identities WHERE id=?", (identity_id,))
+    if not row:
+        raise back_host.PluginHttpError(404, "身份不存在。")
+    return identity_id
+
+
+def _int(value, field="id", *, default=None, minimum=None, maximum=None):
+    if value is None or value == "":
+        if default is not None:
+            return default
+        raise back_host.PluginHttpError(400, f"{field} 不能为空。")
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise back_host.PluginHttpError(400, f"{field} 必须是整数。")
+    if minimum is not None and number < minimum:
+        raise back_host.PluginHttpError(400, f"{field} 不能小于 {minimum}。")
+    if maximum is not None and number > maximum:
+        number = maximum
+    return number
+
+
+def _float(value, default=0.0):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _clip(value, limit):
+    return str(value or "").strip()[:limit]
+
+
+# ------------------------------------------------------------------ network
+_HOST_CACHE: dict[str, tuple[float, bool]] = {}
+
+
+def _host_is_public(host: str) -> bool:
+    import time
+
+    host = (host or "").strip().lower().rstrip(".")
+    if not host or host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+        return False
+    now = time.monotonic()
+    cached = _HOST_CACHE.get(host)
+    if cached and now - cached[0] < 600:
+        return cached[1]
+    try:
+        infos = socket.getaddrinfo(host, 80, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    allowed = True
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            allowed = False
+            break
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_unspecified:
+            allowed = False
+            break
+    _HOST_CACHE[host] = (now, allowed)
+    return allowed
+
+
+def _validate_url(url: str) -> str:
+    url = str(url or "").strip()
+    if not url:
+        raise back_host.PluginHttpError(400, "地址不能为空。")
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise back_host.PluginHttpError(400, "只支持 http/https 地址。")
+    if not _host_is_public(parsed.hostname):
+        raise back_host.PluginHttpError(400, "不允许访问内网地址。")
+    return url
+
+
+def _read_url(url: str, *, accept: str = "*/*", limit: int = MAX_BODY_BYTES, timeout: int = TIMEOUT) -> tuple[bytes, str]:
+    _validate_url(url)
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            status = getattr(response, "status", 200)
+            content_type = str(response.headers.get("Content-Type", "")).split(";", 1)[0].strip().lower()
+            body = response.read(limit + 1)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise back_host.PluginHttpError(502, f"读取失败：{exc}")
+    if status != 200:
+        raise back_host.PluginHttpError(502, f"远端返回 HTTP {status}")
+    if len(body) > limit:
+        raise back_host.PluginHttpError(502, "返回内容过大。")
+    return body, content_type
+
+
+def _read_json(url: str) -> dict:
+    body, _ = _read_url(url, accept="application/json, text/plain, */*")
+    text = body.decode("utf-8", "replace").strip()
+    if not text:
+        raise back_host.PluginHttpError(502, "远端返回空内容。")
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        raise back_host.PluginHttpError(502, "远端返回的不是有效 JSON。")
+    if not isinstance(payload, dict):
+        raise back_host.PluginHttpError(502, "远端返回的数据格式不对。")
+    return payload
+
+
+def _api_base(api_url: str) -> str:
+    """Normalise an AppleCMS API address so query params can be appended."""
+    url = str(api_url or "").strip()
+    parsed = urllib.parse.urlsplit(url)
+    query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+    filtered = {key: values for key, values in query.items() if key not in ("ac", "wd", "pg", "t", "ids", "h")}
+    new_query = urllib.parse.urlencode(filtered, doseq=True)
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, new_query, ""))
+
+
+def _with_params(base: str, **params) -> str:
+    parsed = urllib.parse.urlsplit(base)
+    query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+    for key, value in params.items():
+        if value is None or value == "":
+            continue
+        query[key] = [str(value)]
+    return urllib.parse.urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query, doseq=True), "")
+    )
+
+
+def _item_from_remote(source: dict, raw: dict) -> dict:
+    return {
+        "source_id": source["id"],
+        "source_name": source["name"],
+        "vod_id": str(raw.get("vod_id") if raw.get("vod_id") is not None else ""),
+        "name": str(raw.get("vod_name") or "").strip(),
+        "pic": str(raw.get("vod_pic") or "").strip(),
+        "remarks": str(raw.get("vod_remarks") or "").strip(),
+        "year": str(raw.get("vod_year") or "").strip(),
+        "type_name": str(raw.get("type_name") or "").strip(),
+        "area": str(raw.get("vod_area") or "").strip(),
+        "score": str(raw.get("vod_score") or "").strip(),
+        "actor": str(raw.get("vod_actor") or "").strip()[:120],
+        "director": str(raw.get("vod_director") or "").strip()[:80],
+        "content": _strip_html(str(raw.get("vod_content") or ""))[:300],
+    }
+
+
+def _strip_html(value: str) -> str:
+    text = re.sub(r"<[^>]+>", "", str(value or ""))
+    text = re.sub(r"&nbsp;", " ", text)
+    text = re.sub(r"&amp;", "&", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def parse_play_lines(raw_from: str, raw_url: str) -> list[dict]:
+    """Turn AppleCMS vod_play_from / vod_play_url into playable lines."""
+    names = [part.strip() for part in str(raw_from or "").split("$$$")]
+    groups = str(raw_url or "").split("$$$")
+    lines = []
+    for index, group in enumerate(groups):
+        line_name = names[index] if index < len(names) and names[index] else f"线路 {index + 1}"
+        episodes = []
+        for position, entry in enumerate(group.split("#")):
+            entry = entry.strip()
+            if not entry:
+                continue
+            if "$" in entry:
+                name, _, url = entry.partition("$")
+            else:
+                name, url = f"第{position + 1}集", entry
+            url = url.strip()
+            if not url:
+                continue
+            episodes.append({"name": name.strip() or f"第{position + 1}集", "url": url})
+        if episodes:
+            lines.append({"name": line_name, "episodes": episodes})
+    return lines
+
+
+# ------------------------------------------------------------------ sources
+def _source_out(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "api_url": row["api_url"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_sources(ctx, request):
+    db = _db(ctx)
+    identity_id = _identity(ctx, db, request)
+    rows = db.query(
+        "SELECT * FROM video_sources WHERE identity_id=? ORDER BY id",
+        (identity_id,),
+    )
+    return {"ok": True, "items": [_source_out(row) for row in rows]}
+
+
+def _probe_source(api_url: str) -> dict:
+    """Check that an AppleCMS endpoint answers and looks usable."""
+    base = _api_base(_validate_url(api_url))
+    payload = _read_json(_with_params(base, ac="detail", wd="的", pg="1"))
+    rows = payload.get("list")
+    if not isinstance(rows, list):
+        raise back_host.PluginHttpError(400, "接口返回里没有 list 字段，可能不是苹果CMS接口。")
+    sample = rows[0] if rows else {}
+    if rows and not isinstance(sample, dict):
+        raise back_host.PluginHttpError(400, "接口返回的 list 格式不对。")
+    if rows and not (sample.get("vod_name") and sample.get("vod_id") is not None):
+        raise back_host.PluginHttpError(400, "接口返回的数据缺少 vod_name/vod_id。")
+    return {
+        "ok": True,
+        "total": payload.get("total", len(rows)),
+        "sample": _item_from_remote({"id": 0, "name": "测试"}, sample) if rows else None,
+    }
+
+
+def test_source(ctx, request):
+    body = _body(request)
+    api_url = str(body.get("api_url") or "").strip()
+    try:
+        result = _probe_source(api_url)
+    except back_host.PluginHttpError as exc:
+        if exc.status == 400 and exc.message.startswith("不允许") or "不能为空" in exc.message or "只支持" in exc.message:
+            raise
+        return {"ok": False, "error": exc.message}
+    return result
+
+
+def create_source(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    identity_id = _identity(ctx, db, request)
+    name = _clip(body.get("name"), 40)
+    api_url = str(body.get("api_url") or "").strip()
+    if not name:
+        raise back_host.PluginHttpError(400, "来源名称不能为空。")
+    if not api_url:
+        raise back_host.PluginHttpError(400, "接口地址不能为空。")
+    _validate_url(api_url)
+    count = db.query("SELECT COUNT(*) AS n FROM video_sources WHERE identity_id=?", (identity_id,))[0]["n"]
+    if count >= MAX_SOURCES:
+        raise back_host.PluginHttpError(400, f"最多添加 {MAX_SOURCES} 个来源。")
+    duplicate = db.query(
+        "SELECT id FROM video_sources WHERE identity_id=? AND api_url=?",
+        (identity_id, api_url),
+    )
+    if duplicate:
+        raise back_host.PluginHttpError(409, "这个接口地址已经添加过了。")
+    now = _iso(_now())
+    with db.connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO video_sources(identity_id, name, api_url, created_at, updated_at) VALUES(?,?,?,?,?)",
+            (identity_id, name, api_url, now, now),
+        )
+        source_id = cur.lastrowid
+    row = db.query("SELECT * FROM video_sources WHERE id=?", (source_id,))[0]
+    return {"ok": True, "item": _source_out(row)}
+
+
+def update_source(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    identity_id = _identity(ctx, db, request)
+    source_id = _int(request.params.get("source_id"), "source_id")
+    rows = db.query("SELECT * FROM video_sources WHERE id=? AND identity_id=?", (source_id, identity_id))
+    if not rows:
+        raise back_host.PluginHttpError(404, "来源不存在。")
+    current = rows[0]
+    name = _clip(body.get("name"), 40) if "name" in body else current["name"]
+    api_url = str(body.get("api_url") or "").strip() if "api_url" in body else current["api_url"]
+    if not name:
+        raise back_host.PluginHttpError(400, "来源名称不能为空。")
+    _validate_url(api_url)
+    now = _iso(_now())
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE video_sources SET name=?, api_url=?, updated_at=? WHERE id=? AND identity_id=?",
+            (name, api_url, now, source_id, identity_id),
+        )
+    row = db.query("SELECT * FROM video_sources WHERE id=?", (source_id,))[0]
+    return {"ok": True, "item": _source_out(row)}
+
+
+def delete_source(ctx, request):
+    db = _db(ctx)
+    identity_id = _identity(ctx, db, request)
+    source_id = _int(request.params.get("source_id"), "source_id")
+    rows = db.query("SELECT * FROM video_sources WHERE id=? AND identity_id=?", (source_id, identity_id))
+    if not rows:
+        raise back_host.PluginHttpError(404, "来源不存在。")
+    with db.connect() as conn:
+        conn.execute("DELETE FROM video_sources WHERE id=? AND identity_id=?", (source_id, identity_id))
+        conn.execute("DELETE FROM video_history WHERE identity_id=? AND source_id=?", (identity_id, source_id))
+    return {"ok": True}
+
+
+def import_tvbox(ctx, request):
+    """Import sources from a TVBox config URL (``sites`` list with ``api``)."""
+    db = _db(ctx)
+    body = _body(request)
+    identity_id = _identity(ctx, db, request)
+    url = str(body.get("url") or "").strip()
+    if not url:
+        raise back_host.PluginHttpError(400, "TVBox 配置地址不能为空。")
+    payload = _read_json(_validate_url(url))
+    sites = payload.get("sites")
+    if not isinstance(sites, list):
+        raise back_host.PluginHttpError(400, "TVBox 配置里没有 sites 列表。")
+    candidates = []
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        api = str(site.get("api") or "").strip()
+        if not api or not api.startswith(("http://", "https://")):
+            continue
+        if "json.php" in api.lower() or "parse.php" in api.lower():
+            continue
+        key = str(site.get("key") or "").strip()
+        name = _clip(site.get("name") or key or "未命名来源", 40)
+        candidates.append((name, api))
+    if not candidates:
+        raise back_host.PluginHttpError(400, "配置里没有可用的苹果CMS接口站点。")
+    now = _iso(_now())
+    added, skipped = [], 0
+    existing = {row["api_url"] for row in db.query(
+        "SELECT api_url FROM video_sources WHERE identity_id=?", (identity_id,))}
+    count = len(existing)
+    seen = set()
+    with db.connect() as conn:
+        for name, api in candidates:
+            if api in existing or api in seen:
+                skipped += 1
+                continue
+            if count >= MAX_SOURCES:
+                skipped += 1
+                continue
+            seen.add(api)
+            cur = conn.execute(
+                "INSERT INTO video_sources(identity_id, name, api_url, created_at, updated_at) VALUES(?,?,?,?,?)",
+                (identity_id, name, api, now, now),
+            )
+            added.append({"id": cur.lastrowid, "name": name, "api_url": api})
+            count += 1
+    return {"ok": True, "added": added, "skipped": skipped}
+
+
+# ------------------------------------------------------------------ search
+def _search_one(source: dict, wd: str, pg: int) -> tuple[list[dict], str]:
+    base = _api_base(source["api_url"])
+    payload = _read_json(_with_params(base, ac="detail", wd=wd, pg=pg))
+    rows = payload.get("list") or []
+    items = [_item_from_remote(source, row) for row in rows if isinstance(row, dict)]
+    return items, str(payload.get("total") or len(items))
+
+
+def search(ctx, request):
+    db = _db(ctx)
+    identity_id = _identity(ctx, db, request)
+    query = request.query or {}
+    wd = _clip(query.get("wd"), 60)
+    pg = _int(query.get("pg"), "pg", default=1, minimum=1, maximum=500)
+    source_raw = query.get("source_id")
+    if source_raw not in (None, ""):
+        source_id = _int(source_raw, "source_id", minimum=1)
+        rows = db.query("SELECT * FROM video_sources WHERE identity_id=? AND id=?", (identity_id, source_id))
+        if not rows:
+            raise back_host.PluginHttpError(404, "来源不存在。")
+    else:
+        rows = db.query("SELECT * FROM video_sources WHERE identity_id=? ORDER BY id", (identity_id,))
+    if not rows:
+        return {"ok": True, "items": [], "errors": [], "has_more": False}
+    if not wd and source_raw in (None, ""):
+        # 无关键词且未指定来源：返回空，让用户先输入再搜
+        return {"ok": True, "items": [], "errors": [], "has_more": False}
+    errors = []
+    items = []
+    has_more = False
+
+    def run(source):
+        try:
+            result_items, total = _search_one(source, wd, pg)
+            return source, result_items, total, None
+        except Exception as exc:  # noqa: BLE001 - collect per-source errors
+            return source, [], "0", str(exc)
+
+    with ThreadPoolExecutor(max_workers=min(6, len(rows))) as pool:
+        for source, result_items, total, error in pool.map(run, rows):
+            if error:
+                errors.append({"source_id": source["id"], "source_name": source["name"], "error": error})
+                continue
+            items.extend(result_items)
+            try:
+                if int(total) > pg * 20:
+                    has_more = True
+            except (TypeError, ValueError):
+                pass
+    return {"ok": True, "items": items, "errors": errors, "has_more": has_more, "page": pg}
+
+
+def detail(ctx, request):
+    db = _db(ctx)
+    identity_id = _identity(ctx, db, request)
+    query = request.query or {}
+    source_id = _int(query.get("source_id"), "source_id", minimum=1)
+    vod_id = _clip(query.get("vod_id"), 60)
+    if not vod_id:
+        raise back_host.PluginHttpError(400, "vod_id 不能为空。")
+    rows = db.query("SELECT * FROM video_sources WHERE identity_id=? AND id=?", (identity_id, source_id))
+    if not rows:
+        raise back_host.PluginHttpError(404, "来源不存在。")
+    source = rows[0]
+    base = _api_base(source["api_url"])
+    payload = _read_json(_with_params(base, ac="detail", ids=vod_id))
+    raw_rows = payload.get("list") or []
+    if not raw_rows or not isinstance(raw_rows[0], dict):
+        raise back_host.PluginHttpError(404, "没有找到这个视频。")
+    raw = raw_rows[0]
+    item = _item_from_remote(source, raw)
+    item["type_name"] = str(raw.get("type_name") or "").strip()
+    item["content"] = _strip_html(str(raw.get("vod_content") or ""))[:600]
+    item["lines"] = parse_play_lines(raw.get("vod_play_from"), raw.get("vod_play_url"))
+    return {"ok": True, "item": item}
+
+
+# ------------------------------------------------------------------ history
+def _history_out(row: dict) -> dict:
+    return {
+        "source_id": row["source_id"],
+        "source_name": row["source_name"],
+        "vod_id": row["vod_id"],
+        "vod_name": row["vod_name"],
+        "vod_pic": row["vod_pic"],
+        "line_name": row["line_name"],
+        "line_index": row["line_index"],
+        "episode_name": row["episode_name"],
+        "episode_index": row["episode_index"],
+        "episode_url": row["episode_url"],
+        "progress_seconds": row["progress_seconds"],
+        "duration_seconds": row["duration_seconds"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_history(ctx, request):
+    db = _db(ctx)
+    identity_id = _identity(ctx, db, request)
+    rows = db.query(
+        "SELECT * FROM video_history WHERE identity_id=? ORDER BY updated_at DESC LIMIT ?",
+        (identity_id, MAX_HISTORY),
+    )
+    return {"ok": True, "items": [_history_out(row) for row in rows]}
+
+
+def save_history(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    identity_id = _identity(ctx, db, request)
+    source_id = _int(body.get("source_id"), "source_id", minimum=1)
+    vod_id = _clip(body.get("vod_id"), 60)
+    if not vod_id:
+        raise back_host.PluginHttpError(400, "vod_id 不能为空。")
+    now = _iso(_now())
+    record = (
+        identity_id,
+        source_id,
+        _clip(body.get("source_name"), 80),
+        vod_id,
+        _clip(body.get("vod_name"), 200),
+        _clip(body.get("vod_pic"), 500),
+        _clip(body.get("line_name"), 80),
+        _int(body.get("line_index"), "line_index", default=0, minimum=0, maximum=1000),
+        _clip(body.get("episode_name"), 120),
+        _int(body.get("episode_index"), "episode_index", default=0, minimum=0, maximum=100000),
+        _clip(body.get("episode_url"), 1000),
+        _float(body.get("progress_seconds"), 0.0),
+        _float(body.get("duration_seconds"), 0.0),
+        now,
+    )
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO video_history(identity_id, source_id, source_name, vod_id, vod_name, vod_pic, "
+            "line_name, line_index, episode_name, episode_index, episode_url, progress_seconds, "
+            "duration_seconds, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(identity_id, source_id, vod_id) DO UPDATE SET "
+            "source_name=excluded.source_name, vod_name=excluded.vod_name, vod_pic=excluded.vod_pic, "
+            "line_name=excluded.line_name, line_index=excluded.line_index, "
+            "episode_name=excluded.episode_name, episode_index=excluded.episode_index, "
+            "episode_url=excluded.episode_url, progress_seconds=excluded.progress_seconds, "
+            "duration_seconds=excluded.duration_seconds, updated_at=excluded.updated_at",
+            record,
+        )
+        # 只留最近的 MAX_HISTORY 条
+        conn.execute(
+            "DELETE FROM video_history WHERE identity_id=? AND (source_id, vod_id) NOT IN "
+            "(SELECT source_id, vod_id FROM video_history WHERE identity_id=? "
+            "ORDER BY updated_at DESC LIMIT ?)",
+            (identity_id, identity_id, MAX_HISTORY),
+        )
+    return {"ok": True}
+
+
+def delete_history(ctx, request):
+    db = _db(ctx)
+    identity_id = _identity(ctx, db, request)
+    query = request.query or {}
+    source_id = query.get("source_id")
+    vod_id = _clip(query.get("vod_id"), 60)
+    if not vod_id:
+        raise back_host.PluginHttpError(400, "vod_id 不能为空。")
+    if source_id in (None, ""):
+        with db.connect() as conn:
+            conn.execute("DELETE FROM video_history WHERE identity_id=? AND vod_id=?", (identity_id, vod_id))
+    else:
+        with db.connect() as conn:
+            conn.execute(
+                "DELETE FROM video_history WHERE identity_id=? AND source_id=? AND vod_id=?",
+                (identity_id, int(source_id), vod_id),
+            )
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ proxy
+def proxy(ctx, request):
+    """Same-origin fetch for m3u8 playlists (rewrites relative segment URLs)."""
+    query = request.query or {}
+    url = str(query.get("url") or "").strip()
+    if not url:
+        raise back_host.PluginHttpError(400, "url 不能为空。")
+    body, content_type = _read_url(url, accept="application/vnd.apple.mpegurl, application/x-mpegURL, text/plain, */*")
+    text = body.decode("utf-8", "replace")
+    base = urllib.parse.urlsplit(url)
+    parent = url.rsplit("/", 1)[0] + "/"
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            lines.append(line)
+            continue
+        lines.append(urllib.parse.urljoin(parent, stripped))
+    rewritten = "\n".join(lines) + "\n"
+    return back_host.PluginHttpResponse(
+        rewritten,
+        status=200,
+        content_type="application/vnd.apple.mpegurl; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+# ------------------------------------------------------------------ register
+ROUTE_FUNCS = [
+    ("GET", "/v1/sources", list_sources),
+    ("POST", "/v1/sources", create_source),
+    ("POST", "/v1/sources/test", test_source),
+    ("POST", "/v1/sources/import-tvbox", import_tvbox),
+    ("PUT", "/v1/sources/{source_id}", update_source),
+    ("DELETE", "/v1/sources/{source_id}", delete_source),
+    ("GET", "/v1/search", search),
+    ("GET", "/v1/detail", detail),
+    ("GET", "/v1/history", list_history),
+    ("POST", "/v1/history", save_history),
+    ("DELETE", "/v1/history", delete_history),
+    ("GET", "/v1/proxy", proxy),
+]
+
+
+def register(ctx):
+    for method, path, handler in ROUTE_FUNCS:
+        ctx.route(method, path, handler)

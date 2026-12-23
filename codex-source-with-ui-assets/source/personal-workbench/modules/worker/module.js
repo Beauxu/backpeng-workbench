@@ -1,4 +1,4 @@
-import { mountCanvas as mountFlexibleLayout } from '/canvas.js?v=20261217f';
+import { mountCanvas as mountFlexibleLayout } from '/canvas.js?v=20261223a';
 
 const DEFAULT_LAYOUT = {
   version: 2,

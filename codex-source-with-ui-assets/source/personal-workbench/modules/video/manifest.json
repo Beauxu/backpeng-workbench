@@ -1,0 +1,99 @@
+{
+  "id": "video",
+  "name": "视频",
+  "version": "1.0.0",
+  "category": "娱乐",
+  "description": "订阅式视频播放器：添加苹果CMS接口资源站，搜索影片、用 hls.js 直接播放 m3u8/mp4，记住每部影片的播放进度与线路。",
+  "kind": "card",
+  "protocol": "back/3",
+  "api_version": 3,
+  "surface": [
+    "identity"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 24,
+    "h": 34
+  },
+  "min_size": {
+    "w": 14,
+    "h": 20
+  },
+  "entry": "client.js",
+  "style": "module.css",
+  "icon": "video",
+  "placement": [
+    "identity"
+  ],
+  "data_scope": "instance",
+  "inject": {
+    "services": [
+      "db",
+      "auth"
+    ]
+  },
+  "contributes": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/v1/sources",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sources",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sources/test",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sources/import-tvbox",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sources/{source_id}",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/sources/{source_id}",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/search",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/detail",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/history",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/history",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/history",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/proxy",
+        "auth": "session"
+      }
+    ]
+  }
+}
