@@ -430,12 +430,14 @@ export default {
         return;
       }
       const rows = state.liveItems.map((ch) => {
-        const logo = ch.logo ? `<img class="vd-live-logo" src="${esc(ch.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : `<span class="vd-live-logo vd-live-logo-fallback">${esc((ch.name || '?').slice(0, 1))}</span>`;
+        const label = ch.name_zh || ch.name;
+        const logo = ch.logo ? `<img class="vd-live-logo" src="${esc(ch.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : `<span class="vd-live-logo vd-live-logo-fallback">${esc((label || '?').slice(0, 1))}</span>`;
+        const sub = [ch.group || '未分类', ch.name_zh && ch.name && ch.name_zh !== ch.name ? ch.name : ''].filter(Boolean).join(' · ');
         return `<button type="button" class="vd-live-item" data-vd-live-open="${esc(ch.id)}">
           ${logo}
           <span class="vd-live-copy">
-            <span class="vd-live-name">${esc(ch.name)}</span>
-            <span class="vd-live-group">${esc(ch.group || '未分类')}</span>
+            <span class="vd-live-name">${esc(label)}</span>
+            <span class="vd-live-group">${esc(sub)}</span>
           </span>
         </button>`;
       }).join('');
@@ -452,7 +454,10 @@ export default {
         ? `${state.sources.length} 个来源已连接`
         : '还没有来源，点右上角添加';
       const searchSource = root.querySelector('.vd-searchbar');
-      searchSource.classList.toggle('is-hidden', state.tab !== 'search');
+      searchSource.classList.toggle('is-hidden', !(state.tab === 'search' || state.tab === 'live'));
+      const srcSel = root.querySelector('.vd-source-select');
+      if (srcSel) srcSel.style.display = state.tab === 'live' ? 'none' : '';
+      els.input.placeholder = state.tab === 'live' ? '搜索直播频道（中英文均可）…' : '搜索影片、剧名或关键词…';
       if (state.tab === 'live') {
         els.classes.hidden = !state.liveGroups.length;
         els.classes.innerHTML = els.classes.hidden ? '' : liveChipsHtml();
@@ -573,11 +578,12 @@ export default {
       document.body.appendChild(dialog);
       state.dialog = dialog;
       const logo = channel.logo ? `<img class="vd-live-logo" src="${esc(channel.logo)}" alt="" />` : '';
+      const label = channel.name_zh || channel.name;
       dialog.innerHTML = `<div class="vd-dialog-shell vd-player-shell">
         <header class="vd-dialog-head">
           <div>
             <span class="vd-dialog-kicker">直播 · ${esc(channel.group || '未分类')}</span>
-            <h2>${esc(channel.name)}</h2>
+            <h2>${esc(label)}</h2>
           </div>
           <button class="vd-dialog-close" type="button" data-vd-close aria-label="关闭">×</button>
         </header>
@@ -587,7 +593,7 @@ export default {
           </div>
           <div class="vd-player-side">
             <div class="vd-detail-meta">${logo}<span class="vd-tag">LIVE</span></div>
-            <p class="vd-detail-desc">${esc(channel.name)} · 直播频道</p>
+            <p class="vd-detail-desc">${esc(label)}${channel.name_zh && channel.name && channel.name_zh !== channel.name ? `（${esc(channel.name)}）` : ''} · 直播频道</p>
             <div class="vd-line-row"><span class="vd-sub-label">地址</span><code class="vd-live-url">${esc(channel.url)}</code></div>
           </div>
         </div>
@@ -985,7 +991,12 @@ export default {
     function onRootClick(event) {
       const tab = event.target.closest('[data-vd-tab]');
       if (tab) {
-        state.tab = tab.dataset.vdTab;
+        const nextTab = tab.dataset.vdTab;
+        if (nextTab !== state.tab) {
+          els.input.value = '';
+          if (nextTab === 'live') { state.liveQuery = ''; state.liveGroup = ''; }
+        }
+        state.tab = nextTab;
         render();
         if (state.tab === 'history') loadHistory();
         if (state.tab === 'recommend' && state.sources.length) doRecommend(1);
@@ -995,7 +1006,16 @@ export default {
       }
       if (event.target.closest('[data-vd-sources]')) { openSourcesDialog(); return; }
       if (event.target.closest('[data-vd-refresh]')) { refreshAll(); return; }
-      if (event.target.closest('[data-vd-search]')) { doSearch(1); return; }
+      if (event.target.closest('[data-vd-search]')) {
+        if (state.tab === 'live') {
+          state.liveQuery = els.input.value.trim();
+          state.liveGroup = '';
+          doLive(1);
+        } else {
+          doSearch(1);
+        }
+        return;
+      }
       const cls = event.target.closest('[data-vd-class]');
       if (cls) {
         state.classFilter = cls.dataset.vdClass || '';
@@ -1073,7 +1093,13 @@ export default {
       if (event.target !== els.input) return;
       if (event.key === 'Enter') {
         event.preventDefault();
-        doSearch(1);
+        if (state.tab === 'live') {
+          state.liveQuery = els.input.value.trim();
+          state.liveGroup = '';
+          doLive(1);
+        } else {
+          doSearch(1);
+        }
       }
     };
     const onSourceChange = () => {

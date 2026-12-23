@@ -727,6 +727,362 @@ def proxy(ctx, request):
     )
 
 
+# ------------------------------------------------------------------ live TV zh labels
+_LIVE_CATEGORY_ZH = {
+    "undefined": "未分类",
+    "auto": "汽车",
+    "animation": "动画",
+    "business": "商业",
+    "classic": "经典",
+    "comedy": "喜剧",
+    "cooking": "美食",
+    "culture": "文化",
+    "documentary": "纪录片",
+    "education": "教育",
+    "entertainment": "娱乐",
+    "family": "家庭",
+    "general": "综合",
+    "interactive": "互动",
+    "kids": "少儿",
+    "legislative": "政务",
+    "lifestyle": "生活",
+    "movies": "电影",
+    "music": "音乐",
+    "news": "新闻",
+    "outdoor": "户外",
+    "public": "公共",
+    "relax": "休闲",
+    "religious": "宗教",
+    "series": "剧集",
+    "science": "科学",
+    "shop": "购物",
+    "sports": "体育",
+    "travel": "旅游",
+    "weather": "天气",
+    "woman": "女性",
+    "xxx": "成人",
+}
+
+_LIVE_COUNTRY_ZH = {
+    "AF": "阿富汗",
+    "AX": "奥兰群岛",
+    "AL": "阿尔巴尼亚",
+    "DZ": "阿尔及利亚",
+    "AS": "美属萨摩亚",
+    "AD": "安道尔",
+    "AO": "安哥拉",
+    "AI": "安圭拉",
+    "AQ": "南极洲",
+    "AG": "安提瓜和巴布达",
+    "AR": "阿根廷",
+    "AM": "亚美尼亚",
+    "AW": "阿鲁巴",
+    "AU": "澳大利亚",
+    "AT": "奥地利",
+    "AZ": "阿塞拜疆",
+    "BS": "巴哈马",
+    "BH": "巴林",
+    "BD": "孟加拉国",
+    "BB": "巴巴多斯",
+    "BY": "白俄罗斯",
+    "BE": "比利时",
+    "BZ": "伯利兹",
+    "BJ": "贝宁",
+    "BM": "百慕大",
+    "BT": "不丹",
+    "BO": "玻利维亚",
+    "BQ": "博内尔",
+    "BA": "波斯尼亚和黑塞哥维那",
+    "BW": "博茨瓦纳",
+    "BV": "布韦岛",
+    "BR": "巴西",
+    "IO": "英属印度洋领地",
+    "VG": "英属维尔京群岛",
+    "BN": "文莱",
+    "BG": "保加利亚",
+    "BF": "布基纳法索",
+    "BI": "布隆迪",
+    "KH": "柬埔寨",
+    "CM": "喀麦隆",
+    "CA": "加拿大",
+    "CV": "佛得角",
+    "KY": "开曼群岛",
+    "CF": "中非共和国",
+    "TD": "乍得",
+    "CL": "智利",
+    "CN": "中国",
+    "CX": "圣诞岛",
+    "CC": "科科斯群岛",
+    "CO": "哥伦比亚",
+    "KM": "科摩罗",
+    "CK": "库克群岛",
+    "CR": "哥斯达黎加",
+    "HR": "克罗地亚",
+    "CU": "古巴",
+    "CW": "库拉索",
+    "CY": "塞浦路斯",
+    "CZ": "捷克",
+    "CD": "刚果（金）",
+    "DK": "丹麦",
+    "DJ": "吉布提",
+    "DM": "多米尼克",
+    "DO": "多米尼加",
+    "TL": "东帝汶",
+    "EC": "厄瓜多尔",
+    "EG": "埃及",
+    "SV": "萨尔瓦多",
+    "GQ": "赤道几内亚",
+    "ER": "厄立特里亚",
+    "EE": "爱沙尼亚",
+    "ET": "埃塞俄比亚",
+    "FK": "福克兰群岛",
+    "FO": "法罗群岛",
+    "FJ": "斐济",
+    "FI": "芬兰",
+    "FR": "法国",
+    "GF": "法属圭亚那",
+    "PF": "法属波利尼西亚",
+    "TF": "法属南部领地",
+    "GA": "加蓬",
+    "GM": "冈比亚",
+    "GE": "格鲁吉亚",
+    "DE": "德国",
+    "GH": "加纳",
+    "GI": "直布罗陀",
+    "GR": "希腊",
+    "GL": "格陵兰",
+    "GD": "格林纳达",
+    "GP": "瓜德罗普",
+    "GU": "关岛",
+    "GT": "危地马拉",
+    "GG": "根西岛",
+    "GN": "几内亚",
+    "GW": "几内亚比绍",
+    "GY": "圭亚那",
+    "HT": "海地",
+    "HM": "赫德岛和麦克唐纳群岛",
+    "HN": "洪都拉斯",
+    "HK": "香港",
+    "HU": "匈牙利",
+    "IS": "冰岛",
+    "IN": "印度",
+    "ID": "印度尼西亚",
+    "IR": "伊朗",
+    "IQ": "伊拉克",
+    "IE": "爱尔兰",
+    "IM": "马恩岛",
+    "IL": "以色列",
+    "IT": "意大利",
+    "CI": "科特迪瓦",
+    "JM": "牙买加",
+    "JP": "日本",
+    "JE": "泽西岛",
+    "JO": "约旦",
+    "KZ": "哈萨克斯坦",
+    "KE": "肯尼亚",
+    "KI": "基里巴斯",
+    "XK": "科索沃",
+    "KW": "科威特",
+    "KG": "吉尔吉斯斯坦",
+    "LA": "老挝",
+    "LV": "拉脱维亚",
+    "LB": "黎巴嫩",
+    "LS": "莱索托",
+    "LR": "利比里亚",
+    "LY": "利比亚",
+    "LI": "列支敦士登",
+    "LT": "立陶宛",
+    "LU": "卢森堡",
+    "MO": "澳门",
+    "MG": "马达加斯加",
+    "MW": "马拉维",
+    "MY": "马来西亚",
+    "MV": "马尔代夫",
+    "ML": "马里",
+    "MT": "马耳他",
+    "MH": "马绍尔群岛",
+    "MQ": "马提尼克",
+    "MR": "毛里塔尼亚",
+    "MU": "毛里求斯",
+    "YT": "马约特",
+    "MX": "墨西哥",
+    "FM": "密克罗尼西亚",
+    "MD": "摩尔多瓦",
+    "MC": "摩纳哥",
+    "MN": "蒙古",
+    "ME": "黑山",
+    "MS": "蒙特塞拉特",
+    "MA": "摩洛哥",
+    "MZ": "莫桑比克",
+    "MM": "缅甸",
+    "NA": "纳米比亚",
+    "NR": "瑙鲁",
+    "NP": "尼泊尔",
+    "NL": "荷兰",
+    "NC": "新喀里多尼亚",
+    "NZ": "新西兰",
+    "NI": "尼加拉瓜",
+    "NE": "尼日尔",
+    "NG": "尼日利亚",
+    "NU": "纽埃",
+    "NF": "诺福克岛",
+    "KP": "朝鲜",
+    "MK": "北马其顿",
+    "MP": "北马里亚纳群岛",
+    "NO": "挪威",
+    "OM": "阿曼",
+    "PK": "巴基斯坦",
+    "PW": "帕劳",
+    "PS": "巴勒斯坦",
+    "PA": "巴拿马",
+    "PG": "巴布亚新几内亚",
+    "PY": "巴拉圭",
+    "PE": "秘鲁",
+    "PH": "菲律宾",
+    "PN": "皮特凯恩群岛",
+    "PL": "波兰",
+    "PT": "葡萄牙",
+    "PR": "波多黎各",
+    "QA": "卡塔尔",
+    "CG": "刚果（布）",
+    "RO": "罗马尼亚",
+    "RU": "俄罗斯",
+    "RW": "卢旺达",
+    "RE": "留尼汪",
+    "BL": "圣巴泰勒米",
+    "SH": "圣赫勒拿",
+    "KN": "圣基茨和尼维斯",
+    "LC": "圣卢西亚",
+    "MF": "法属圣马丁",
+    "PM": "圣皮埃尔和密克隆",
+    "VC": "圣文森特和格林纳丁斯",
+    "WS": "萨摩亚",
+    "SM": "圣马力诺",
+    "SA": "沙特阿拉伯",
+    "SN": "塞内加尔",
+    "RS": "塞尔维亚",
+    "SC": "塞舌尔",
+    "SL": "塞拉利昂",
+    "SG": "新加坡",
+    "SX": "荷属圣马丁",
+    "SK": "斯洛伐克",
+    "SI": "斯洛文尼亚",
+    "SB": "所罗门群岛",
+    "SO": "索马里",
+    "ZA": "南非",
+    "GS": "南乔治亚和南桑威奇群岛",
+    "KR": "韩国",
+    "SS": "南苏丹",
+    "ES": "西班牙",
+    "LK": "斯里兰卡",
+    "SD": "苏丹",
+    "SR": "苏里南",
+    "SJ": "斯瓦尔巴和扬马延",
+    "SZ": "斯威士兰",
+    "SE": "瑞典",
+    "CH": "瑞士",
+    "SY": "叙利亚",
+    "ST": "圣多美和普林西比",
+    "TW": "台湾",
+    "TJ": "塔吉克斯坦",
+    "TZ": "坦桑尼亚",
+    "TH": "泰国",
+    "TG": "多哥",
+    "TK": "托克劳",
+    "TO": "汤加",
+    "TT": "特立尼达和多巴哥",
+    "TN": "突尼斯",
+    "TR": "土耳其",
+    "TM": "土库曼斯坦",
+    "TC": "特克斯和凯科斯群岛",
+    "TV": "图瓦卢",
+    "UM": "美国本土外小岛屿",
+    "VI": "美属维尔京群岛",
+    "UG": "乌干达",
+    "UA": "乌克兰",
+    "AE": "阿联酋",
+    "UK": "英国",
+    "US": "美国",
+    "UY": "乌拉圭",
+    "UZ": "乌兹别克斯坦",
+    "VU": "瓦努阿图",
+    "VA": "梵蒂冈",
+    "VE": "委内瑞拉",
+    "VN": "越南",
+    "WF": "瓦利斯和富图纳",
+    "EH": "西撒哈拉",
+    "YE": "也门",
+    "ZM": "赞比亚",
+    "ZW": "津巴布韦",
+}
+
+_LIVE_ZH_CHANNELS_CACHE: dict[str, Any] = {"at": 0.0, "names": {}}
+
+
+def _live_zh_category(name: str) -> str:
+    raw = str(name or "").strip()
+    if not raw:
+        return "未分类"
+    # group-title may carry several categories separated by ';'
+    parts = [p.strip() for p in raw.split(";") if p.strip()]
+    out = []
+    for part in parts:
+        key = part.lower()
+        out.append(_LIVE_CATEGORY_ZH.get(key) or _LIVE_CATEGORY_ZH.get(key.replace("-", "")) or part)
+    return " / ".join(dict.fromkeys(out)) or "未分类"
+
+
+def _live_zh_country(code: str) -> str:
+    key = str(code or "").strip().upper()
+    return _LIVE_COUNTRY_ZH.get(key, key or "未分类")
+
+
+def _live_zh_channel_names() -> dict[str, str]:
+    """tvg-id -> Chinese channel name from iptv-org's public channel database."""
+    import time as _time
+    import re as _re
+
+    cache = _LIVE_ZH_CHANNELS_CACHE
+    if cache["names"] and _time.time() - cache["at"] < 86400:
+        return cache["names"]
+    try:
+        body, _ct = _read_url(
+            "https://iptv-org.github.io/api/channels.json",
+            accept="application/json, text/plain, */*",
+            limit=32 * 1024 * 1024,
+            timeout=30,
+        )
+        data = json.loads(body.decode("utf-8", "replace"))
+    except Exception:  # noqa: BLE001
+        return cache.get("names") or {}
+    zh_re = _re.compile(r"[\u4e00-\u9fff]")
+    names: dict[str, str] = {}
+    if isinstance(data, list):
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            alt = item.get("alt_names") or []
+            hit = next((str(a).strip() for a in alt if isinstance(a, str) and zh_re.search(a)), "")
+            if hit:
+                key = str(item.get("id") or "").strip()
+                if key:
+                    names[key] = hit
+    if names:
+        _LIVE_ZH_CHANNELS_CACHE["at"] = _time.time()
+        _LIVE_ZH_CHANNELS_CACHE["names"] = names
+    return names
+
+
+def _live_apply_zh(row: dict, zh_names: dict[str, str]) -> dict:
+    tvg = str(row.get("tvg_id") or "").split("@")[0].strip()
+    name_zh = zh_names.get(tvg) if tvg else ""
+    if name_zh and name_zh != row.get("name"):
+        row["name_zh"] = name_zh
+    else:
+        row["name_zh"] = row.get("name_zh") or ""
+    return row
+
+
 # ------------------------------------------------------------------ live TV
 LIVE_PLAYLISTS = [
     ("iptv-org 全量", "https://iptv-org.github.io/iptv/index.m3u"),
@@ -754,7 +1110,8 @@ def _live_parse_m3u(text: str) -> list[dict]:
                 if m:
                     attrs[key] = m.group(1).strip()
             pending = {"name": name or "未命名频道", "logo": attrs.get("tvg-logo", ""),
-                       "group": attrs.get("group-title", "") or "未分类"}
+                       "group": attrs.get("group-title", "") or "未分类",
+                       "tvg_id": attrs.get("tvg-id", "")}
         elif line.startswith("#"):
             continue
         elif pending is not None:
@@ -774,12 +1131,14 @@ def _live_parse_json(payload) -> list[dict]:
         url = next((u for u in streams if isinstance(u, str) and u.strip()), "")
         if not url:
             continue
+        country = str(item.get("country") or "").lower()
         rows.append({
             "name": str(item.get("name") or "未命名频道").strip(),
             "logo": str(item.get("logo") or item.get("icon") or "").strip(),
-            "group": str(item.get("country") or item.get("group") or "国际").upper(),
+            "group": country.upper() if country else str(item.get("group") or "国际").upper(),
+            "group_zh": _live_zh_country(country) if country else str(item.get("group") or "国际"),
             "url": url.strip(),
-            "country": str(item.get("country") or "").lower(),
+            "country": country,
             "id": str(item.get("nanoid") or ""),
         })
     return rows
@@ -804,6 +1163,13 @@ def _live_fetch(playlist_url: str) -> list[dict]:
             rows = _live_parse_m3u(text)
     else:
         rows = _live_parse_m3u(text)
+    zh_names = _live_zh_channel_names() if rows and "tvg_id" in rows[0] else {}
+    for row in rows:
+        if "tvg_id" in row:
+            row["group"] = _live_zh_category(row.get("group", ""))
+            _live_apply_zh(row, zh_names)
+        elif row.get("group_zh"):
+            row["group"] = row["group_zh"]
     _LIVE_CACHE[playlist_url] = (_time.time(), rows)
     return rows
 
@@ -811,6 +1177,76 @@ def _live_fetch(playlist_url: str) -> list[dict]:
 def live_lists(ctx, request):
     """Return the built-in live playlist catalog."""
     return {"ok": True, "items": [{"name": n, "url": u} for n, u in LIVE_PLAYLISTS]}
+
+
+_LIVE_TRANSLATE_CACHE: dict[str, str] = {}
+
+
+def _live_translate_names(names: list[str]) -> dict[str, str]:
+    """Best-effort machine translation of channel names to Chinese (cached in memory)."""
+    import time as _time
+
+    out: dict[str, str] = {}
+    todo: list[str] = []
+    for name in names:
+        key = str(name or "").strip()
+        if not key or key in out or key in todo:
+            continue
+        hit = _LIVE_TRANSLATE_CACHE.get(key)
+        if hit is not None:
+            out[key] = hit
+        elif len(todo) < 40:
+            todo.append(key)
+    if todo:
+        query = urllib.parse.urlencode(
+            {"client": "gtx", "sl": "auto", "tl": "zh-CN", "dt": "t",
+             "q": "\n".join(todo)}
+        )
+        url = "https://translate.googleapis.com/translate_a/single?" + query
+        try:
+            body, _ct = _read_url(url, accept="application/json, text/plain, */*", limit=2 * 1024 * 1024, timeout=12)
+            payload = json.loads(body.decode("utf-8", "replace"))
+            segments = payload[0] if isinstance(payload, list) and payload and isinstance(payload[0], list) else []
+            translated = "".join(seg[0] for seg in segments if isinstance(seg, list) and seg and isinstance(seg[0], str))
+            parts = [part.strip() for part in translated.splitlines()]
+            if len(parts) == len(todo):
+                for src, dst in zip(todo, parts):
+                    dst = dst or src
+                    _LIVE_TRANSLATE_CACHE[src] = dst
+                    out[src] = dst
+        except Exception:  # noqa: BLE001
+            pass
+    for name in names:
+        key = str(name or "").strip()
+        if key and key not in out:
+            out[key] = _LIVE_TRANSLATE_CACHE.get(key, "")
+    return out
+
+
+_LIVE_QUERY_ZH_CACHE: dict[str, str] = {}
+
+
+def _live_phrase_en(phrase: str) -> str:
+    """Translate a Chinese search phrase to English so it can match channel names."""
+    import re as _re
+
+    if not phrase or not _re.search(r"[\u4e00-\u9fff]", phrase):
+        return ""
+    hit = _LIVE_QUERY_ZH_CACHE.get(phrase)
+    if hit is not None:
+        return hit
+    url = "https://translate.googleapis.com/translate_a/single?" + urllib.parse.urlencode(
+        {"client": "gtx", "sl": "auto", "tl": "en", "dt": "t", "q": phrase}
+    )
+    try:
+        body, _ct = _read_url(url, accept="application/json, text/plain, */*", limit=512 * 1024, timeout=10)
+        payload = json.loads(body.decode("utf-8", "replace"))
+        segments = payload[0] if isinstance(payload, list) and payload and isinstance(payload[0], list) else []
+        translated = "".join(seg[0] for seg in segments if isinstance(seg, list) and seg and isinstance(seg[0], str)).strip().lower()
+        _LIVE_QUERY_ZH_CACHE[phrase] = translated
+        return translated
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def live_channels(ctx, request):
@@ -838,15 +1274,23 @@ def live_channels(ctx, request):
     if group:
         filtered = [r for r in filtered if (r.get("group") or "未分类").lower() == group.lower()]
     if phrase:
-        filtered = [r for r in filtered if phrase in r["name"].lower()]
+        phrase_en = _live_phrase_en(phrase)
+        terms = [t for t in [phrase, phrase_en] if t]
+        filtered = [
+            r for r in filtered
+            if any(t in r["name"].lower() or t in str(r.get("name_zh") or "").lower() for t in terms)
+        ]
     per_page = 40
     start = (page - 1) * per_page
     slice_rows = filtered[start:start + per_page]
+    need_translate = [row["name"] for row in slice_rows if not row.get("name_zh")]
+    translated = _live_translate_names(need_translate) if need_translate else {}
     items = []
     for row in slice_rows:
         items.append({
             "id": row.get("id") or ("live:" + row["url"]),
             "name": row["name"],
+            "name_zh": row.get("name_zh", "") or translated.get(row["name"], ""),
             "logo": row.get("logo", ""),
             "group": row.get("group", ""),
             "url": row["url"],

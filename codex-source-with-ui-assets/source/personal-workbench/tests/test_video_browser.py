@@ -173,6 +173,7 @@ class VideoBrowserTests(unittest.TestCase):
         page.locator("[data-vd-tab='live']").click()
         page.wait_for_selector(".vd-live-item", timeout=10000)
         self.assertIn("测试频道", page.locator(".vd-live-item").first.inner_text())
+        self.assertIn("Test Channel", page.locator(".vd-live-item").first.inner_text())
         page.locator(".vd-live-item").first.click()
         page.wait_for_selector(".vd-live-dialog", timeout=10000)
         page.wait_for_selector(".vd-live-dialog .art-video-player", timeout=15000)
@@ -208,7 +209,7 @@ class VideoBrowserTests(unittest.TestCase):
             ]}}
         elif path == "/live/channels":
             body = {"ok": True, "items": [
-                {"id": "live:1", "name": "测试频道", "logo": "", "group": "News", "url": "https://cdn.example/live.m3u8"},
+                {"id": "live:1", "name": "Test Channel", "name_zh": "测试频道", "logo": "", "group": "新闻", "url": "https://cdn.example/live.m3u8"},
                 {"id": "live:2", "name": "二号频道", "logo": "", "group": "Movies", "url": "https://cdn.example/live2.m3u8"},
             ], "total": 2, "page": 1, "has_more": False,
                 "groups": [{"name": "News", "count": 1}, {"name": "Movies", "count": 1}]}

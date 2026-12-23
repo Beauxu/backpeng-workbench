@@ -1,7 +1,7 @@
 {
   "id": "video",
   "name": "视频",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "category": "娱乐",
   "description": "订阅式视频播放器：苹果CMS资源站搜索/推荐播放 + iptv-org 直播频道，ArtPlayer 播放 m3u8/mp4。",
   "kind": "card",
