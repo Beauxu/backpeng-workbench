@@ -1,11 +1,11 @@
 import { applyModuleConfigStyles, normalizeModuleConfig } from '/layout.js';
 import { openModuleSettingsDialog } from '/module-settings.js';
-import backKernel from '/back-core.js?v=20261217d';
+import backKernel from '/back-core.js?v=20261217e';
 
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261217d';
+const ASSET_VERSION = '20261217e';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -1139,10 +1139,20 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
     // 拖动（非缩放）：先用 transform 连续跟手，松手才落到最近合法格子。
     // 旧实现每 pointermove 就把坐标 round 到整格，所以视觉上是一格一格地跳。
     let pending = null;
-    const move = (moveEvent) => {
-      if (moveEvent.pointerId !== pid) return;
-      const rawDx = moveEvent.clientX - x;
-      const rawDy = moveEvent.clientY - y;
+    // 指针拖到视口上下边缘时自动滚动整页：把指针留在边缘，页面持续滚动，
+    // 拖动的模块也随之下移（或上移），不必先松手滚动再重新拖。
+    const SCROLL_EDGE = 72;
+    const SCROLL_MAX = 28;
+    // 指针在“文档坐标系”里的位置 = 视口坐标 + 起始滚动量。
+    // 页面自动滚动时，同一个视口位置对应的文档坐标其实在变，所以统一换算成
+    // 文档坐标后再算位移，模块在文档里才会跟着指针走，而不是停住。
+    const startScrollY = window.scrollY;
+    let lastPointer = { clientX: event.clientX, clientY: event.clientY };
+    let scrollRaf = 0;
+
+    const applyMove = (clientX, clientY) => {
+      const rawDx = clientX - x;
+      const rawDy = (clientY + window.scrollY) - (y + startScrollY);
       const dx = Math.round(rawDx / pitch / displayStep) * displayStep;
       const dy = Math.round(rawDy / rowPitch);
       if (!resize) {
@@ -1162,8 +1172,43 @@ export function mountModuleCanvas({ root, context, canvasId, headerActions }) {
         ctxNodeUpdate(item.instance_id, candidate);
       }
     };
+
+    const scrollVelocity = (clientY) => {
+      const soft = p === 'desktop' ? 18 : 24;
+      const topDist = clientY;
+      const bottomDist = window.innerHeight - clientY;
+      if (topDist < SCROLL_EDGE) return -SCROLL_MAX * Math.min(1, (SCROLL_EDGE - topDist) / SCROLL_EDGE) ** 1.4;
+      if (bottomDist < SCROLL_EDGE) return SCROLL_MAX * Math.min(1, (SCROLL_EDGE - bottomDist) / SCROLL_EDGE) ** 1.4;
+      return 0;
+    };
+
+    const scrollTick = () => {
+      scrollRaf = 0;
+      if (disposed) return;
+      const v = scrollVelocity(lastPointer.clientY);
+      if (!v) return;
+      const before = window.scrollY;
+      window.scrollBy(0, v);
+      const actual = window.scrollY - before;
+      if (actual) {
+        // 页面滚了多少，模块在文档里就等距补回多少，保持跟手
+        applyMove(lastPointer.clientX, lastPointer.clientY);
+        scrollRaf = requestAnimationFrame(scrollTick);
+      } else {
+        // 已经滚到尽头，仍要按当前指针位置结算一次（网格本身已经动了）
+        applyMove(lastPointer.clientX, lastPointer.clientY);
+      }
+    };
+
+    const move = (moveEvent) => {
+      if (moveEvent.pointerId !== pid) return;
+      lastPointer = { clientX: moveEvent.clientX, clientY: moveEvent.clientY };
+      applyMove(moveEvent.clientX, moveEvent.clientY);
+      if (!scrollRaf) scrollRaf = requestAnimationFrame(scrollTick);
+    };
     const end = (endEvent) => {
       if (endEvent && endEvent.pointerId !== pid) return;
+      if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', end);
       document.removeEventListener('pointercancel', cancel);
