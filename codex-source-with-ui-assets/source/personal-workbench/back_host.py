@@ -1328,8 +1328,13 @@ def _send_dispatch_result(handler, result: PluginHttpResponse):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         return
-    text = "" if result.body is None else str(result.body)
-    body = text.encode("utf-8")
+    raw = result.body
+    if isinstance(raw, (bytes, bytearray, memoryview)):
+        # 二进制响应（如 HLS 的 .ts 分片）必须原样写出，不能 str() 成 "b'...'"
+        body = bytes(raw)
+    else:
+        text = "" if raw is None else str(raw)
+        body = text.encode("utf-8")
     try:
         handler.send_response(result.status)
         handler.send_header("Content-Type", result.content_type or "text/plain; charset=utf-8")

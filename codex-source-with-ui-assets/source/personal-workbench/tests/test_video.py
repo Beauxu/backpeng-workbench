@@ -392,6 +392,20 @@ def test_proxy_rewrites_relative_segments(video, monkeypatch):
     assert "https://other.example/seg-2.ts" in text
 
 
+def test_live_proxy_returns_raw_binary_segments(video, monkeypatch):
+    payload = b"\x47\x40\x11\x16\x00\x42\xf0\x25" + bytes(range(200))
+    monkeypatch.setattr(video.server, "_read_url", lambda url, **kwargs: (payload, "video/mp2t"))
+    monkeypatch.setattr(video.server, "_validate_url", lambda url: url)
+    response = video.host.dispatch(
+        "video", "GET", "/v1/live/proxy",
+        query={"url": "https://cdn.example/live/seg-1.ts"},
+        user=video.user,
+    )
+    assert response.status == 200
+    assert isinstance(response.body, (bytes, bytearray))
+    assert bytes(response.body) == payload
+
+
 def test_rejects_private_host(video, monkeypatch):
     monkeypatch.setattr(video.server, "_host_is_public", lambda host: False)
     with pytest.raises(back_host.PluginHttpError):

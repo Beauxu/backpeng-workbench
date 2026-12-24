@@ -543,10 +543,8 @@ export default {
     }
 
     // ---------------------------------------------------------------- player
-    function closePlayer() {
+    function teardownPlayer() {
       stopSaveTimer();
-      const dialog = state.dialog;
-      state.dialog = null;
       if (state.art) {
         try { state.art.destroy(); } catch (_) {}
         state.art = null;
@@ -555,10 +553,35 @@ export default {
         try { state.hls.destroy(); } catch (_) {}
         state.hls = null;
       }
-      if (dialog) {
-        try { if (dialog.open) dialog.close(); } catch (_) {}
-        if (dialog.isConnected) dialog.remove();
+    }
+
+    function removeDialogEl(dialog) {
+      if (!dialog) return;
+      try { if (dialog.open) dialog.close(); } catch (_) {}
+      if (dialog.isConnected) dialog.remove();
+    }
+
+    // 关闭单个弹窗（只清它自己的播放器状态），保证多开时不会互相「抢」state.dialog
+    function closeDialog(dialog) {
+      if (!dialog) return;
+      if (state.dialog === dialog) {
+        state.dialog = null;
+        teardownPlayer();
       }
+      removeDialogEl(dialog);
+    }
+
+    // 同一时刻只允许一个播放弹窗：开新的之前先清掉旧的（含残留孤立弹窗）
+    function closeAllDialogs() {
+      const active = state.dialog;
+      state.dialog = null;
+      teardownPlayer();
+      removeDialogEl(active);
+      document.querySelectorAll('dialog.vd-player-dialog').forEach(removeDialogEl);
+    }
+
+    function closePlayer() {
+      closeAllDialogs();
     }
 
     function stopSaveTimer() {
@@ -596,6 +619,8 @@ export default {
     }
 
     function openLivePlayer(channel) {
+      detailSeq += 1;
+      closeAllDialogs();
       const dialog = document.createElement('dialog');
       dialog.className = 'vd-dialog vd-player-dialog vd-live-dialog';
       document.body.appendChild(dialog);
@@ -631,16 +656,16 @@ export default {
         msgEl.classList.toggle('is-error', Boolean(isError));
       };
       dialog.addEventListener('close', () => {
-        if (state.dialog === dialog) state.dialog = null;
-        if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
-        if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
+        const mine = state.dialog === dialog;
+        if (mine) state.dialog = null;
+        if (mine) teardownPlayer();
         dialog.remove();
       });
       dialog.querySelector('[data-vd-close]').addEventListener('click', (event) => {
         event.preventDefault();
-        closePlayer();
+        closeDialog(dialog);
       });
-      dialog.addEventListener('click', (event) => { if (event.target === dialog) closePlayer(); });
+      dialog.addEventListener('click', (event) => { if (event.target === dialog) closeDialog(dialog); });
 
       const proxied = `${API}/live/proxy${qs({ url: channel.url })}`;
       loadArtplayer().then((Artplayer) => {
@@ -665,7 +690,7 @@ export default {
                 if (!Hls || !dialog.isConnected) return;
                 if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
                 if (Hls.isSupported()) {
-                  const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+                  const hls = new Hls({ enableWorker: false, lowLatencyMode: false });
                   state.hls = hls;
                   hls.loadSource(targetUrl);
                   hls.attachMedia(video);
@@ -686,6 +711,7 @@ export default {
     }
 
     function renderPlayer(detail, playingState) {
+      closeAllDialogs();
       const dialog = document.createElement('dialog');
       dialog.className = 'vd-dialog vd-player-dialog';
       document.body.appendChild(dialog);
@@ -743,19 +769,17 @@ export default {
       const beforeUnload = () => saveProgress(true);
       window.addEventListener('beforeunload', beforeUnload);
       dialog.addEventListener('close', () => {
-        if (state.dialog === dialog) state.dialog = null;
+        const mine = state.dialog === dialog;
+        if (mine) { state.dialog = null; teardownPlayer(); }
         window.removeEventListener('beforeunload', beforeUnload);
-        stopSaveTimer();
-        if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
-        if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
         dialog.remove();
       });
       dialog.querySelector('[data-vd-close]').addEventListener('click', (event) => {
         event.preventDefault();
-        closePlayer();
+        closeDialog(dialog);
       });
       dialog.addEventListener('click', (event) => {
-        if (event.target === dialog) closePlayer();
+        if (event.target === dialog) closeDialog(dialog);
       });
 
       const playEpisode = (lIdx, eIdx, resumeAt = 0) => {
@@ -799,8 +823,12 @@ export default {
         const wantType = isHls ? 'm3u8' : '';
         if (state.art && state.artType === wantType) {
           try { state.art.currentTime = 0; } catch (_) {}
-          state.art.url = playUrl;
           pendingResume = resumeAt > 0 ? resumeAt : 0;
+          state.art.url = playUrl;
+          try {
+            const playing = state.art.play();
+            if (playing && typeof playing.catch === 'function') playing.catch(() => {});
+          } catch (_) {}
         } else {
           if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
           if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
@@ -820,7 +848,7 @@ export default {
             container: stage,
             url,
             type: isM3u8 ? 'm3u8' : '',
-            autoplay: false,
+            autoplay: true,
             volume: 0.8,
             theme: '#e5a93e',
             lang: 'zh-cn',
@@ -837,7 +865,7 @@ export default {
                   if (!Hls || !dialog.isConnected) return;
                   if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
                   if (Hls.isSupported()) {
-                    const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+                    const hls = new Hls({ enableWorker: false, lowLatencyMode: false });
                     state.hls = hls;
                     hls.loadSource(targetUrl);
                     hls.attachMedia(video);
@@ -890,7 +918,12 @@ export default {
       if (dialog.showModal) dialog.showModal();
     }
 
+    let detailSeq = 0;
+
     async function openDetail(item) {
+      const seq = ++detailSeq;
+      closeAllDialogs();
+      setStatus('');
       const playingState = {
         source_id: item.source_id,
         source_name: item.source_name,
@@ -909,6 +942,8 @@ export default {
           source_id: item.source_id,
           vod_id: item.vod_id,
         })}`);
+        // 连点/点了别的片：只保留最后一次请求，避免叠出两层播放器
+        if (seq !== detailSeq || state.disposed) return;
         const detail = { ...data.item, source_name: item.source_name || data.item.source_name };
         // 若历史记录指定了线路/集数，但超出范围，则重置
         if (detail.lines && detail.lines[playingState.line_index]) {
@@ -920,12 +955,14 @@ export default {
         }
         renderPlayer(detail, playingState);
       } catch (error) {
+        if (seq !== detailSeq) return;
         setStatus(error.message || '读取详情失败', true);
       }
     }
 
     // ---------------------------------------------------------------- sources dialog
     function openSourcesDialog() {
+      document.querySelectorAll('dialog.vd-sources-dialog').forEach(removeDialogEl);
       const dialog = document.createElement('dialog');
       dialog.className = 'vd-dialog vd-sources-dialog';
       document.body.appendChild(dialog);

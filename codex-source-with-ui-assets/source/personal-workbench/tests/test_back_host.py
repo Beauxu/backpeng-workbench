@@ -493,5 +493,38 @@ def register(ctx):
         self.assertIn("TRACE", info["broken"]["error"])
 
 
+class SendDispatchResultTest(unittest.TestCase):
+    class _FakeHandler:
+        def __init__(self):
+            import io
+            self.status = None
+            self.headers = {}
+            self.wfile = io.BytesIO()
+
+        def send_response(self, status):
+            self.status = status
+
+        def send_header(self, name, value):
+            self.headers[name] = value
+
+        def end_headers(self):
+            pass
+
+    def test_binary_body_is_written_verbatim(self):
+        payload = bytes([0x47, 0x40, 0x11, 0x16, 0x00, 0x42, 0xF0, 0x25, 0xFF])
+        handler = self._FakeHandler()
+        back_host._send_dispatch_result(handler, back_host.PluginHttpResponse(
+            payload, status=200, content_type="video/mp2t"))
+        self.assertEqual(handler.wfile.getvalue(), payload)
+        self.assertEqual(handler.headers.get("Content-Length"), str(len(payload)))
+        self.assertEqual(handler.headers.get("Content-Type"), "video/mp2t")
+
+    def test_text_body_is_encoded_utf8(self):
+        handler = self._FakeHandler()
+        back_host._send_dispatch_result(handler, back_host.PluginHttpResponse(
+            "#EXTM3U\n你好\n", status=200, content_type="application/vnd.apple.mpegurl"))
+        self.assertEqual(handler.wfile.getvalue(), "#EXTM3U\n你好\n".encode("utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

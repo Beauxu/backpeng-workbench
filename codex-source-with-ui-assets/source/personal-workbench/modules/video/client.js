@@ -1,4 +1,4 @@
-import impl from './module.js?v=1.2.2';
+import impl from './module.js?v=1.2.3';
 
 export default {
   id: 'video',

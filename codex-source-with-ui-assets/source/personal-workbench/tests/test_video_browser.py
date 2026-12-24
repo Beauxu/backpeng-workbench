@@ -178,7 +178,11 @@ class VideoBrowserTests(unittest.TestCase):
         page.wait_for_selector(".vd-player-dialog .art-video-player", timeout=15000)
         page.wait_for_timeout(400)
         self.assertNotIn("网页播放页", msg.text_content() or "")
-        # 关闭按钮必须能真正关掉弹窗
+        # 连点/重复打开同一部片：不应叠出两层播放器，且始终只有一个
+        page.evaluate("() => document.querySelector('.vd-card-item') && document.querySelector('.vd-card-item').click()")
+        page.wait_for_timeout(600)
+        self.assertEqual(page.locator("dialog.vd-player-dialog").count(), 1)
+        # 关闭按钮必须能真正关掉弹窗（关完不留残余层）
         page.locator(".vd-player-dialog [data-vd-close]").click()
         page.wait_for_timeout(200)
         self.assertEqual(page.locator(".vd-player-dialog").count(), 0)
