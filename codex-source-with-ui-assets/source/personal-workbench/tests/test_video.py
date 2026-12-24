@@ -296,6 +296,22 @@ def test_live_proxy_rewrites_relative_urls(video, monkeypatch):
     assert captured["url"] == "https://cdn.example/live/stream.m3u8"
 
 
+def test_play_proxy_aliases_live_proxy(video, monkeypatch):
+    captured = {}
+
+    def fake_read_url(url, **kwargs):
+        captured["url"] = url
+        return b"#EXTM3U\n#EXTINF:5,\nseg-1.ts\n", "application/vnd.apple.mpegurl"
+
+    monkeypatch.setattr(video.server, "_read_url", fake_read_url)
+    monkeypatch.setattr(video.server, "_validate_url", lambda url: url)
+    resp = video.host.dispatch("video", "GET", "/v1/play/proxy",
+                               query={"url": "https://cdn.example/vod/index.m3u8"}, user=video.user)
+    text = resp.body if isinstance(resp.body, str) else str(resp.body)
+    assert "/api/plugins/video/v1/live/proxy?url=https%3A%2F%2Fcdn.example%2Fvod%2Fseg-1.ts" in text
+    assert captured["url"] == "https://cdn.example/vod/index.m3u8"
+
+
 def test_history_roundtrip(video):
     payload = {
         "identity_id": 1, "source_id": 7, "source_name": "源", "vod_id": "42",

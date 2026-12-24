@@ -5,6 +5,29 @@ const HLS_SRC = '/modules/video/hls.min.js';
 const hlsState = { loaded: false, promise: null };
 const artState = { loaded: false, promise: null, css: false };
 
+// 苹果CMS 常见「网页播放页」线路（如 index.html）无法站内播放，只有媒体直链才行
+const PLAYABLE_URL_RE = /\.(m3u8|mp4|flv|mkv|webm)(?:[?#]|$)/i;
+function isPlayableUrl(url) {
+  const text = String(url || '').trim();
+  if (!text) return false;
+  if (PLAYABLE_URL_RE.test(text)) return true;
+  return /[?&](?:format|type)=(?:m3u8|mp4)\b/i.test(text);
+}
+function lineIsPlayable(line) {
+  return Boolean(line && (line.episodes || []).some((ep) => isPlayableUrl(ep.url)));
+}
+const isM3u8Url = (url) => /\.m3u8(?:[?#]|$)/i.test(String(url || ''));
+
+function playbackErrorMessage(data, kind = '视频') {
+  const detail = data && data.details ? String(data.details) : '';
+  const type = data && data.type ? String(data.type) : '';
+  if (type === 'networkError' || detail.includes('LoadError') || detail.includes('LoadTimeOut')) {
+    return `${kind}加载失败：线路无响应或已失效，请切换线路或换一个试试。`;
+  }
+  if (type === 'mediaError') return `${kind}播放出错：解码失败，请切换线路试试。`;
+  return `${kind}播放出错${detail ? `：${detail}` : ''}`;
+}
+
 function loadArtCss() {
   if (artState.css || document.querySelector('link[data-vd-artplayer-css]')) return;
   const link = document.createElement('link');
@@ -590,6 +613,7 @@ export default {
         <div class="vd-player-body">
           <div class="vd-player-stage">
             <div class="vd-art" data-vd-stage></div>
+            <div class="vd-player-msg" data-vd-msg hidden></div>
           </div>
           <div class="vd-player-side">
             <div class="vd-detail-meta">${logo}<span class="vd-tag">LIVE</span></div>
@@ -599,7 +623,15 @@ export default {
         </div>
       </div>`;
       const stage = dialog.querySelector('[data-vd-stage]');
+      const msgEl = dialog.querySelector('[data-vd-msg]');
+      const setDialogMsg = (text, isError = true) => {
+        if (!msgEl) return;
+        msgEl.textContent = text || '';
+        msgEl.hidden = !text;
+        msgEl.classList.toggle('is-error', Boolean(isError));
+      };
       dialog.addEventListener('close', () => {
+        if (state.dialog === dialog) state.dialog = null;
         if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
         if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
         dialog.remove();
@@ -638,17 +670,18 @@ export default {
                   hls.loadSource(targetUrl);
                   hls.attachMedia(video);
                   hls.on(Hls.Events.ERROR, (event, data) => {
-                    if (data && data.fatal) setStatus(`直播出错：${data.type || '未知'}`, true);
+                    if (data && data.fatal) setDialogMsg(playbackErrorMessage(data, '直播'));
                   });
                 } else {
                   video.src = targetUrl;
                 }
-              }).catch((error) => setStatus(error.message || '播放器加载失败', true));
+              }).catch((error) => setDialogMsg(error.message || '播放器加载失败'));
             },
           },
         });
         state.art = art;
-      }).catch((error) => setStatus(error.message || '播放器加载失败', true));
+        art.on('ready', () => setDialogMsg(''));
+      }).catch((error) => setDialogMsg(error.message || '播放器加载失败'));
       dialog.showModal();
     }
 
@@ -662,9 +695,14 @@ export default {
       let lineIndex = playingState.line_index;
       let episodeIndex = playingState.episode_index;
       if (!lines[lineIndex]) lineIndex = 0;
+      // 默认优先可站内播放的线路（跳过 index.html 之类网页播放页）
+      if (lines.length && !lineIsPlayable(lines[lineIndex])) {
+        const playableLine = lines.findIndex(lineIsPlayable);
+        if (playableLine >= 0) { lineIndex = playableLine; episodeIndex = 0; }
+      }
       if (lines[lineIndex] && !lines[lineIndex].episodes[episodeIndex]) episodeIndex = 0;
 
-      const lineButtons = lines.map((line, idx) => `<button type="button" class="vd-line-btn ${idx === lineIndex ? 'is-active' : ''}" data-vd-line="${idx}">${esc(line.name)}</button>`).join('');
+      const lineButtons = lines.map((line, idx) => `<button type="button" class="vd-line-btn ${idx === lineIndex ? 'is-active' : ''}${lineIsPlayable(line) ? '' : ' is-unplayable'}" data-vd-line="${idx}"${lineIsPlayable(line) ? '' : ' title="网页播放页，无法站内播放"'}>${esc(line.name)}</button>`).join('');
       const episodes = (lines[lineIndex]?.episodes || []).map((ep, idx) => `<button type="button" class="vd-ep-btn ${idx === episodeIndex ? 'is-active' : ''}" data-vd-ep="${idx}">${esc(ep.name)}</button>`).join('');
 
       dialog.innerHTML = `<div class="vd-dialog-shell vd-player-shell">
@@ -678,6 +716,7 @@ export default {
         <div class="vd-player-body">
           <div class="vd-player-stage">
             <div class="vd-art" data-vd-stage></div>
+            <div class="vd-player-msg" data-vd-msg hidden></div>
           </div>
           <div class="vd-player-side">
             <div class="vd-detail-meta">
@@ -694,9 +733,17 @@ export default {
       </div>`;
 
       const stage = dialog.querySelector('[data-vd-stage]');
+      const msgEl = dialog.querySelector('[data-vd-msg]');
+      const setDialogMsg = (text, isError = true) => {
+        if (!msgEl) return;
+        msgEl.textContent = text || '';
+        msgEl.hidden = !text;
+        msgEl.classList.toggle('is-error', Boolean(isError));
+      };
       const beforeUnload = () => saveProgress(true);
       window.addEventListener('beforeunload', beforeUnload);
       dialog.addEventListener('close', () => {
+        if (state.dialog === dialog) state.dialog = null;
         window.removeEventListener('beforeunload', beforeUnload);
         stopSaveTimer();
         if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
@@ -717,6 +764,17 @@ export default {
         if (!ep) return;
         lineIndex = lIdx;
         episodeIndex = eIdx;
+        if (!isPlayableUrl(ep.url)) {
+          stopSaveTimer();
+          if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
+          if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
+          stage.innerHTML = '';
+          dialog.querySelectorAll('.vd-line-btn').forEach((btn) => btn.classList.toggle('is-active', Number(btn.dataset.vdLine) === lIdx));
+          dialog.querySelectorAll('.vd-ep-btn').forEach((btn) => btn.classList.toggle('is-active', Number(btn.dataset.vdEp) === eIdx));
+          setDialogMsg('该线路是网页播放页，无法站内播放，请切换其他线路。');
+          return;
+        }
+        setDialogMsg('');
         state.playing = {
           source_id: playingState.source_id,
           source_name: playingState.source_name,
@@ -735,26 +793,33 @@ export default {
         stopSaveTimer();
         state.saveTimer = setInterval(() => saveProgress(false), 15000);
         saveProgress(true);
-        if (state.art) {
+        // m3u8 走同源代理：很多资源站 CDN 不带 CORS 头，hls.js 直连会被浏览器拦
+        const isHls = isM3u8Url(ep.url);
+        const playUrl = isHls ? `${API}/play/proxy${qs({ url: ep.url })}` : ep.url;
+        const wantType = isHls ? 'm3u8' : '';
+        if (state.art && state.artType === wantType) {
           try { state.art.currentTime = 0; } catch (_) {}
-          state.art.url = ep.url;
+          state.art.url = playUrl;
           pendingResume = resumeAt > 0 ? resumeAt : 0;
         } else {
-          createArt(ep.url, resumeAt);
+          if (state.art) { try { state.art.destroy(); } catch (_) {} state.art = null; }
+          if (state.hls) { try { state.hls.destroy(); } catch (_) {} state.hls = null; }
+          stage.innerHTML = '';
+          createArt(playUrl, resumeAt, wantType);
         }
       };
 
       let pendingResume = 0;
 
-      function createArt(url, resumeAt) {
+      function createArt(url, resumeAt, type = isM3u8Url(url) ? 'm3u8' : '') {
         pendingResume = resumeAt > 0 ? resumeAt : 0;
-        const isM3u8 = /\.m3u8(\?|$)/i.test(url);
+        const isM3u8 = type === 'm3u8';
         loadArtplayer().then((Artplayer) => {
           if (!Artplayer || !dialog.isConnected || state.disposed) return;
           const art = new Artplayer({
             container: stage,
             url,
-            type: isM3u8 ? 'm3u8' : undefined,
+            type: isM3u8 ? 'm3u8' : '',
             autoplay: false,
             volume: 0.8,
             theme: '#e5a93e',
@@ -777,30 +842,31 @@ export default {
                     hls.loadSource(targetUrl);
                     hls.attachMedia(video);
                     hls.on(Hls.Events.ERROR, (event, data) => {
-                      if (data && data.fatal) setStatus(`播放出错：${data.type || '未知'}`, true);
+                      if (data && data.fatal) setDialogMsg(playbackErrorMessage(data, '视频'));
                     });
                   } else {
                     video.src = targetUrl;
                   }
-                }).catch((error) => setStatus(error.message || '播放器加载失败', true));
+                }).catch((error) => setDialogMsg(error.message || '播放器加载失败'));
               },
             },
           });
           state.art = art;
+          state.artType = isM3u8 ? 'm3u8' : '';
           const applyResume = () => {
             if (pendingResume > 0 && Number.isFinite(art.duration) && pendingResume < art.duration - 5) {
               try { art.currentTime = pendingResume; } catch (_) {}
             }
             pendingResume = 0;
           };
-          art.on('ready', applyResume);
+          art.on('ready', () => { setDialogMsg(''); applyResume(); });
           art.on('video:loadedmetadata', applyResume);
           art.on('video:timeupdate', () => {
             const duration = Number(art.duration) || 0;
             const current = Number(art.currentTime) || 0;
             if (duration > 0 && current >= duration - 1) saveProgress(true);
           });
-        }).catch((error) => setStatus(error.message || '播放器加载失败', true));
+        }).catch((error) => setDialogMsg(error.message || '播放器加载失败'));
       }
 
       dialog.querySelectorAll('.vd-line-btn').forEach((btn) => {

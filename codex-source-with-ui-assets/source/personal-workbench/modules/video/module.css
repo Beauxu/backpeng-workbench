@@ -227,9 +227,16 @@
 
 .vd-player-body{ display: flex; gap: 16px; padding: 14px 18px 18px; overflow: auto; min-height: 0; }
 .vd-player-stage{
-  flex: 1 1 60%; min-width: 0; display: block;
+  flex: 1 1 60%; min-width: 0; display: block; position: relative;
   background: #000; border-radius: 12px; overflow: hidden;
 }
+.vd-player-msg{
+  position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 3;
+  padding: 8px 12px; border-radius: 10px; background: rgba(12,12,14,.84);
+  color: #ffd7d7; font-size: 12px; line-height: 1.5; text-align: center;
+  pointer-events: none;
+}
+.vd-player-msg[hidden]{ display: none; }
 .vd-art{ width: 100%; aspect-ratio: 16 / 9; max-height: 62vh; background: #000; }
 .vd-art .art-video-player{ width: 100%; height: 100%; }
 .vd-video{ width: 100%; max-height: 62vh; background: #000; display: block; }
@@ -249,6 +256,7 @@
 .vd-line-btn.is-active, .vd-ep-btn.is-active{
   background: #e5a93e; border-color: #e5a93e; color: #1c1306; font-weight: 650;
 }
+.vd-line-btn.is-unplayable:not(.is-active){ opacity: .55; border-style: dashed; }
 
 /* sources dialog */
 .vd-sources-dialog{ width: min(640px, 92vw); }

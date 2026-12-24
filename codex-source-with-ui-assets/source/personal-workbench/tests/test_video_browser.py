@@ -163,6 +163,21 @@ class VideoBrowserTests(unittest.TestCase):
         page.wait_for_selector(".vd-player-dialog .art-video-player", timeout=15000)
         self.assertTrue(page.locator(".vd-player-dialog video").count() == 1)
         self.assertIn("测试影片", page.locator(".vd-player-dialog").inner_text())
+        # 默认跳过网页播放页线路（index.html），选中可站内播放的 m3u8 线路
+        self.assertEqual(page.locator(".vd-player-dialog .vd-line-btn.is-active").inner_text().strip(), "线路B")
+        self.assertEqual(page.locator(".vd-player-dialog .vd-line-btn.is-unplayable").count(), 1)
+        msg = page.locator(".vd-player-dialog [data-vd-msg]")
+        self.assertNotIn("网页播放页", msg.text_content() or "")
+        # 点网页播放页线路：给出提示、不抛错、不残留播放器
+        page.locator(".vd-player-dialog .vd-line-btn", has_text="线路A").click()
+        page.wait_for_selector(".vd-player-dialog [data-vd-msg]:not([hidden])", timeout=5000)
+        self.assertIn("网页播放页", msg.inner_text())
+        self.assertEqual(page.locator(".vd-player-dialog .art-video-player").count(), 0)
+        # 切回 m3u8 线路可继续播放并清除提示
+        page.locator(".vd-player-dialog .vd-line-btn", has_text="线路B").click()
+        page.wait_for_selector(".vd-player-dialog .art-video-player", timeout=15000)
+        page.wait_for_timeout(400)
+        self.assertNotIn("网页播放页", msg.text_content() or "")
         # 关闭按钮必须能真正关掉弹窗
         page.locator(".vd-player-dialog [data-vd-close]").click()
         page.wait_for_timeout(200)
@@ -205,7 +220,8 @@ class VideoBrowserTests(unittest.TestCase):
             body = {"ok": True, "items": [_search_item()], "errors": [], "has_more": False, "page": 1}
         elif path == "/detail":
             body = {"ok": True, "item": {**_search_item(), "lines": [
-                {"name": "线路A", "episodes": [{"name": "第1集", "url": "https://cdn.example/1.m3u8"}]},
+                {"name": "线路A", "episodes": [{"name": "第1集", "url": "https://cdn.example/play/index.html"}]},
+                {"name": "线路B", "episodes": [{"name": "第1集", "url": "https://cdn.example/1.m3u8"}]},
             ]}}
         elif path == "/live/channels":
             body = {"ok": True, "items": [

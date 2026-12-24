@@ -1353,6 +1353,11 @@ def live_proxy(ctx, request):
         headers={"Cache-Control": "no-store"})
 
 
+def play_proxy(ctx, request):
+    """Same-origin proxy for on-demand m3u8 playback (video sources often lack CORS)."""
+    return live_proxy(ctx, request)
+
+
 # ------------------------------------------------------------------ register
 ROUTE_FUNCS = [
     ("GET", "/v1/sources", list_sources),
@@ -1371,6 +1376,7 @@ ROUTE_FUNCS = [
     ("GET", "/v1/live/lists", live_lists),
     ("GET", "/v1/live/channels", live_channels),
     ("GET", "/v1/live/proxy", live_proxy),
+    ("GET", "/v1/play/proxy", play_proxy),
 ]
 
 
