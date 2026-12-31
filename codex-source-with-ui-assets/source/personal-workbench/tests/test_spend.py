@@ -250,3 +250,65 @@ def test_streak_no_spend_days_and_tile_matches_state(spend):
     assert tile["streak_days"] == summary["streak_days"]
     assert tile["no_spend_days"] == summary["no_spend_days"]
     assert tile["daily"] == summary["daily"]
+
+
+def test_weekly_review_payload(spend):
+    cat_id = spend.call("GET", "/v1/categories")[1]["items"][0]["id"]
+    spend.call("POST", "/v1/entries", body={"amount": "100", "occurred_on": "2026-07-07"})
+    spend.call("POST", "/v1/entries", body={"amount": "250", "note": "大餐", "category_id": cat_id, "occurred_on": "2026-07-09"})
+    spend.call("POST", "/v1/entries", body={"amount": "50", "occurred_on": "2026-07-01"})
+    _, w = spend.call("GET", "/v1/weekly", query={"today": "2026-07-09"})
+    assert w["start"] == "2026-07-06" and w["end"] == "2026-07-12"
+    assert w["spent_cents"] == 35000
+    assert w["prev_spent_cents"] == 5000
+    assert w["entry_count"] == 2
+    assert len(w["days"]) == 7
+    assert w["top_entries"][0]["amount_cents"] == 25000
+    assert w["top_entries"][0]["note"] == "大餐"
+    # 今天各分类小计
+    _, state = spend.call("GET", "/v1/state", query={"month": "2026-07", "today": "2026-07-09"})
+    assert state["summary"]["today_cents"] == 25000
+    assert state["summary"]["today_by_category"] == {str(cat_id): 25000}
+
+
+def test_goals_crud_and_saving(spend):
+    _, created = spend.call("POST", "/v1/goals", body={"name": "换手机", "target": "5000"})
+    gid = created["id"]
+    _, saved = spend.call("POST", f"/v1/goals/{gid}/saving", body={"amount": "200"})
+    assert saved["item"]["saved_cents"] == 20000
+    _, took = spend.call("POST", f"/v1/goals/{gid}/saving", body={"amount": "50", "take": True})
+    assert took["item"]["saved_cents"] == 15000
+    # 取超了不能为负
+    _, took2 = spend.call("POST", f"/v1/goals/{gid}/saving", body={"amount": "999", "take": True})
+    assert took2["item"]["saved_cents"] == 0
+    _, goals = spend.call("GET", "/v1/goals")
+    assert len(goals["items"]) == 1 and goals["items"][0]["name"] == "换手机"
+    spend.call("DELETE", f"/v1/goals/{gid}")
+    _, goals = spend.call("GET", "/v1/goals")
+    assert goals["items"] == []
+    status, _ = spend.call("POST", "/v1/goals", body={"name": "", "target": "10"}, expect_ok=False)
+    assert status == 400
+
+
+def test_subscriptions_detects_recurring(spend):
+    for day in ("2026-05-05", "2026-06-05", "2026-07-05"):
+        spend.call("POST", "/v1/entries", body={"amount": "25", "note": "Netflix", "occurred_on": day})
+    spend.call("POST", "/v1/entries", body={"amount": "99", "note": "买书", "occurred_on": "2026-07-06"})
+    _, subs = spend.call("GET", "/v1/subscriptions", query={"today": "2026-07-09"})
+    notes = [it["note"] for it in subs["items"]]
+    assert "Netflix" in notes and "买书" not in notes
+    item = [it for it in subs["items"] if it["note"] == "Netflix"][0]
+    assert item["amount_cents"] == 2500 and len(item["months"]) == 3
+    assert subs["monthly_total_cents"] == 2500
+
+
+def test_export_csv(spend):
+    cat_id = spend.call("GET", "/v1/categories")[1]["items"][0]["id"]
+    spend.call("POST", "/v1/entries", body={
+        "amount": "38.5", "note": "午饭", "category_id": cat_id, "occurred_on": "2026-07-10",
+    })
+    _, data = spend.call("GET", "/v1/export", query={"month": "2026-07"})
+    assert data["filename"] == "spend-2026-07.csv"
+    text = data["csv"]
+    assert "日期,分类,备注" in text
+    assert "2026-07-10" in text and "38.50" in text and "午饭" in text

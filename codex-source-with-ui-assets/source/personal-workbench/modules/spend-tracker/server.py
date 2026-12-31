@@ -87,6 +87,14 @@ def migrate(ctx, conn):
             occurred_on TEXT NOT NULL,
             created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS spend_goals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            target_cents INTEGER NOT NULL DEFAULT 0,
+            saved_cents INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS spend_fx_cache (
             base TEXT PRIMARY KEY,
             rates_json TEXT NOT NULL,
@@ -427,6 +435,14 @@ def _summary(db, month, today):
     today_cents = 0
     if today.startswith(month):
         today_cents = daily_map.get(today, 0)
+    today_by_category = {}
+    for row in db.query(
+        "SELECT category_id, COALESCE(SUM(amount_cents),0) AS s FROM spend_entries"
+        " WHERE occurred_on=? GROUP BY category_id",
+        (today,),
+    ):
+        if row["category_id"] is not None:
+            today_by_category[str(int(row["category_id"]))] = int(row["s"] or 0)
     if today < start_s:
         days_left = days_in_month
     elif today >= end_s:
@@ -470,6 +486,7 @@ def _summary(db, month, today):
         "pct": round(total * 100 / budget_total) if budget_total > 0 else None,
         "days_left": days_left,
         "today_cents": today_cents,
+        "today_by_category": today_by_category,
         "entry_count": entry_count,
         "daily": sums_days,
         "cumulative": month_daily_cum,
@@ -849,6 +866,7 @@ def get_tile(ctx, request):
         "pct": summary["pct"],
         "days_left": summary["days_left"],
         "today_cents": summary["today_cents"],
+        "today_by_category": summary["today_by_category"],
         "entry_count": summary["entry_count"],
         "daily": summary["daily"],
         "by_category": summary["by_category"],
@@ -857,6 +875,217 @@ def get_tile(ctx, request):
         "saved_cents": summary["saved_cents"],
         "saved_count": summary["saved_count"],
     }
+
+
+# ------------------------------------------------------------------ 路由：每周复盘 / 订阅体检 / 目标 / 导出
+def _week_bounds(today):
+    cur = date.fromisoformat(today)
+    monday = cur - timedelta(days=cur.weekday())
+    return monday, monday + timedelta(days=7)
+
+
+def get_weekly(ctx, request):
+    db = _db(ctx)
+    today = _today_str(request)
+    monday, next_monday = _week_bounds(today)
+    prev_monday = monday - timedelta(days=7)
+    rows = db.query(
+        "SELECT * FROM spend_entries WHERE occurred_on>=? AND occurred_on<? ORDER BY amount_cents DESC, id DESC",
+        (monday.isoformat(), next_monday.isoformat()),
+    )
+    prev = db.query(
+        "SELECT COALESCE(SUM(amount_cents),0) AS s FROM spend_entries WHERE occurred_on>=? AND occurred_on<?",
+        (prev_monday.isoformat(), monday.isoformat()),
+    )
+    cats = {int(r["id"]): _category_out(r) for r in db.query("SELECT * FROM spend_categories")}
+    daily = {}
+    by_cat = {}
+    for row in rows:
+        cents = int(row["amount_cents"] or 0)
+        daily[row["occurred_on"]] = daily.get(row["occurred_on"], 0) + cents
+        cid = row["category_id"]
+        if cid is not None:
+            by_cat[int(cid)] = by_cat.get(int(cid), 0) + cents
+    days = []
+    for i in range(7):
+        day = (monday + timedelta(days=i)).isoformat()
+        days.append({"date": day, "cents": daily.get(day, 0), "future": day > today})
+    top = [{
+        "id": int(r["id"]),
+        "amount_cents": int(r["amount_cents"] or 0),
+        "note": r["note"] or "",
+        "occurred_on": r["occurred_on"],
+        "category_name": (cats.get(int(r["category_id"])) or {}).get("name", "未分类") if r["category_id"] is not None else "未分类",
+        "color": (cats.get(int(r["category_id"])) or {}).get("color", "#94a3b8") if r["category_id"] is not None else "#94a3b8",
+    } for r in rows[:3]]
+    by_category = []
+    for cid, spent in sorted(by_cat.items(), key=lambda kv: -kv[1]):
+        cat = cats.get(cid)
+        by_category.append({
+            "category_id": cid,
+            "name": cat["name"] if cat else "已删除分类",
+            "color": cat["color"] if cat else "#94a3b8",
+            "spent_cents": spent,
+        })
+    spent = sum(daily.values())
+    return {
+        "ok": True,
+        "start": monday.isoformat(),
+        "end": (next_monday - timedelta(days=1)).isoformat(),
+        "today": today,
+        "spent_cents": spent,
+        "prev_spent_cents": int(prev[0]["s"] or 0) if prev else 0,
+        "entry_count": len(rows),
+        "days": days,
+        "top_entries": top,
+        "by_category": by_category,
+    }
+
+
+def list_goals(ctx, request):
+    db = _db(ctx)
+    rows = db.query("SELECT * FROM spend_goals ORDER BY id")
+    return {"ok": True, "items": [{
+        "id": int(r["id"]),
+        "name": r["name"],
+        "target_cents": int(r["target_cents"] or 0),
+        "saved_cents": int(r["saved_cents"] or 0),
+    } for r in rows]}
+
+
+def create_goal(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    name = _clip(body.get("name"), 40)
+    if not name:
+        raise back_host.PluginHttpError(400, "目标名称不能为空。")
+    target = _to_cents(body.get("target"), "目标金额")
+    if target <= 0:
+        raise back_host.PluginHttpError(400, "目标金额必须大于 0。")
+    now = _now_iso()
+    with db.connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO spend_goals(name,target_cents,saved_cents,created_at,updated_at) VALUES(?,?,0,?,?)",
+            (name, target, now, now),
+        )
+        new_id = int(cur.lastrowid)
+        conn.commit()
+    return {"ok": True, "id": new_id}
+
+
+def add_goal_saving(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    goal_id = _int_param(request.params.get("goal_id"), "goal_id")
+    rows = db.query("SELECT * FROM spend_goals WHERE id=?", (goal_id,))
+    if not rows:
+        raise back_host.PluginHttpError(404, "目标不存在。")
+    amount = _to_cents(body.get("amount"), "金额")
+    if amount <= 0:
+        raise back_host.PluginHttpError(400, "金额必须大于 0。")
+    delta = -amount if body.get("take") else amount
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE spend_goals SET saved_cents=MAX(0, saved_cents+?), updated_at=? WHERE id=?",
+            (delta, _now_iso(), goal_id),
+        )
+        conn.commit()
+    row = db.query("SELECT * FROM spend_goals WHERE id=?", (goal_id,))[0]
+    return {"ok": True, "item": {
+        "id": int(row["id"]), "name": row["name"],
+        "target_cents": int(row["target_cents"] or 0),
+        "saved_cents": int(row["saved_cents"] or 0),
+    }}
+
+
+def delete_goal(ctx, request):
+    db = _db(ctx)
+    goal_id = _int_param(request.params.get("goal_id"), "goal_id")
+    with db.connect() as conn:
+        cur = conn.execute("DELETE FROM spend_goals WHERE id=?", (goal_id,))
+        conn.commit()
+    if cur.rowcount == 0:
+        raise back_host.PluginHttpError(404, "目标不存在。")
+    return {"ok": True}
+
+
+def get_subscriptions(ctx, request):
+    """订阅体检：找最近 4 个月里、同备注同金额至少出现在 2 个月里的条目。"""
+    db = _db(ctx)
+    today = _today_str(request)
+    cur = date.fromisoformat(today)
+    months = []
+    y, m = cur.year, cur.month
+    for _ in range(4):
+        months.append(f"{y:04d}-{m:02d}")
+        m -= 1
+        if m == 0:
+            y -= 1
+            m = 12
+    since = f"{months[-1]}-01"
+    rows = db.query(
+        "SELECT occurred_on, category_id, COALESCE(SUM(amount_cents),0) AS s, COUNT(*) AS n,"
+        " MIN(note) AS note FROM spend_entries WHERE occurred_on>=?"
+        " GROUP BY substr(occurred_on,1,7), category_id, note, amount_cents",
+        (since,),
+    )
+    buckets = {}
+    for row in rows:
+        key = (row["note"] or "", row["category_id"], int(row["s"] or 0))
+        month = row["occurred_on"][:7]
+        item = buckets.setdefault(key, {"note": row["note"] or "", "category_id": row["category_id"],
+                                        "amount_cents": int(row["s"] or 0), "months": set(), "last": ""})
+        item["months"].add(month)
+        item["last"] = max(item["last"], row["occurred_on"])
+    cats = {int(r["id"]): _category_out(r) for r in db.query("SELECT * FROM spend_categories")}
+    items = []
+    for key, item in buckets.items():
+        if len(item["months"]) < 2:
+            continue
+        if item["amount_cents"] <= 0:
+            continue
+        cat = cats.get(int(item["category_id"])) if item["category_id"] is not None else None
+        items.append({
+            "note": item["note"],
+            "category_id": item["category_id"],
+            "category_name": cat["name"] if cat else "未分类",
+            "color": cat["color"] if cat else "#94a3b8",
+            "amount_cents": item["amount_cents"],
+            "months": sorted(item["months"]),
+            "last_on": item["last"],
+        })
+    items.sort(key=lambda x: -x["amount_cents"])
+    monthly_total = sum(x["amount_cents"] for x in items)
+    return {"ok": True, "items": items[:8], "monthly_total_cents": monthly_total}
+
+
+def export_csv(ctx, request):
+    db = _db(ctx)
+    month = str(_query(request, "month") or "").strip()
+    params = ()
+    where = ""
+    if MONTH_RE.match(month):
+        start, nxt, _ = _month_bounds(month)
+        where = " WHERE occurred_on>=? AND occurred_on<?"
+        params = (start.isoformat(), nxt.isoformat())
+    rows = db.query(f"SELECT * FROM spend_entries{where} ORDER BY occurred_on, id", params)
+    cats = {int(r["id"]): _category_out(r) for r in db.query("SELECT * FROM spend_categories")}
+    settings = _settings(db)
+    lines = ["日期,分类,备注,金额(" + settings["currency"] + "),原币种,原币金额,汇率"]
+    for row in rows:
+        cat = cats.get(int(row["category_id"])) if row["category_id"] is not None else None
+        note = (row["note"] or "").replace('"', '""')
+        lines.append(",".join([
+            row["occurred_on"],
+            (cat["name"] if cat else "未分类").replace('"', '""'),
+            f'"{note}"' if note else "",
+            f"{int(row['amount_cents'] or 0) / 100:.2f}",
+            row["currency"] or "",
+            (f"{int(row['original_amount_cents']) / 100:.2f}" if row["original_amount_cents"] is not None else ""),
+            (f"{float(row['fx_rate']):.6f}" if row["fx_rate"] is not None else ""),
+        ]))
+    name = f"spend-{month}.csv" if month else "spend-all.csv"
+    return {"ok": True, "filename": name, "csv": "\ufeff" + "\r\n".join(lines) + "\r\n"}
 
 
 ROUTE_FUNCS = [
@@ -876,6 +1105,13 @@ ROUTE_FUNCS = [
     ("GET", "/v1/fx", get_fx),
     ("POST", "/v1/skips", create_skip),
     ("GET", "/v1/tile", get_tile),
+    ("GET", "/v1/weekly", get_weekly),
+    ("GET", "/v1/goals", list_goals),
+    ("POST", "/v1/goals", create_goal),
+    ("POST", "/v1/goals/{goal_id}/saving", add_goal_saving),
+    ("DELETE", "/v1/goals/{goal_id}", delete_goal),
+    ("GET", "/v1/subscriptions", get_subscriptions),
+    ("GET", "/v1/export", export_csv),
 ]
 
 

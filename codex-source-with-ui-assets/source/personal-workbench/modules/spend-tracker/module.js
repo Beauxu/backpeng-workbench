@@ -9,7 +9,7 @@ const CURRENCIES = [
 ];
 const SYMBOL = { CNY: '¥', USD: '$', HKD: 'HK$', EUR: '€', JPY: '¥', GBP: '£', TWD: 'NT$', KRW: '₩', SGD: 'S$', AUD: 'A$', CAD: 'C$', THB: '฿', MYR: 'RM' };
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
-const TABS = [['feed', '流水'], ['budget', '预算'], ['cats', '分类'], ['settings', '设置']];
+const TABS = [['feed', '流水'], ['budget', '预算'], ['goals', '目标'], ['cats', '分类'], ['settings', '设置']];
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 function sym(code) { return SYMBOL[code] || (code ? `${code} ` : '¥'); }
@@ -95,6 +95,9 @@ export default {
       comp: { amount: '', categoryId: null, currency: '', date: todayISO() },
       monthOnly: false,
       gate: null,
+      weekly: null,
+      subs: null,
+      goals: [],
       disposed: false,
       toastTimer: 0,
     };
@@ -134,6 +137,16 @@ export default {
         const data = await api(`/state?month=${encodeURIComponent(state.month)}&today=${todayISO()}`);
         if (state.disposed) return;
         state.data = data;
+        const today = todayISO();
+        const [weekly, goals, subs] = await Promise.all([
+          api(`/weekly?today=${today}`).catch(() => null),
+          api('/goals').catch(() => null),
+          api(`/subscriptions?today=${today}`).catch(() => null),
+        ]);
+        if (state.disposed) return;
+        state.weekly = weekly;
+        state.goals = (goals && goals.items) || [];
+        state.subs = subs;
         renderAll();
       } catch (error) {
         if (state.disposed) return;
@@ -197,17 +210,102 @@ export default {
     function renderBody() {
       if (!state.data) return;
       if (state.tab === 'budget') { els.body.innerHTML = budgetHtml(); paintDots(els.body); return; }
+      if (state.tab === 'goals') { els.body.innerHTML = goalsHtml(); paintDots(els.body); return; }
       if (state.tab === 'cats') { els.body.innerHTML = catsHtml(); paintDots(els.body); return; }
       if (state.tab === 'settings') { els.body.innerHTML = settingsHtml(); return; }
       els.body.innerHTML = feedHtml();
       paintDots(els.body);
     }
 
+    function weeklyHtml() {
+      const w = state.weekly;
+      if (!w || !state.data.settings.weekly_review_enabled) return '';
+      const cur = state.data.settings.currency;
+      const diff = w.spent_cents - w.prev_spent_cents;
+      const diffText = w.prev_spent_cents === 0 && w.spent_cents === 0
+        ? '上周也没花'
+        : `${diff >= 0 ? '比上周多' : '比上周少'} ${fmtMoney(Math.abs(diff), cur)}`;
+      const tone = diff > 0 && w.prev_spent_cents > 0 ? 'is-up' : (diff < 0 ? 'is-down' : '');
+      const cats = (w.by_category || []).slice(0, 3).map((c) => `
+        <div class="spend-wk-cat">
+          <span class="spend-dot" data-dot="${snap(c.color)}"></span>
+          <span class="spend-wk-cat-name">${snap(c.name)}</span>
+          <span class="spend-wk-cat-bar"><span data-width="${w.spent_cents > 0 ? Math.round(c.spent_cents * 100 / w.spent_cents) : 0}"></span></span>
+          <span class="spend-wk-cat-amt">${snap(fmtMoney(c.spent_cents, cur))}</span>
+        </div>`).join('');
+      const tops = (w.top_entries || []).map((e) => `
+        <li class="spend-wk-top">
+          <span class="spend-dot" data-dot="${snap(e.color)}"></span>
+          <span class="spend-wk-top-name">${snap(e.note || e.category_name)}</span>
+          <span class="spend-wk-top-amt">${snap(fmtMoney(e.amount_cents, cur))}</span>
+        </li>`).join('');
+      return `<section class="spend-weekly">
+        <div class="spend-weekly-head">
+          <span class="spend-weekly-title">本周复盘 ${snap(w.start.slice(5))} ~ ${snap(w.end.slice(5))}</span>
+          <span class="spend-weekly-diff ${tone}">${snap(diffText)}</span>
+        </div>
+        <div class="spend-weekly-main">${snap(fmtMoney(w.spent_cents, cur))}<span>${w.entry_count} 笔</span></div>
+        ${cats ? `<div class="spend-wk-cats">${cats}</div>` : ''}
+        ${tops ? `<ul class="spend-wk-tops"><span class="spend-weekly-sub">本周最大三笔</span>${tops}</ul>` : ''}
+      </section>`;
+    }
+
+    function subsHtml() {
+      const sub = state.subs;
+      if (!sub || !sub.items || !sub.items.length) return '';
+      const cur = state.data.settings.currency;
+      const rows = sub.items.map((it) => `
+        <li class="spend-sub-row">
+          <span class="spend-dot" data-dot="${snap(it.color)}"></span>
+          <span class="spend-sub-name">${snap(it.note || it.category_name)}</span>
+          <span class="spend-sub-meta">近 ${it.months.length} 个月都在扣 · 最近 ${snap(it.last_on.slice(5))}</span>
+          <span class="spend-sub-amt">${snap(fmtMoney(it.amount_cents, cur))}/月</span>
+        </li>`).join('');
+      return `<section class="spend-subs">
+        <h4 class="spend-set-title">订阅体检</h4>
+        <p class="spend-hint">这几项每月都在花，合计 ${snap(fmtMoney(sub.monthly_total_cents, cur))} / 月，不常用就可以去退订。</p>
+        <ul class="spend-sub-list">${rows}</ul>
+      </section>`;
+    }
+
+    function goalsHtml() {
+      const cur = state.data.settings.currency;
+      const list = state.goals || [];
+      const rows = list.map((g) => {
+        const p = g.target_cents > 0 ? Math.min(100, pctOf(g.saved_cents, g.target_cents)) : 0;
+        return `<div class="spend-goal">
+          <div class="spend-goal-head">
+            <span class="spend-goal-name">${snap(g.name)}</span>
+            <span class="spend-goal-pct">${p}%</span>
+          </div>
+          <div class="spend-env-bar"><span class="spend-env-fill ${p >= 100 ? '' : 'is-warn'}" data-width="${p}"></span></div>
+          <div class="spend-goal-meta">
+            <span>已存 ${snap(fmtMoney(g.saved_cents, cur))} / ${snap(fmtMoney(g.target_cents, cur))}</span>
+            <span class="spend-goal-actions">
+              <input class="spend-goal-input" type="text" inputmode="decimal" data-goal-amount="${g.id}" placeholder="金额">
+              <button class="spend-mini-btn" type="button" data-goal-save="${g.id}">存</button>
+              <button class="spend-mini-btn" type="button" data-goal-take="${g.id}">取</button>
+              <button class="spend-mini-btn is-danger" type="button" data-goal-del="${g.id}">删</button>
+            </span>
+          </div>
+        </div>`;
+      }).join('');
+      return `<div class="spend-goals">
+        <div class="spend-goal-list">${rows || '<div class="spend-empty"><strong>还没有攒钱目标</strong><span>比如「换手机 5000」，每省下一笔就往里存一笔。</span></div>'}</div>
+        <div class="spend-goal-add">
+          <input class="spend-cat-new" type="text" maxlength="40" data-goal-name placeholder="目标名称，比如 换手机">
+          <input class="spend-goal-target" type="text" inputmode="decimal" data-goal-target placeholder="目标金额">
+          <button class="spend-primary-btn" type="button" data-goal-add>添加目标</button>
+        </div>
+        <p class="spend-hint">和「算了，省下」配合用：每次没花的钱就存进来，进度条会往前走。</p>
+      </div>`;
+    }
+
     function feedHtml() {
       const { entries, settings } = state.data;
       const cur = settings.currency;
       if (!entries.length) {
-        return `<div class="spend-empty"><strong>本月还没有记录</strong><span>点右上角「＋ 记一笔」，金额和备注可以写在一起：38 午饭。</span></div>`;
+        return `${weeklyHtml()}<div class="spend-empty"><strong>本月还没有记录</strong><span>点右上角「＋ 记一笔」，金额和备注可以写在一起：38 午饭。</span></div>`;
       }
       const groups = new Map();
       entries.forEach((e) => {
@@ -238,7 +336,7 @@ export default {
           <ul class="spend-rows">${rows}</ul>
         </section>`);
       });
-      return `<div class="spend-feed">${blocks.join('')}</div>`;
+      return `<div class="spend-feed">${weeklyHtml()}${blocks.join('')}</div>`;
     }
 
     function envRow(catId, name, color, spent, limit, overridden) {
@@ -277,6 +375,7 @@ export default {
         </label>
         <div class="spend-envs">${rows.join('')}</div>
         <p class="spend-hint">留空表示不设该分类预算；预算默认按月套用模板。</p>
+        ${subsHtml()}
       </div>`;
     }
 
@@ -320,15 +419,22 @@ export default {
             <label class="spend-field"><span>单笔超过</span><input type="text" inputmode="decimal" data-setting-threshold="gate_single" value="${s.gate_single_cents > 0 ? snap(limitText(s.gate_single_cents)) : ''}" placeholder="200"></label>
             <span class="spend-hint">超过就弹确认，可以选「算了，省下」——省下的会单独统计。</span>
           </div>
-          ${toggle('gate_daily_enabled', '某分类当日累计提醒（下一版启用）', s.gate_daily_enabled && false)}
+          ${toggle('gate_daily_enabled', '某分类当日累计超过阈值也提醒', s.gate_daily_enabled)}
           <div class="spend-set-row">
             <label class="spend-field"><span>当日累计超过</span><input type="text" inputmode="decimal" data-setting-threshold="gate_daily" value="${s.gate_daily_cents > 0 ? snap(limitText(s.gate_daily_cents)) : ''}" placeholder="500"></label>
           </div>
         </section>
         <section class="spend-set">
+          <h4 class="spend-set-title">数据</h4>
+          <div class="spend-set-row">
+            <button class="spend-mini-btn" type="button" data-spend-export>导出本月 CSV</button>
+            <span class="spend-hint">导出的金额是主币种（${snap(s.currency)}），同时附带原币与汇率列。</span>
+          </div>
+        </section>
+        <section class="spend-set">
           <h4 class="spend-set-title">习惯激励</h4>
           ${toggle('streak_enabled', '显示连续记账 / 无支出日', s.streak_enabled)}
-          ${toggle('weekly_review_enabled', '每周复盘卡（下一版启用）', s.weekly_review_enabled && false)}
+          ${toggle('weekly_review_enabled', '每周复盘卡', s.weekly_review_enabled)}
         </section>
       </div>`;
     }
@@ -407,6 +513,15 @@ export default {
         openGate({ amount: parsed.amount, note: parsed.note, categoryId: state.comp.categoryId, currency: cur, date: state.comp.date || todayISO() });
         return;
       }
+      if (s.gate_daily_enabled && cur === s.currency && s.gate_daily_cents > 0 && Number(parsed.amount) > 0) {
+        const catId = state.comp.categoryId;
+        const todayMap = state.data.summary.today_by_category || {};
+        const prev = catId ? Number(todayMap[String(catId)] || 0) : Number(state.data.summary.today_cents || 0);
+        if (prev + cents > s.gate_daily_cents) {
+          openGate({ amount: parsed.amount, note: parsed.note, categoryId: state.comp.categoryId, currency: cur, date: state.comp.date || todayISO(), reason: 'daily', prevCents: prev });
+          return;
+        }
+      }
       await postEntry({ amount: parsed.amount, note: parsed.note, categoryId: state.comp.categoryId, currency: cur, date: state.comp.date || todayISO() });
     }
 
@@ -416,9 +531,13 @@ export default {
       const cents = Math.round(Number(p.amount) * 100);
       const after = sum.spent_cents + cents;
       const over = sum.budget_cents > 0 && after > sum.budget_cents;
+      const cat = p.categoryId ? catOf(p.categoryId) : null;
+      const dailyLine = p.reason === 'daily'
+        ? `${snap(cat ? cat.name : '今天')}今天已经花了 ${snap(fmtMoney(p.prevCents || 0, s.currency))}，再记这笔就超过日累计线 ${snap(fmtMoney(s.gate_daily_cents, s.currency))}。`
+        : `${snap(fmtMoney(cents, s.currency))} 超过了你设的提醒线 ${snap(fmtMoney(s.gate_single_cents, s.currency))}。`;
       els.gate.innerHTML = `<div class="spend-gate-body">
         <h3 class="spend-gate-title">这笔要不要再想想？</h3>
-        <p class="spend-gate-text">${snap(fmtMoney(cents, s.currency))} 超过了你设的提醒线 ${snap(fmtMoney(s.gate_single_cents, s.currency))}。${over ? '记下就超预算了。' : (sum.budget_cents > 0 ? `记下后本月还剩 ${snap(fmtMoney(sum.budget_cents - after, s.currency))}。` : '')}</p>
+        <p class="spend-gate-text">${dailyLine}${over ? '记下就超预算了。' : (sum.budget_cents > 0 ? `记下后本月还剩 ${snap(fmtMoney(sum.budget_cents - after, s.currency))}。` : '')}</p>
         <div class="spend-gate-actions">
           <button class="spend-ghost-btn" type="button" data-gate-cancel>取消</button>
           <button class="spend-primary-btn is-soft" type="button" data-gate-skip>算了，省下</button>
@@ -536,6 +655,57 @@ export default {
         return;
       }
 
+      if (hit('[data-goal-add]')) {
+        const nameInput = root.querySelector('[data-goal-name]');
+        const targetInput = root.querySelector('[data-goal-target]');
+        const name = nameInput ? nameInput.value.trim() : '';
+        const target = targetInput ? targetInput.value.trim() : '';
+        if (!name) { toast('先填目标名称', true); return; }
+        try {
+          await api('/goals', 'POST', { name, target });
+          await load();
+          toast('目标已添加');
+        } catch (error) { toast(error.message || '添加失败', true); }
+        return;
+      }
+      const gSave = hit('[data-goal-save]');
+      const gTake = hit('[data-goal-take]');
+      if (gSave || gTake) {
+        const id = Number((gSave || gTake).getAttribute(gSave ? 'data-goal-save' : 'data-goal-take'));
+        const input = root.querySelector(`[data-goal-amount="${id}"]`);
+        const amount = input ? input.value.trim() : '';
+        if (!amount) { toast('先填金额', true); return; }
+        try {
+          await api(`/goals/${id}/saving`, 'POST', { amount, take: Boolean(gTake) });
+          await load();
+        } catch (error) { toast(error.message || '操作失败', true); }
+        return;
+      }
+      const gDel = hit('[data-goal-del]');
+      if (gDel) {
+        try {
+          await api(`/goals/${Number(gDel.getAttribute('data-goal-del'))}`, 'DELETE');
+          await load();
+          toast('目标已删除');
+        } catch (error) { toast(error.message || '删除失败', true); }
+        return;
+      }
+      if (hit('[data-spend-export]')) {
+        try {
+          const data = await api(`/export?month=${encodeURIComponent(state.month)}`);
+          const blob = new Blob([data.csv], { type: 'text/csv;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = data.filename || 'spend.csv';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+          toast('已导出');
+        } catch (error) { toast(error.message || '导出失败', true); }
+        return;
+      }
       if (hit('[data-gate-cancel]')) { closeGate(); return; }
       if (hit('[data-gate-confirm]')) {
         const p = state.gate;
