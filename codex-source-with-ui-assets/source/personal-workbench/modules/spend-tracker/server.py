@@ -855,8 +855,10 @@ def get_tile(ctx, request):
     today = _today_str(request)
     summary = _summary(db, month, today)
     settings = _settings(db)
+    first = db.query("SELECT MIN(occurred_on) AS d FROM spend_entries")
     return {
         "ok": True,
+        "first_entry_on": (first[0]["d"] if first and first[0]["d"] else None),
         "month": summary["month"],
         "today": summary["today"],
         "currency": settings["currency"],

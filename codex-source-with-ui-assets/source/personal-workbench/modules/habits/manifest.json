@@ -1,7 +1,7 @@
 {
   "id": "habits",
   "name": "习惯",
-  "version": "2.1.4",
+  "version": "2.2.0",
   "description": "打卡、连续天数、热力图，可自由组合显示块",
   "category": "效率",
   "kind": "card",
@@ -71,6 +71,17 @@
         "streak",
         "heatmap"
       ]
+    },
+    {
+      "key": "spendSource",
+      "type": "select",
+      "label": "数据来源",
+      "options": [
+        "手动打卡",
+        "花销-今天记了账",
+        "花销-今天无支出"
+      ],
+      "default": "手动打卡"
     }
   ],
   "views": [

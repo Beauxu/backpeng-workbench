@@ -53,6 +53,8 @@ export default {
     let payload = null;
     let editing = false;
     const settings = ctx.settings || {};
+    const SPEND_SOURCE_MAP = { '花销-今天记了账': 'recorded', '花销-今天无支出': 'nospend' };
+    const spendSource = SPEND_SOURCE_MAP[settings.spendSource] || '';
     const order = Array.isArray(settings.blockOrder) && settings.blockOrder.length ? settings.blockOrder : ['checkin', 'streak', 'heatmap'];
     const views = new Set(Array.isArray(settings.views) ? settings.views : order);
     const blocksHost = root.querySelector('[data-habit-blocks]');
@@ -81,9 +83,9 @@ export default {
             ${editing ? '<button class="habit-drag-handle" type="button" data-habit-drag aria-label="拖动调整顺序">⠿</button>' : ''}
           </div>
           <div class="habit-checkin-row">
-            <button class="habit-check-button ${doneToday ? 'is-done' : ''}" type="button" data-habit-check ${isScheduled(today, settings.schedule) ? '' : 'disabled'}>
+            <button class="habit-check-button ${doneToday ? 'is-done' : ''}" type="button" data-habit-check ${(isScheduled(today, settings.schedule) && !spendSource) ? '' : 'disabled'}>
               <span class="habit-check-mark">${doneToday ? '✓' : '＋'}</span>
-              <span>${isScheduled(today, settings.schedule) ? (doneToday ? '已完成，点击撤销' : '完成今天的习惯') : '今天休息'}</span>
+              <span>${spendSource ? (isScheduled(today, settings.schedule) ? (doneToday ? '花销条件已满足' : (spendSource === 'recorded' ? '今天还没记账' : '今天已经花钱了')) : '今天休息') : (isScheduled(today, settings.schedule) ? (doneToday ? '已完成，点击撤销' : '完成今天的习惯') : '今天休息')}</span>
             </button>
             <div class="habit-week-dots" aria-label="最近七天">
               ${week.map((date) => {
@@ -141,7 +143,7 @@ export default {
       }
       root.querySelector('[data-habit-today]').hidden = Number(payload.logs?.[todayKey]?.value) !== 1;
       root.querySelector('[data-habit-title]').textContent = settings.habitName || '新习惯';
-      root.querySelector('[data-habit-sub]').textContent = scheduleLabel(settings.schedule);
+      root.querySelector('[data-habit-sub]').textContent = scheduleLabel(settings.schedule) + (spendSource ? (spendSource === 'recorded' ? ' · 来自花销记账' : ' · 来自花销无支出') : '');
       if (!visible.length) {
         blocksHost.innerHTML = '<p class="module-empty">还没有显示块。打开设置，勾选今日打卡、连续天数或热力图。</p>';
         return;
@@ -149,9 +151,71 @@ export default {
       blocksHost.innerHTML = visible.map(blockHtml).join('');
     }
 
+    function isoDateOf(date) {
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    }
+
+    function deriveStats(logs) {
+      const keys = Object.keys(logs).sort();
+      const start = keys.length ? parseDate(keys[0]) : new Date(today);
+      let best = 0;
+      let run = 0;
+      let scheduled30 = 0;
+      let done30 = 0;
+      const thirty = new Date(today);
+      thirty.setDate(thirty.getDate() - 29);
+      const cur = new Date(start);
+      while (cur <= today) {
+        if (isScheduled(cur, settings.schedule)) {
+          const done = Number(logs[isoDateOf(cur)]?.value) === 1;
+          run = done ? run + 1 : 0;
+          if (run > best) best = run;
+          if (cur >= thirty) { scheduled30 += 1; if (done) done30 += 1; }
+        }
+        cur.setDate(cur.getDate() + 1);
+      }
+      let current = 0;
+      const back = new Date(today);
+      while (back >= start) {
+        if (isScheduled(back, settings.schedule)) {
+          if (Number(logs[isoDateOf(back)]?.value) === 1) current += 1; else break;
+        }
+        back.setDate(back.getDate() - 1);
+      }
+      return { current, best, rate30: scheduled30 ? Math.round((done30 * 100) / scheduled30) : 0 };
+    }
+
+    async function applySpendSource() {
+      const logs = { ...(payload?.logs || {}) };
+      const months = new Set();
+      const base = new Date(today);
+      for (let i = 0; i < 90; i += 1) {
+        const d = new Date(base);
+        d.setDate(base.getDate() - i);
+        months.add(isoDateOf(d).slice(0, 7));
+      }
+      const dayMap = new Map();
+      let firstOn = '';
+      await Promise.all([...months].map(async (month) => {
+        try {
+          const tile = await ctx.api(`/api/plugins/spend-tracker/v1/tile?month=${month}&today=${todayKey}`);
+          if (tile.first_entry_on && (!firstOn || tile.first_entry_on < firstOn)) firstOn = tile.first_entry_on;
+          (tile.daily || []).forEach((item) => dayMap.set(item.date, Number(item.cents) || 0));
+        } catch (_) { /* 没装花销模块就当成没花 */ }
+      }));
+      dayMap.forEach((cents, date) => {
+        if (date > todayKey) return;
+        // 「无支出」只在有记账历史之后才算，不能把没数据的老日子也算成省钱
+        const done = spendSource === 'recorded' ? cents > 0 : (cents === 0 && (!firstOn || date >= firstOn));
+        logs[date] = { value: done ? 1 : 0 };
+      });
+      payload = { ...payload, logs, stats: deriveStats(logs) };
+    }
+
     async function load() {
       try {
         payload = await ctx.api(endpoint);
+        if (spendSource) await applySpendSource();
         if (!disposed) renderBlocks();
       } catch (error) {
         if (!disposed) blocksHost.innerHTML = `<p class="module-empty">${ctx.escape(error.message || '读取失败')}</p>`;
@@ -159,7 +223,7 @@ export default {
     }
 
     async function toggleToday() {
-      if (!payload) return;
+      if (!payload || spendSource) return;
       const done = Number(payload.logs?.[todayKey]?.value) === 1;
       try {
         payload = await ctx.api(`${endpoint}/check`, 'POST', { date: todayKey, value: done ? 0 : 1 });
