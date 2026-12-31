@@ -178,14 +178,18 @@ export default {
       heat: root.querySelector('[data-ov-heat]'),
       foot: root.querySelector('[data-ov-foot]'),
     };
-    const state = { month: currentMonth(), data: null, disposed: false };
+    const state = { month: currentMonth(), data: null, linked: null, disposed: false };
     const snap = (v) => ctx.escape(v == null ? '' : v);
 
     async function load() {
       try {
-        const data = await ctx.api(`${API}/tile?month=${encodeURIComponent(state.month)}&today=${todayISO()}`);
+        const [data, linked] = await Promise.all([
+          ctx.api(`${API}/tile?month=${encodeURIComponent(state.month)}&today=${todayISO()}`),
+          ctx.api(`${API}/linked`).catch(() => null),
+        ]);
         if (state.disposed) return;
         state.data = data;
+        state.linked = linked;
         render();
       } catch (error) {
         if (state.disposed) return;
@@ -231,6 +235,8 @@ export default {
       if (d.streak_days > 0) chips.push(`<span class="spend-ov-chip">连续记账 <b>${d.streak_days}</b> 天</span>`);
       if (d.no_spend_days > 0) chips.push(`<span class="spend-ov-chip">无支出日 <b>${d.no_spend_days}</b> 天</span>`);
       if (d.saved_cents > 0) chips.push(`<span class="spend-ov-chip is-good">拦下 <b>${d.saved_count}</b> 次 · 省下 <b>${snap(fmtMoney(d.saved_cents, cur))}</b></span>`);
+      const linked = state.linked;
+      if (linked && linked.accounts > 0) chips.push(`<span class="spend-ov-chip">资产账户 <b>${linked.accounts}</b> 个 · 合计 <b>${snap(fmtMoney(linked.assets_cents, linked.base || cur))}</b></span>`);
       if (!chips.length) chips.push('<span class="spend-ov-chip is-muted">记一笔就会出现在这里</span>');
       els.foot.innerHTML = chips.join('');
     }

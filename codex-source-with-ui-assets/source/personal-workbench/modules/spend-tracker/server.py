@@ -1088,6 +1088,59 @@ def export_csv(ctx, request):
     return {"ok": True, "filename": name, "csv": "\ufeff" + "\r\n".join(lines) + "\r\n"}
 
 
+def get_linked(ctx, request):
+    """与资产总览（finance-assets）联动：汇总各身份里资产卡片的账户合计（只读、不写）。"""
+    db = _db(ctx)
+    rows = db.query("SELECT value FROM app_settings WHERE key LIKE 'canvas:%'")
+    instances = set()
+    for row in rows:
+        try:
+            layout = json.loads(row["value"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        for item in (layout.get("instances") or []):
+            if isinstance(item, dict) and item.get("type_id") == "identity.finance-assets":
+                instances.add(str(item.get("instance_id") or ""))
+    total = 0
+    accounts = 0
+    foreign = 0
+    bases = set()
+    if instances:
+        tables = {r["name"] for r in db.query("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "module_data" in tables:
+            marks = ",".join("?" for _ in instances)
+            for row in db.query(
+                f"SELECT data FROM module_data WHERE instance_id IN ({marks})",
+                tuple(instances),
+            ):
+                try:
+                    data = json.loads(row["data"] or "{}")
+                except (TypeError, ValueError):
+                    continue
+                base = str(data.get("base") or "CNY").upper()
+                bases.add(base)
+                for acc in (data.get("accounts") or []):
+                    if not isinstance(acc, dict):
+                        continue
+                    currency = str(acc.get("currency") or base).upper()
+                    try:
+                        amount = float(acc.get("amount") or 0)
+                    except (TypeError, ValueError):
+                        amount = 0.0
+                    if currency != base:
+                        foreign += 1
+                        continue
+                    total += int(round(amount * 100))
+                    accounts += 1
+    return {
+        "ok": True,
+        "assets_cents": total,
+        "accounts": accounts,
+        "foreign_skipped": foreign,
+        "base": sorted(bases)[0] if bases else None,
+    }
+
+
 ROUTE_FUNCS = [
     ("GET", "/v1/state", get_state),
     ("GET", "/v1/entries", list_entries),
@@ -1112,6 +1165,7 @@ ROUTE_FUNCS = [
     ("DELETE", "/v1/goals/{goal_id}", delete_goal),
     ("GET", "/v1/subscriptions", get_subscriptions),
     ("GET", "/v1/export", export_csv),
+    ("GET", "/v1/linked", get_linked),
 ]
 
 

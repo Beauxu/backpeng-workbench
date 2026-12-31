@@ -312,3 +312,31 @@ def test_export_csv(spend):
     text = data["csv"]
     assert "日期,分类,备注" in text
     assert "2026-07-10" in text and "38.50" in text and "午饭" in text
+
+
+def test_linked_assets_from_finance_assets(spend):
+    with spend.connect() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT)")
+        conn.execute("CREATE TABLE IF NOT EXISTS module_data(instance_id TEXT PRIMARY KEY, identity_id INTEGER, data TEXT, updated_at TEXT)")
+        layout = {"instances": [{"instance_id": "w_fa_1", "type_id": "identity.finance-assets"}]}
+        conn.execute("INSERT OR REPLACE INTO app_settings(key,value) VALUES('canvas:identity:1', ?)", (json.dumps(layout),))
+        data = {"base": "CNY", "accounts": [
+            {"id": "a", "name": "招行", "currency": "CNY", "amount": 12345.67},
+            {"id": "b", "name": "美元账户", "currency": "USD", "amount": 100},
+        ]}
+        conn.execute(
+            "INSERT OR REPLACE INTO module_data(instance_id, identity_id, data, updated_at) VALUES('w_fa_1', 1, ?, '2026-07-10T00:00:00Z')",
+            (json.dumps(data),),
+        )
+    _, linked = spend.call("GET", "/v1/linked")
+    assert linked["accounts"] == 1
+    assert linked["assets_cents"] == 1234567
+    assert linked["foreign_skipped"] == 1
+    assert linked["base"] == "CNY"
+
+    # 没有任何资产卡片时也不炸
+    with spend.connect() as conn:
+        conn.execute("DELETE FROM app_settings")
+        conn.execute("DELETE FROM module_data")
+    _, empty = spend.call("GET", "/v1/linked")
+    assert empty["accounts"] == 0 and empty["assets_cents"] == 0
