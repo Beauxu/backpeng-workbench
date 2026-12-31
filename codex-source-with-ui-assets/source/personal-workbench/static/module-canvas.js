@@ -1,11 +1,11 @@
 import { applyModuleConfigStyles, normalizeModuleConfig } from '/layout.js';
 import { openModuleSettingsDialog } from '/module-settings.js';
-import backKernel from '/back-core.js?v=20261223b';
+import backKernel from '/back-core.js?v=20261224a';
 
 const MODULE_STYLE_CACHE = new Set();
 // 模块清单的 entry/style 已由后端带上 manifest 版本号（?v=<version>），内容变了 URL 就变。
 // 这里只对“裸”URL（画布文件自身等）追加一次应用版本，且绝不重复追加。
-const ASSET_VERSION = '20261223b';
+const ASSET_VERSION = '20261224a';
 const withVersion = url => (url.includes('?v=') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${ASSET_VERSION}`);
 
 function clone(value) {
@@ -109,6 +109,8 @@ const MC_ICONS = {
   calculator: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 10h.01"/><path d="M12 10h.01"/><path d="M16 10h.01"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h4"/>',
   rolling: '<path d="M3 17l5-5 3 3 4-7 6 4"/><path d="M3 21h18"/><path d="M16 8h5v5"/>',
   video: '<rect x="2" y="5" width="14" height="14" rx="2"/><path d="m22 8-6 4 6 4V8z"/>',
+  spend: '<path d="M19 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3"/><path d="M3 7v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H5"/><circle cx="16.5" cy="14.5" r="1.2" fill="currentColor"/>',
+  spendOverview: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18"/><path d="m7 17 3-3 2 2 4-5"/>',
 };
 function mcIcon(name) {
   const body = MC_ICONS[name] || MC_ICONS.identity;

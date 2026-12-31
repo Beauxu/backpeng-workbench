@@ -1,0 +1,638 @@
+// 花销管家（身份面）：右上角记一笔 + 流水 + 预算信封 + 分类 + 设置。
+// 数据全局一份（不按身份隔离），所有金额以「分」存。
+const API = '/api/plugins/spend-tracker/v1';
+
+const CURRENCIES = [
+  ['CNY', '人民币 ¥'], ['USD', '美元 $'], ['HKD', '港币 HK$'], ['EUR', '欧元 €'],
+  ['JPY', '日元 ¥'], ['GBP', '英镑 £'], ['TWD', '新台币 NT$'], ['KRW', '韩元 ₩'],
+  ['SGD', '新加坡元 S$'], ['AUD', '澳元 A$'], ['CAD', '加元 C$'], ['THB', '泰铢 ฿'], ['MYR', '马币 RM'],
+];
+const SYMBOL = { CNY: '¥', USD: '$', HKD: 'HK$', EUR: '€', JPY: '¥', GBP: '£', TWD: 'NT$', KRW: '₩', SGD: 'S$', AUD: 'A$', CAD: 'C$', THB: '฿', MYR: 'RM' };
+const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
+const TABS = [['feed', '流水'], ['budget', '预算'], ['cats', '分类'], ['settings', '设置']];
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+function sym(code) { return SYMBOL[code] || (code ? `${code} ` : '¥'); }
+function todayISO() { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+function currentMonth() { return todayISO().slice(0, 7); }
+function monthLabel(ym) { const [y, m] = String(ym).split('-'); return `${y} 年 ${Number(m)} 月`; }
+function shiftMonth(ym, delta) {
+  const [y, m] = String(ym).split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+}
+function fmtMoney(cents, code, withSymbol = true) {
+  const v = Number(cents || 0) / 100;
+  const text = v.toLocaleString('zh-CN', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
+  return withSymbol ? `${sym(code)}${text}` : text;
+}
+function limitText(cents) {
+  const v = Number(cents || 0) / 100;
+  return Number.isInteger(v) ? String(v) : v.toFixed(2);
+}
+function pctOf(part, total) { if (!total || total <= 0) return 0; return Math.round((part * 100) / total); }
+function dayLabel(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  return `${m} 月 ${d} 日 周${WEEKDAY[date.getDay()]}`;
+}
+function parseQuick(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const m = text.match(/^([0-9]+(?:\.[0-9]{1,2})?)\s*(.*)$/);
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (!(num > 0)) return null;
+  return { amount: m[1], note: (m[2] || '').trim() };
+}
+
+export default {
+  id: 'spend-tracker',
+  apiVersion: 3,
+
+  render(ctx) {
+    const settings = ctx.settings || {};
+    const article = document.createElement('article');
+    article.className = 'module-card spend-card';
+    article.innerHTML = `
+      <div class="module-card-head spend-head">
+        <div class="spend-head-main">
+          <h3 class="module-card-title">${ctx.escape(ctx.config?.label || settings.title || '花销管家')}</h3>
+          <p class="module-card-sub" data-spend-sub>读取中…</p>
+        </div>
+        <div class="spend-head-actions">
+          <button class="spend-ghost-btn" type="button" data-spend-month="-1" aria-label="上个月">‹</button>
+          <span class="spend-month" data-spend-month-label>—</span>
+          <button class="spend-ghost-btn" type="button" data-spend-month="1" aria-label="下个月">›</button>
+          <button class="spend-add-btn" type="button" data-spend-add>＋ 记一笔</button>
+        </div>
+      </div>
+      <div class="spend-composer-host" data-spend-composer hidden></div>
+      <div class="spend-hero" data-spend-hero></div>
+      <div class="spend-tabs" role="tablist" data-spend-tabs></div>
+      <div class="spend-body" data-spend-body><p class="module-empty">读取中…</p></div>
+      <div class="spend-toast" data-spend-toast hidden></div>
+      <dialog class="spend-gate" data-spend-gate></dialog>`;
+    return article;
+  },
+
+  mount(root, ctx) {
+    const els = {
+      sub: root.querySelector('[data-spend-sub]'),
+      month: root.querySelector('[data-spend-month-label]'),
+      composer: root.querySelector('[data-spend-composer]'),
+      hero: root.querySelector('[data-spend-hero]'),
+      tabs: root.querySelector('[data-spend-tabs]'),
+      body: root.querySelector('[data-spend-body]'),
+      toast: root.querySelector('[data-spend-toast]'),
+      gate: root.querySelector('[data-spend-gate]'),
+    };
+    const state = {
+      month: currentMonth(),
+      tab: 'feed',
+      data: null,
+      composerOpen: false,
+      comp: { amount: '', categoryId: null, currency: '', date: todayISO() },
+      monthOnly: false,
+      gate: null,
+      disposed: false,
+      toastTimer: 0,
+    };
+
+    const api = (path, method = 'GET', body) => ctx.api(`${API}${path}`, method, body);
+    const snap = (v) => ctx.escape(v == null ? '' : v);
+
+    function toast(text, isError) {
+      els.toast.textContent = text;
+      els.toast.classList.toggle('is-error', Boolean(isError));
+      els.toast.hidden = false;
+      els.toast.classList.add('is-show');
+      window.clearTimeout(state.toastTimer);
+      state.toastTimer = window.setTimeout(() => {
+        els.toast.classList.remove('is-show');
+        els.toast.hidden = true;
+      }, 2200);
+    }
+
+    function paintDots(scope) {
+      scope.querySelectorAll('[data-dot]').forEach((el) => {
+        el.style.setProperty('background', el.getAttribute('data-dot'));
+      });
+      scope.querySelectorAll('[data-width]').forEach((el) => {
+        const value = Number(el.getAttribute('data-width'));
+        el.style.setProperty('width', `${Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0}%`);
+      });
+    }
+
+    function catOf(id) {
+      const list = (state.data && state.data.categories) || [];
+      return list.find((c) => Number(c.id) === Number(id)) || null;
+    }
+
+    async function load() {
+      try {
+        const data = await api(`/state?month=${encodeURIComponent(state.month)}&today=${todayISO()}`);
+        if (state.disposed) return;
+        state.data = data;
+        renderAll();
+      } catch (error) {
+        if (state.disposed) return;
+        els.sub.textContent = '读取失败';
+        els.body.innerHTML = `<p class="module-empty">${snap(error.message || '读取失败')}</p>`;
+      }
+    }
+
+    function renderAll() {
+      if (!state.data) return;
+      const { summary } = state.data;
+      els.month.textContent = monthLabel(state.month);
+      els.sub.textContent = `${monthLabel(state.month)} · 已记 ${summary.entry_count} 笔 · 今日 ${fmtMoney(summary.today_cents, state.data.settings.currency)}`;
+      renderHero();
+      renderTabs();
+      renderBody();
+      renderComposer();
+    }
+
+    function toneOf(total, budget) {
+      if (!budget || budget <= 0) return 'none';
+      if (total > budget) return 'over';
+      if (pctOf(total, budget) >= 75) return 'warn';
+      return 'ok';
+    }
+
+    function renderHero() {
+      const { summary, settings } = state.data;
+      const cur = settings.currency;
+      const total = summary.spent_cents;
+      const budget = summary.budget_cents;
+      const tone = toneOf(total, budget);
+      const left = summary.left_cents;
+      let pill = '未设预算';
+      if (tone === 'over') pill = `超支 ${fmtMoney(Math.abs(left || 0), cur)}`;
+      else if (tone === 'ok' || tone === 'warn') pill = `还剩 ${fmtMoney(left || 0, cur)}`;
+      const dailyOk = budget > 0 && summary.days_left > 0 && (left || 0) > 0 ? Math.floor((left || 0) / summary.days_left) : null;
+      els.hero.innerHTML = `
+        <div class="spend-hero-top">
+          <div class="spend-amount">
+            <span class="spend-amount-cur">${snap(sym(cur))}</span>
+            <strong>${snap(fmtMoney(total, cur, false))}</strong>
+            ${budget > 0 ? `<span class="spend-amount-of">/ ${snap(fmtMoney(budget, cur))}</span>` : ''}
+          </div>
+          <span class="spend-pill is-${tone}">${snap(pill)}</span>
+        </div>
+        ${budget > 0 ? `<div class="spend-bar"><span class="spend-bar-fill is-${tone}" data-width="${Math.min(100, summary.pct || 0)}"></span></div>` : ''}
+        <div class="spend-hero-meta">
+          <span>${summary.days_left > 0 ? `本月还有 ${summary.days_left} 天` : '本月已结束'}</span>
+          ${dailyOk !== null ? `<span>日均可用 ${snap(fmtMoney(dailyOk, cur))}</span>` : ''}
+          ${summary.by_category.length ? `<span>${summary.entry_count} 笔</span>` : ''}
+        </div>`;
+      paintDots(els.hero);
+    }
+
+    function renderTabs() {
+      els.tabs.innerHTML = TABS.map(([key, label]) => `
+        <button type="button" role="tab" class="spend-tab ${state.tab === key ? 'is-active' : ''}" data-spend-tab="${key}" aria-selected="${state.tab === key}">${snap(label)}</button>`).join('');
+    }
+
+    function renderBody() {
+      if (!state.data) return;
+      if (state.tab === 'budget') { els.body.innerHTML = budgetHtml(); paintDots(els.body); return; }
+      if (state.tab === 'cats') { els.body.innerHTML = catsHtml(); paintDots(els.body); return; }
+      if (state.tab === 'settings') { els.body.innerHTML = settingsHtml(); return; }
+      els.body.innerHTML = feedHtml();
+      paintDots(els.body);
+    }
+
+    function feedHtml() {
+      const { entries, settings } = state.data;
+      const cur = settings.currency;
+      if (!entries.length) {
+        return `<div class="spend-empty"><strong>本月还没有记录</strong><span>点右上角「＋ 记一笔」，金额和备注可以写在一起：38 午饭。</span></div>`;
+      }
+      const groups = new Map();
+      entries.forEach((e) => {
+        if (!groups.has(e.occurred_on)) groups.set(e.occurred_on, []);
+        groups.get(e.occurred_on).push(e);
+      });
+      const blocks = [];
+      groups.forEach((list, day) => {
+        const sum = list.reduce((acc, e) => acc + e.amount_cents, 0);
+        const rows = list.map((e) => {
+          const cat = catOf(e.category_id);
+          const color = cat ? cat.color : '#94a3b8';
+          const name = cat ? cat.name : '未分类';
+          const foreign = e.currency && e.currency !== cur && e.original_amount_cents
+            ? `<span class="spend-row-orig">${snap(fmtMoney(e.original_amount_cents, e.currency))}</span>` : '';
+          return `<li class="spend-row">
+            <span class="spend-dot" data-dot="${snap(color)}"></span>
+            <span class="spend-row-text">
+              <span class="spend-row-title">${snap(name)}</span>
+              ${e.note ? `<span class="spend-row-note">${snap(e.note)}</span>` : ''}
+            </span>
+            <span class="spend-row-amt">${snap(fmtMoney(e.amount_cents, cur))}${foreign}</span>
+            <button class="spend-row-del" type="button" data-spend-del="${e.id}" aria-label="删除这笔">×</button>
+          </li>`;
+        }).join('');
+        blocks.push(`<section class="spend-day">
+          <div class="spend-day-head"><span>${snap(dayLabel(day))}</span><span>${snap(fmtMoney(sum, cur))}</span></div>
+          <ul class="spend-rows">${rows}</ul>
+        </section>`);
+      });
+      return `<div class="spend-feed">${blocks.join('')}</div>`;
+    }
+
+    function envRow(catId, name, color, spent, limit, overridden) {
+      const p = limit > 0 ? Math.min(100, pctOf(spent, limit)) : 0;
+      const tone = limit > 0 && spent > limit ? 'over' : (p >= 75 ? 'warn' : 'ok');
+      const dot = color ? `<span class="spend-dot" data-dot="${snap(color)}"></span>` : `<span class="spend-dot is-accent"></span>`;
+      const meta = limit > 0
+        ? `<span>已花 ${snap(fmtMoney(spent, state.data.settings.currency))}</span><span>${limit > 0 && spent > limit ? `超出 ${snap(fmtMoney(spent - limit, state.data.settings.currency))}` : `${p}%`}</span>`
+        : `<span>已花 ${snap(fmtMoney(spent, state.data.settings.currency))}</span><span>未设预算</span>`;
+      return `<div class="spend-env">
+        <div class="spend-env-head">
+          <span class="spend-env-name">${dot}${snap(name)}</span>
+          <span class="spend-env-input-wrap"><span class="spend-env-sym">${snap(sym(state.data.settings.currency))}</span>
+            <input class="spend-env-input" type="text" inputmode="decimal" autocomplete="off" data-budget-input data-cat="${catId}" value="${limit > 0 ? snap(limitText(limit)) : ''}" placeholder="未设"></span>
+        </div>
+        <div class="spend-env-bar"><span class="spend-env-fill is-${tone}" data-width="${p}"></span></div>
+        <div class="spend-env-meta">${meta}${overridden ? `<button class="spend-link" type="button" data-budget-reset="${catId}">恢复模板</button><span class="spend-tag">本月覆盖</span>` : ''}</div>
+      </div>`;
+    }
+
+    function budgetHtml() {
+      const { budgets, categories, summary } = state.data;
+      const eff = budgets.effective;
+      const ov = budgets.overrides;
+      const spentMap = new Map();
+      (summary.by_category || []).forEach((item) => spentMap.set(Number(item.category_id), item.spent_cents));
+      const rows = [envRow(0, '总预算', '', summary.spent_cents, eff.total || 0, ov.total !== null)];
+      const cats = categories.filter((c) => !c.archived);
+      cats.forEach((c) => {
+        rows.push(envRow(c.id, c.name, c.color, spentMap.get(Number(c.id)) || 0, Number(eff.categories[String(c.id)] || 0), Object.prototype.hasOwnProperty.call(ov.categories, String(c.id))));
+      });
+      return `<div class="spend-budget">
+        <label class="spend-checkline">
+          <input type="checkbox" data-budget-monthonly ${state.monthOnly ? 'checked' : ''}>
+          <span>只改 ${snap(monthLabel(state.month))}（覆盖模板，其他月不受影响）</span>
+        </label>
+        <div class="spend-envs">${rows.join('')}</div>
+        <p class="spend-hint">留空表示不设该分类预算；预算默认按月套用模板。</p>
+      </div>`;
+    }
+
+    function catsHtml() {
+      const list = state.data.categories || [];
+      const rows = list.map((c) => `<div class="spend-cat-row ${c.archived ? 'is-archived' : ''}">
+        <input class="spend-cat-color" type="color" data-cat-color="${c.id}" value="${snap(c.color)}" aria-label="分类颜色">
+        <input class="spend-cat-name" type="text" maxlength="20" data-cat-name="${c.id}" value="${snap(c.name)}">
+        <button class="spend-mini-btn" type="button" data-cat-archive="${c.id}">${c.archived ? '恢复' : '归档'}</button>
+        <button class="spend-mini-btn is-danger" type="button" data-cat-del="${c.id}">删除</button>
+      </div>`).join('');
+      return `<div class="spend-cats">
+        <div class="spend-cat-list">${rows || '<p class="module-empty">还没有分类</p>'}</div>
+        <div class="spend-cat-add">
+          <input class="spend-cat-new" type="text" maxlength="20" data-cat-new placeholder="新分类名称，比如 咖啡">
+          <button class="spend-primary-btn" type="button" data-cat-add>添加</button>
+        </div>
+        <p class="spend-hint">归档只是隐藏（历史流水还留着），删掉只有没有任何流水时才允许。</p>
+      </div>`;
+    }
+
+    function settingsHtml() {
+      const s = state.data.settings;
+      const options = CURRENCIES.map(([code, label]) => `<option value="${code}" ${code === s.currency ? 'selected' : ''}>${snap(label)}</option>`).join('');
+      const toggle = (key, label, checked) => `<label class="spend-switch-row">
+        <span>${snap(label)}</span>
+        <input class="spend-switch" type="checkbox" data-setting-toggle="${key}" ${checked ? 'checked' : ''}>
+      </label>`;
+      return `<div class="spend-settings">
+        <section class="spend-set">
+          <h4 class="spend-set-title">币种</h4>
+          <div class="spend-set-row">
+            <select class="spend-select" data-setting-currency>${options}</select>
+            <span class="spend-hint">改主币种不重算历史账；其他币种按入账当日汇率折算（每 6 小时刷新）。</span>
+          </div>
+        </section>
+        <section class="spend-set">
+          <h4 class="spend-set-title">冲动闸门</h4>
+          ${toggle('gate_enabled', '记一笔前先拦一下', s.gate_enabled)}
+          <div class="spend-set-row">
+            <label class="spend-field"><span>单笔超过</span><input type="text" inputmode="decimal" data-setting-threshold="gate_single" value="${s.gate_single_cents > 0 ? snap(limitText(s.gate_single_cents)) : ''}" placeholder="200"></label>
+            <span class="spend-hint">超过就弹确认，可以选「算了，省下」——省下的会单独统计。</span>
+          </div>
+          ${toggle('gate_daily_enabled', '某分类当日累计提醒（下一版启用）', s.gate_daily_enabled && false)}
+          <div class="spend-set-row">
+            <label class="spend-field"><span>当日累计超过</span><input type="text" inputmode="decimal" data-setting-threshold="gate_daily" value="${s.gate_daily_cents > 0 ? snap(limitText(s.gate_daily_cents)) : ''}" placeholder="500"></label>
+          </div>
+        </section>
+        <section class="spend-set">
+          <h4 class="spend-set-title">习惯激励</h4>
+          ${toggle('streak_enabled', '显示连续记账 / 无支出日', s.streak_enabled)}
+          ${toggle('weekly_review_enabled', '每周复盘卡（下一版启用）', s.weekly_review_enabled && false)}
+        </section>
+      </div>`;
+    }
+
+    function renderComposer() {
+      if (!state.data || !state.composerOpen) {
+        els.composer.hidden = true;
+        els.composer.innerHTML = '';
+        return;
+      }
+      const cats = (state.data.categories || []).filter((c) => !c.archived);
+      const main = state.data.settings.currency;
+      const cur = state.comp.currency || main;
+      els.composer.hidden = false;
+      els.composer.innerHTML = `<div class="spend-composer">
+        <div class="spend-composer-main">
+          <span class="spend-composer-sym">${snap(sym(cur))}</span>
+          <input class="spend-composer-amt" type="text" inputmode="decimal" autocomplete="off" data-comp-amount placeholder="38 午饭" value="${snap(state.comp.amount)}" aria-label="金额">
+          <button class="spend-primary-btn" type="button" data-comp-submit>记下</button>
+          <button class="spend-ghost-btn" type="button" data-comp-close>收起</button>
+        </div>
+        <div class="spend-composer-chips">
+          ${cats.map((c) => `<button class="spend-chip ${Number(c.id) === Number(state.comp.categoryId) ? 'is-on' : ''}" type="button" data-comp-cat="${c.id}"><span class="spend-dot" data-dot="${snap(c.color)}"></span>${snap(c.name)}</button>`).join('')}
+        </div>
+        <div class="spend-composer-foot">
+          <label class="spend-field"><span>日期</span><input type="date" data-comp-date value="${snap(state.comp.date || todayISO())}"></label>
+          <label class="spend-field"><span>币种</span><select data-comp-currency>${CURRENCIES.map(([code, label]) => `<option value="${code}" ${code === cur ? 'selected' : ''}>${snap(label)}</option>`).join('')}</select></label>
+          <span class="spend-hint">回车直接记下</span>
+        </div>
+      </div>`;
+      paintDots(els.composer);
+      const amt = els.composer.querySelector('[data-comp-amount]');
+      if (amt) amt.focus();
+    }
+
+    function syncComp() {
+      const amt = root.querySelector('[data-comp-amount]');
+      if (amt) state.comp.amount = amt.value;
+      const date = root.querySelector('[data-comp-date]');
+      if (date && date.value) state.comp.date = date.value;
+    }
+
+    function toggleComposer(force) {
+      syncComp();
+      state.composerOpen = force === undefined ? !state.composerOpen : Boolean(force);
+      renderComposer();
+    }
+
+    async function postEntry(p) {
+      try {
+        await api('/entries', 'POST', {
+          amount: p.amount,
+          currency: p.currency,
+          note: p.note || '',
+          category_id: p.categoryId || null,
+          occurred_on: p.date || todayISO(),
+        });
+        state.comp = { amount: '', categoryId: null, currency: '', date: todayISO() };
+        state.composerOpen = false;
+        await load();
+        toast('已记下');
+      } catch (error) {
+        toast(error.message || '记账失败', true);
+      }
+    }
+
+    async function submitComp() {
+      if (!state.data) return;
+      syncComp();
+      const parsed = parseQuick(state.comp.amount);
+      if (!parsed) { toast('先填金额，比如 38 午饭', true); return; }
+      const s = state.data.settings;
+      const cur = state.comp.currency || s.currency;
+      const cents = Math.round(Number(parsed.amount) * 100);
+      if (s.gate_enabled && cur === s.currency && s.gate_single_cents > 0 && cents >= s.gate_single_cents) {
+        openGate({ amount: parsed.amount, note: parsed.note, categoryId: state.comp.categoryId, currency: cur, date: state.comp.date || todayISO() });
+        return;
+      }
+      await postEntry({ amount: parsed.amount, note: parsed.note, categoryId: state.comp.categoryId, currency: cur, date: state.comp.date || todayISO() });
+    }
+
+    function openGate(p) {
+      const s = state.data.settings;
+      const sum = state.data.summary;
+      const cents = Math.round(Number(p.amount) * 100);
+      const after = sum.spent_cents + cents;
+      const over = sum.budget_cents > 0 && after > sum.budget_cents;
+      els.gate.innerHTML = `<div class="spend-gate-body">
+        <h3 class="spend-gate-title">这笔要不要再想想？</h3>
+        <p class="spend-gate-text">${snap(fmtMoney(cents, s.currency))} 超过了你设的提醒线 ${snap(fmtMoney(s.gate_single_cents, s.currency))}。${over ? '记下就超预算了。' : (sum.budget_cents > 0 ? `记下后本月还剩 ${snap(fmtMoney(sum.budget_cents - after, s.currency))}。` : '')}</p>
+        <div class="spend-gate-actions">
+          <button class="spend-ghost-btn" type="button" data-gate-cancel>取消</button>
+          <button class="spend-primary-btn is-soft" type="button" data-gate-skip>算了，省下</button>
+          <button class="spend-primary-btn" type="button" data-gate-confirm>确认要花</button>
+        </div>
+      </div>`;
+      state.gate = p;
+      if (typeof els.gate.showModal === 'function') { if (!els.gate.open) els.gate.showModal(); }
+      else els.gate.setAttribute('open', '');
+    }
+
+    function closeGate() {
+      try { if (els.gate.open) els.gate.close(); } catch (_) { /* ignore */ }
+      els.gate.removeAttribute('open');
+    }
+
+    async function saveBudget(input) {
+      const catId = Number(input.getAttribute('data-cat'));
+      const raw = input.value.trim();
+      try {
+        await api('/budgets', 'PUT', { scope: state.monthOnly ? 'month' : 'template', month: state.month, category_id: catId, amount: raw });
+        await load();
+        toast('预算已保存');
+      } catch (error) {
+        toast(error.message || '保存失败', true);
+      }
+    }
+
+    async function saveSetting(patch, okText) {
+      try {
+        await api('/settings', 'PUT', patch);
+        await load();
+        if (okText) toast(okText);
+      } catch (error) {
+        toast(error.message || '保存失败', true);
+      }
+    }
+
+    const onRootClick = async (event) => {
+      const hit = (sel) => event.target.closest(sel);
+      const monthBtn = hit('[data-spend-month]');
+      if (monthBtn) {
+        state.month = shiftMonth(state.month, Number(monthBtn.getAttribute('data-spend-month')));
+        state.composerOpen = false;
+        load();
+        return;
+      }
+      if (hit('[data-spend-add]')) { toggleComposer(); return; }
+      const tab = hit('[data-spend-tab]');
+      if (tab) { state.tab = tab.getAttribute('data-spend-tab'); if (state.tab !== 'feed') { state.composerOpen = false; } renderAll(); return; }
+
+      if (hit('[data-comp-close]')) { toggleComposer(false); return; }
+      if (hit('[data-comp-submit]')) { submitComp(); return; }
+      const chip = hit('[data-comp-cat]');
+      if (chip) {
+        const id = Number(chip.getAttribute('data-comp-cat'));
+        state.comp.categoryId = Number(state.comp.categoryId) === id ? null : id;
+        els.composer.querySelectorAll('[data-comp-cat]').forEach((el) => {
+          el.classList.toggle('is-on', Number(el.getAttribute('data-comp-cat')) === Number(state.comp.categoryId));
+        });
+        return;
+      }
+
+      const del = hit('[data-spend-del]');
+      if (del) {
+        const id = Number(del.getAttribute('data-spend-del'));
+        try {
+          await api(`/entries/${id}`, 'DELETE');
+          await load();
+          toast('已删除');
+        } catch (error) { toast(error.message || '删除失败', true); }
+        return;
+      }
+
+      const reset = hit('[data-budget-reset]');
+      if (reset) {
+        try {
+          await api('/budgets', 'PUT', { scope: 'month', month: state.month, category_id: Number(reset.getAttribute('data-budget-reset')), amount: '' });
+          await load();
+          toast('已恢复模板');
+        } catch (error) { toast(error.message || '操作失败', true); }
+        return;
+      }
+
+      const arc = hit('[data-cat-archive]');
+      if (arc) {
+        const id = Number(arc.getAttribute('data-cat-archive'));
+        const cat = catOf(id);
+        if (!cat) return;
+        try {
+          await api(`/categories/${id}`, 'PUT', { archived: !cat.archived });
+          await load();
+        } catch (error) { toast(error.message || '操作失败', true); }
+        return;
+      }
+      const catDel = hit('[data-cat-del]');
+      if (catDel) {
+        const id = Number(catDel.getAttribute('data-cat-del'));
+        try {
+          await api(`/categories/${id}`, 'DELETE');
+          await load();
+          toast('分类已删除');
+        } catch (error) { toast(error.message || '删除失败', true); }
+        return;
+      }
+      if (hit('[data-cat-add]')) {
+        const input = root.querySelector('[data-cat-new]');
+        const name = input ? input.value.trim() : '';
+        if (!name) { toast('先填分类名称', true); return; }
+        try {
+          await api('/categories', 'POST', { name });
+          await load();
+          toast('分类已添加');
+        } catch (error) { toast(error.message || '添加失败', true); }
+        return;
+      }
+
+      if (hit('[data-gate-cancel]')) { closeGate(); return; }
+      if (hit('[data-gate-confirm]')) {
+        const p = state.gate;
+        closeGate();
+        if (p) await postEntry(p);
+        return;
+      }
+      if (hit('[data-gate-skip]')) {
+        const p = state.gate;
+        closeGate();
+        if (!p) return;
+        try {
+          await api('/skips', 'POST', { amount: p.amount, note: p.note || '', category_id: p.categoryId || null, occurred_on: p.date || todayISO() });
+          toast(`省下 ${fmtMoney(Math.round(Number(p.amount) * 100), state.data.settings.currency)}，记一笔胜利`);
+          await load();
+        } catch (error) { toast(error.message || '记录失败', true); }
+        return;
+      }
+    };
+
+    const onRootChange = async (event) => {
+      const t = event.target;
+      if (t.matches('[data-comp-currency]')) {
+        state.comp.currency = t.value;
+        const symbolEl = els.composer.querySelector('.spend-composer-sym');
+        if (symbolEl) symbolEl.textContent = sym(t.value);
+        return;
+      }
+      if (t.matches('[data-comp-date]')) { state.comp.date = t.value; return; }
+      if (t.matches('[data-budget-monthonly]')) {
+        state.monthOnly = t.checked;
+        renderBody();
+        return;
+      }
+      if (t.matches('[data-budget-input]')) { await saveBudget(t); return; }
+      if (t.matches('[data-cat-name]')) {
+        const id = Number(t.getAttribute('data-cat-name'));
+        try {
+          await api(`/categories/${id}`, 'PUT', { name: t.value.trim() });
+          await load();
+        } catch (error) { toast(error.message || '改名失败', true); }
+        return;
+      }
+      if (t.matches('[data-cat-color]')) {
+        const id = Number(t.getAttribute('data-cat-color'));
+        try {
+          await api(`/categories/${id}`, 'PUT', { color: t.value });
+          await load();
+        } catch (error) { toast(error.message || '保存失败', true); }
+        return;
+      }
+      if (t.matches('[data-setting-currency]')) {
+        await saveSetting({ currency: t.value }, '主币种已切换');
+        return;
+      }
+      if (t.matches('[data-setting-toggle]')) {
+        const key = t.getAttribute('data-setting-toggle');
+        await saveSetting({ [key]: t.checked });
+        return;
+      }
+      if (t.matches('[data-setting-threshold]')) {
+        const key = t.getAttribute('data-setting-threshold');
+        await saveSetting({ [key]: t.value.trim() });
+        return;
+      }
+    };
+
+    const onRootInput = (event) => {
+      if (event.target.matches('[data-comp-amount]')) state.comp.amount = event.target.value;
+    };
+
+    const onRootKey = (event) => {
+      if (event.key !== 'Enter') return;
+      if (event.target.matches('[data-comp-amount]')) {
+        event.preventDefault();
+        submitComp();
+      } else if (event.target.matches('[data-cat-new]')) {
+        event.preventDefault();
+        const btn = root.querySelector('[data-cat-add]');
+        if (btn) btn.click();
+      }
+    };
+
+    root.addEventListener('click', onRootClick);
+    root.addEventListener('change', onRootChange);
+    root.addEventListener('input', onRootInput);
+    root.addEventListener('keydown', onRootKey);
+
+    load();
+
+    return () => {
+      state.disposed = true;
+      window.clearTimeout(state.toastTimer);
+      root.removeEventListener('click', onRootClick);
+      root.removeEventListener('change', onRootChange);
+      root.removeEventListener('input', onRootInput);
+      root.removeEventListener('keydown', onRootKey);
+    };
+  },
+};

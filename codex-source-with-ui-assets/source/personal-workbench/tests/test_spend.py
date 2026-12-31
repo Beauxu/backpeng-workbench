@@ -1,0 +1,252 @@
+import contextlib
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+import back_host
+
+
+class SpendHarness:
+    def __init__(self, tmp_path):
+        self.root = Path(tmp_path)
+        self.ws = self.root / "ws"
+        self.ws.mkdir(parents=True, exist_ok=True)
+        self.db_path = self.ws / "workbench.db"
+        with self.connect() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS identities(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT 'spark', "
+                "color TEXT NOT NULL DEFAULT 'violet', weekly_goal INTEGER NOT NULL DEFAULT 3, "
+                "module_id TEXT NOT NULL DEFAULT 'identity', created_at TEXT NOT NULL)"
+            )
+        self.host = back_host.BackPluginHost(Path("modules"), self.connect, workspace_dir=lambda: self.ws)
+        self.host.start()
+        self.user = {"id": 1, "username": "tester", "role": "admin"}
+
+    @contextlib.contextmanager
+    def connect(self):
+        conn = sqlite3.connect(str(self.db_path), timeout=8)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def call(self, method, path, body=None, query=None, expect_ok=True):
+        response = self.host.dispatch("spend-tracker", method, path, body=body, query=query, user=self.user)
+        raw = response.body
+        if isinstance(raw, (dict, list)):
+            data = raw
+        elif isinstance(raw, (str, bytes, bytearray)):
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                data = {"text": str(raw)[:200]}
+        else:
+            data = {"text": str(raw)[:200]}
+        if expect_ok:
+            assert 200 <= response.status < 300, (response.status, data)
+        return response.status, data
+
+    def close(self):
+        self.host.shutdown()
+
+
+@pytest.fixture
+def spend(tmp_path):
+    harness = SpendHarness(tmp_path)
+    record = harness.host.plugins.get("spend-tracker")
+    assert record is not None, "spend-tracker 插件未被 back_host 发现"
+    assert getattr(record, "status", "") not in ("invalid",), getattr(record, "error", "")
+    harness.server = record.module
+    try:
+        yield harness
+    finally:
+        harness.close()
+
+
+def test_manifest_and_seed(spend):
+    status, data = spend.call("GET", "/v1/state", query={"month": "2026-07", "today": "2026-07-10"})
+    assert status == 200 and data["ok"] is True
+    assert data["settings"]["currency"] == "CNY"
+    names = [c["name"] for c in data["categories"]]
+    assert names == ["餐饮", "交通", "娱乐", "购物", "订阅", "其他"]
+    assert data["summary"]["spent_cents"] == 0
+    assert data["summary"]["days_left"] == 22
+    assert data["budgets"]["effective"]["total"] == 0
+
+
+def test_entry_lifecycle_and_summary(spend):
+    cat_id = spend.call("GET", "/v1/categories")[1]["items"][0]["id"]
+    status, data = spend.call("POST", "/v1/entries", body={
+        "amount": "38.5", "note": "午饭", "category_id": cat_id, "occurred_on": "2026-07-10",
+    })
+    assert status == 200
+    entry_id = data["item"]["id"]
+    assert data["item"]["amount_cents"] == 3850
+
+    _, state = spend.call("GET", "/v1/state", query={"month": "2026-07", "today": "2026-07-10"})
+    summary = state["summary"]
+    assert summary["spent_cents"] == 3850
+    assert summary["entry_count"] == 1
+    assert summary["today_cents"] == 3850
+    assert summary["by_category"][0]["spent_cents"] == 3850
+    assert len(state["entries"]) == 1
+
+    # PATCH 金额
+    _, patched = spend.call("PATCH", f"/v1/entries/{entry_id}", body={"amount": "40"})
+    assert patched["item"]["amount_cents"] == 4000
+
+    # 生日之外的月份看不到
+    _, other = spend.call("GET", "/v1/state", query={"month": "2026-08", "today": "2026-08-01"})
+    assert other["summary"]["spent_cents"] == 0
+
+    # 删除
+    spend.call("DELETE", f"/v1/entries/{entry_id}")
+    _, after = spend.call("GET", "/v1/state", query={"month": "2026-07", "today": "2026-07-10"})
+    assert after["summary"]["spent_cents"] == 0
+
+
+def test_entry_rejects_bad_input(spend):
+    status, _ = spend.call("POST", "/v1/entries", body={"amount": "abc"}, expect_ok=False)
+    assert status == 400
+    status, _ = spend.call("POST", "/v1/entries", body={"amount": "0"}, expect_ok=False)
+    assert status == 400
+    status, _ = spend.call("POST", "/v1/entries", body={"amount": "12", "occurred_on": "2026/07/10"}, expect_ok=False)
+    assert status == 400
+    status, _ = spend.call("POST", "/v1/entries", body={"amount": "12", "category_id": 99999}, expect_ok=False)
+    assert status == 400
+
+
+def test_budget_template_and_month_override(spend):
+    spend.call("PUT", "/v1/budgets", body={"scope": "template", "category_id": 0, "amount": "3000"})
+    cat_id = spend.call("GET", "/v1/categories")[1]["items"][0]["id"]
+    spend.call("PUT", "/v1/budgets", body={"scope": "template", "category_id": cat_id, "amount": "800"})
+
+    _, b7 = spend.call("GET", "/v1/budgets", query={"month": "2026-07"})
+    assert b7["budgets"]["effective"]["total"] == 300000
+    assert b7["budgets"]["effective"]["categories"][str(cat_id)] == 80000
+
+    # 7 月单独覆盖总预算
+    spend.call("PUT", "/v1/budgets", body={"scope": "month", "month": "2026-07", "category_id": 0, "amount": "2000"})
+    _, b7 = spend.call("GET", "/v1/budgets", query={"month": "2026-07"})
+    assert b7["budgets"]["effective"]["total"] == 200000
+    assert b7["budgets"]["overrides"]["total"] == 200000
+    assert b7["budgets"]["template"]["total"] == 300000
+
+    # 8 月仍走模板
+    _, b8 = spend.call("GET", "/v1/budgets", query={"month": "2026-08"})
+    assert b8["budgets"]["effective"]["total"] == 300000
+
+    # 清掉 7 月覆盖 → 回到模板
+    spend.call("PUT", "/v1/budgets", body={"scope": "month", "month": "2026-07", "category_id": 0, "amount": ""})
+    _, b7 = spend.call("GET", "/v1/budgets", query={"month": "2026-07"})
+    assert b7["budgets"]["effective"]["total"] == 300000
+    assert b7["budgets"]["overrides"]["total"] is None
+
+
+def test_budget_summary_pct_and_left(spend):
+    spend.call("PUT", "/v1/budgets", body={"scope": "template", "category_id": 0, "amount": "100"})
+    spend.call("POST", "/v1/entries", body={"amount": "120", "occurred_on": "2026-07-03"})
+    _, state = spend.call("GET", "/v1/state", query={"month": "2026-07", "today": "2026-07-10"})
+    summary = state["summary"]
+    assert summary["spent_cents"] == 12000
+    assert summary["budget_cents"] == 10000
+    assert summary["left_cents"] == -2000
+    assert summary["pct"] == 120
+
+
+def test_category_crud_archive_and_delete_guard(spend):
+    _, created = spend.call("POST", "/v1/categories", body={"name": "咖啡", "color": "#123456"})
+    cid = created["item"]["id"]
+    assert created["item"]["color"] == "#123456"
+
+    status, _ = spend.call("POST", "/v1/categories", body={"name": "咖啡"}, expect_ok=False)
+    assert status == 409
+
+    _, renamed = spend.call("PUT", f"/v1/categories/{cid}", body={"name": "咖啡奶茶"})
+    assert renamed["item"]["name"] == "咖啡奶茶"
+
+    _, archived = spend.call("PUT", f"/v1/categories/{cid}", body={"archived": True})
+    assert archived["item"]["archived"] is True
+
+    # 有流水的分类不能删
+    spend.call("POST", "/v1/entries", body={"amount": "9", "category_id": cid, "occurred_on": "2026-07-10"})
+    status, data = spend.call("DELETE", f"/v1/categories/{cid}", expect_ok=False)
+    assert status == 409 and "归档" in data.get("error", "") + data.get("message", "")
+
+    # 删掉那笔后可以删分类
+    _, state = spend.call("GET", "/v1/state", query={"month": "2026-07", "today": "2026-07-10"})
+    entry_id = state["entries"][0]["id"]
+    spend.call("DELETE", f"/v1/entries/{entry_id}")
+    spend.call("DELETE", f"/v1/categories/{cid}")
+    _, cats = spend.call("GET", "/v1/categories")
+    assert all(c["id"] != cid for c in cats["items"])
+
+
+def test_foreign_currency_converts_with_fx_snapshot(spend, monkeypatch):
+    monkeypatch.setattr(spend.server, "_fetch_rates", lambda base: {"USD": 0.14, "CNY": 1.0})
+    _, data = spend.call("POST", "/v1/entries", body={"amount": "10", "currency": "USD", "note": "app", "occurred_on": "2026-07-10"})
+    item = data["item"]
+    assert item["currency"] == "USD"
+    assert item["original_amount_cents"] == 1000
+    assert item["amount_cents"] == 7143
+    assert abs(item["fx_rate"] - (1 / 0.14)) < 1e-6
+
+    # 汇率有缓存（第二次不会再请求）
+    calls = []
+    monkeypatch.setattr(spend.server, "_fetch_rates", lambda base: calls.append(base) or {"USD": 0.5})
+    spend.call("POST", "/v1/entries", body={"amount": "2", "currency": "USD", "occurred_on": "2026-07-10"})
+    assert calls == []
+
+    _, fx = spend.call("GET", "/v1/fx", query={"base": "CNY"})
+    assert fx["base"] == "CNY" and fx["rates"]["USD"] == 0.14
+
+    # 改成主币种 USD：历史账不重算
+    _, st = spend.call("PUT", "/v1/settings", body={"currency": "USD"})
+    assert st["settings"]["currency"] == "USD"
+    _, state = spend.call("GET", "/v1/state", query={"month": "2026-07", "today": "2026-07-10"})
+    assert state["summary"]["spent_cents"] == 7143 + 1429
+
+    status, _ = spend.call("PUT", "/v1/settings", body={"currency": "RMB1"}, expect_ok=False)
+    assert status == 400
+
+
+def test_settings_threshold_and_skips_tile(spend):
+    _, st = spend.call("PUT", "/v1/settings", body={
+        "gate_enabled": True, "gate_single": "150", "streak_enabled": False,
+    })
+    assert st["settings"]["gate_enabled"] is True
+    assert st["settings"]["gate_single_cents"] == 15000
+    assert st["settings"]["streak_enabled"] is False
+
+    spend.call("POST", "/v1/skips", body={"amount": "120", "note": "忍住了", "occurred_on": "2026-07-10"})
+    _, tile = spend.call("GET", "/v1/tile", query={"month": "2026-07", "today": "2026-07-10"})
+    assert tile["saved_cents"] == 12000
+    assert tile["saved_count"] == 1
+    assert len(tile["daily"]) == 31
+    assert tile["month"] == "2026-07"
+    assert tile["days_left"] == 22
+
+
+def test_streak_no_spend_days_and_tile_matches_state(spend):
+    for day in ("2026-07-08", "2026-07-09", "2026-07-10"):
+        spend.call("POST", "/v1/entries", body={"amount": "20", "occurred_on": day})
+    _, state = spend.call("GET", "/v1/state", query={"month": "2026-07", "today": "2026-07-10"})
+    summary = state["summary"]
+    assert summary["streak_days"] == 3
+    assert summary["no_spend_days"] == 7  # 1~10 号里 3 天有记录
+    assert summary["cumulative"][-1] == 6000
+
+    _, tile = spend.call("GET", "/v1/tile", query={"month": "2026-07", "today": "2026-07-10"})
+    assert tile["spent_cents"] == summary["spent_cents"]
+    assert tile["streak_days"] == summary["streak_days"]
+    assert tile["no_spend_days"] == summary["no_spend_days"]
+    assert tile["daily"] == summary["daily"]

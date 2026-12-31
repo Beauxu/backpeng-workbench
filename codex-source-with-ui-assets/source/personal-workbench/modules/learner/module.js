@@ -1,4 +1,4 @@
-import { mountCanvas as mountFlexibleLayout } from '/canvas.js?v=20261223b';
+import { mountCanvas as mountFlexibleLayout } from '/canvas.js?v=20261224a';
 
 const COPY = {
   'zh-CN': {

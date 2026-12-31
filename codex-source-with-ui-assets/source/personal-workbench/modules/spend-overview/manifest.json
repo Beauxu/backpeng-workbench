@@ -1,0 +1,25 @@
+{
+  "id": "spend-overview",
+  "name": "花销总览",
+  "version": "1.0.0",
+  "description": "总览看板：本月已花/剩余、累积消耗曲线与日历热力格，一眼看出花超没有。",
+  "category": "效率",
+  "kind": "card",
+  "protocol": "back/3",
+  "api_version": 3,
+  "surface": [
+    "overview"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 12,
+    "h": 22
+  },
+  "entry": "client.js",
+  "style": "module.css",
+  "icon": "spendOverview",
+  "placement": [
+    "overview"
+  ],
+  "data_scope": "none"
+}

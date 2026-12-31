@@ -1,0 +1,884 @@
+"""花销管家（spend-tracker）后端：全局账本 + 分类 + 预算模板/按月覆盖 + 汇率缓存。
+
+数据全局共享一份（不按身份隔离）；金额一律以「分」存整数，避免浮点误差。
+所有路由都要求已登录（manifest 里 auth: session）。
+"""
+import json
+import re
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+import back_host
+
+FX_ENDPOINT = "https://open.er-api.com/v6/latest/{base}"
+FX_TTL_SECONDS = 6 * 3600
+HTTP_UA = "Mozilla/5.0 (compatible; BackpengWorkbench/1.0)"
+CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
+
+DEFAULT_CATEGORIES = [
+    ("餐饮", "food", "#f97316", 10),
+    ("交通", "transport", "#38bdf8", 20),
+    ("娱乐", "fun", "#a78bfa", 30),
+    ("购物", "shop", "#f472b6", 40),
+    ("订阅", "sub", "#34d399", 50),
+    ("其他", "other", "#94a3b8", 60),
+]
+
+
+# ------------------------------------------------------------------ 基础设施
+def migrate(ctx, conn):
+    ddl = """
+        CREATE TABLE IF NOT EXISTS spend_settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            currency TEXT NOT NULL DEFAULT 'CNY',
+            gate_enabled INTEGER NOT NULL DEFAULT 0,
+            gate_single_cents INTEGER NOT NULL DEFAULT 20000,
+            gate_daily_enabled INTEGER NOT NULL DEFAULT 0,
+            gate_daily_cents INTEGER NOT NULL DEFAULT 50000,
+            streak_enabled INTEGER NOT NULL DEFAULT 1,
+            weekly_review_enabled INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS spend_categories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'other',
+            color TEXT NOT NULL DEFAULT '#94a3b8',
+            sort INTEGER NOT NULL DEFAULT 0,
+            archived INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS spend_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            amount_cents INTEGER NOT NULL,
+            category_id INTEGER,
+            note TEXT NOT NULL DEFAULT '',
+            occurred_on TEXT NOT NULL,
+            currency TEXT NOT NULL DEFAULT 'CNY',
+            original_amount_cents INTEGER,
+            fx_rate REAL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_spend_entries_day ON spend_entries(occurred_on);
+        CREATE INDEX IF NOT EXISTS idx_spend_entries_cat ON spend_entries(category_id);
+        CREATE TABLE IF NOT EXISTS spend_budget_template (
+            category_id INTEGER PRIMARY KEY,
+            limit_cents INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS spend_budget_overrides (
+            month TEXT NOT NULL,
+            category_id INTEGER NOT NULL,
+            limit_cents INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (month, category_id)
+        );
+        CREATE TABLE IF NOT EXISTS spend_skips (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            amount_cents INTEGER NOT NULL,
+            category_id INTEGER,
+            note TEXT NOT NULL DEFAULT '',
+            occurred_on TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS spend_fx_cache (
+            base TEXT PRIMARY KEY,
+            rates_json TEXT NOT NULL,
+            fetched_at TEXT NOT NULL
+        );
+    """
+    for stmt in ddl.split(";"):
+        if stmt.strip():
+            conn.execute(stmt)
+    now = _now_iso()
+    row = conn.execute("SELECT COUNT(*) AS n FROM spend_categories").fetchone()
+    if int(row[0] if row else 0) == 0:
+        for name, kind, color, sort in DEFAULT_CATEGORIES:
+            conn.execute(
+                "INSERT INTO spend_categories(name,kind,color,sort,archived,created_at,updated_at)"
+                " VALUES(?,?,?,?,0,?,?)",
+                (name, kind, color, sort, now, now),
+            )
+    conn.execute(
+        "INSERT OR IGNORE INTO spend_settings(id,currency,created_at,updated_at)"
+        " VALUES(1,'CNY',?,?)",
+        (now, now),
+    )
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _db(ctx):
+    db = ctx.back.get("db")
+    if db is None:
+        raise back_host.PluginHttpError(500, "数据库服务不可用。")
+    return db
+
+
+def _body(request):
+    body = getattr(request, "body", None)
+    if isinstance(body, dict):
+        return body
+    if isinstance(body, (str, bytes, bytearray)):
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+    return {}
+
+
+def _query(request, key, default=None):
+    q = getattr(request, "query", None)
+    if not q:
+        return default
+    value = q.get(key, default)
+    if isinstance(value, (list, tuple)):
+        value = value[0] if value else default
+    return value
+
+
+def _int_param(raw, name):
+    if raw is None or str(raw).strip() == "":
+        raise back_host.PluginHttpError(400, f"{name} 不能为空。")
+    try:
+        return int(str(raw).strip())
+    except ValueError:
+        raise back_host.PluginHttpError(400, f"{name} 必须是整数。")
+
+
+def _to_cents(raw, field="金额"):
+    if raw is None or str(raw).strip() == "":
+        raise back_host.PluginHttpError(400, f"{field}不能为空。")
+    text = str(raw).strip().replace(",", "").replace("¥", "").replace("￥", "")
+    try:
+        value = Decimal(text)
+    except (InvalidOperation, ValueError):
+        raise back_host.PluginHttpError(400, f"{field}格式不对。")
+    if value < 0:
+        raise back_host.PluginHttpError(400, f"{field}不能为负数。")
+    if value > Decimal("1000000000"):
+        raise back_host.PluginHttpError(400, f"{field}太大了。")
+    return int((value * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _clip(value, limit):
+    text = str(value or "").strip()
+    return text[:limit]
+
+
+def _today_str(request):
+    raw = _query(request, "today")
+    if isinstance(raw, str) and DAY_RE.match(raw):
+        try:
+            date.fromisoformat(raw)
+            return raw
+        except ValueError:
+            pass
+    return date.today().isoformat()
+
+
+def _month_str(request):
+    raw = _query(request, "month")
+    if isinstance(raw, str) and MONTH_RE.match(raw):
+        return raw
+    body = _body(request)
+    raw = body.get("month")
+    if isinstance(raw, str) and MONTH_RE.match(raw):
+        return raw
+    return date.today().isoformat()[:7]
+
+
+def _month_bounds(month):
+    year, mon = int(month[:4]), int(month[5:7])
+    start = date(year, mon, 1)
+    if mon == 12:
+        nxt = date(year + 1, 1, 1)
+    else:
+        nxt = date(year, mon + 1, 1)
+    return start, nxt, (nxt - start).days
+
+
+def _color(value, default="#94a3b8"):
+    text = str(value or "").strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", text):
+        return text.lower()
+    return default
+
+
+# ------------------------------------------------------------------ 设置 / 分类
+def _settings(db):
+    rows = db.query("SELECT * FROM spend_settings WHERE id=1")
+    if not rows:
+        now = _now_iso()
+        db.execute("INSERT OR IGNORE INTO spend_settings(id,currency,created_at,updated_at) VALUES(1,'CNY',?,?)", (now, now))
+        rows = db.query("SELECT * FROM spend_settings WHERE id=1")
+    row = dict(rows[0])
+    return {
+        "currency": row["currency"] or "CNY",
+        "gate_enabled": bool(row["gate_enabled"]),
+        "gate_single_cents": int(row["gate_single_cents"] or 0),
+        "gate_daily_enabled": bool(row["gate_daily_enabled"]),
+        "gate_daily_cents": int(row["gate_daily_cents"] or 0),
+        "streak_enabled": bool(row["streak_enabled"]),
+        "weekly_review_enabled": bool(row["weekly_review_enabled"]),
+    }
+
+
+def _category_out(row):
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "kind": row["kind"] or "other",
+        "color": row["color"] or "#94a3b8",
+        "sort": int(row["sort"] or 0),
+        "archived": bool(row["archived"]),
+    }
+
+
+def _entry_out(row):
+    return {
+        "id": int(row["id"]),
+        "amount_cents": int(row["amount_cents"]),
+        "category_id": int(row["category_id"]) if row["category_id"] is not None else None,
+        "note": row["note"] or "",
+        "occurred_on": row["occurred_on"],
+        "currency": row["currency"] or "CNY",
+        "original_amount_cents": int(row["original_amount_cents"]) if row["original_amount_cents"] is not None else None,
+        "fx_rate": float(row["fx_rate"]) if row["fx_rate"] is not None else None,
+        "created_at": row["created_at"],
+    }
+
+
+# ------------------------------------------------------------------ 汇率
+def _fetch_rates(base):
+    req = urllib.request.Request(FX_ENDPOINT.format(base=base), headers={"User-Agent": HTTP_UA})
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    rates = payload.get("rates")
+    if payload.get("result") != "success" or not isinstance(rates, dict):
+        raise ValueError("汇率接口返回异常")
+    return {str(k).upper(): float(v) for k, v in rates.items() if isinstance(v, (int, float))}
+
+
+def _rates(db, base):
+    base = base.upper()
+    rows = db.query("SELECT * FROM spend_fx_cache WHERE base=?", (base,))
+    cached = rows[0] if rows else None
+    if cached:
+        try:
+            fetched = datetime.fromisoformat(cached["fetched_at"].replace("Z", "+00:00"))
+            age = (datetime.now(timezone.utc) - fetched).total_seconds()
+        except ValueError:
+            age = FX_TTL_SECONDS + 1
+        if age < FX_TTL_SECONDS:
+            return {
+                "base": base,
+                "rates": json.loads(cached["rates_json"]),
+                "fetched_at": cached["fetched_at"],
+                "stale": False,
+            }
+    try:
+        rates = _fetch_rates(base)
+    except Exception as exc:  # 离线回退：有旧缓存就用旧缓存
+        if cached:
+            return {
+                "base": base,
+                "rates": json.loads(cached["rates_json"]),
+                "fetched_at": cached["fetched_at"],
+                "stale": True,
+                "error": str(exc)[:120],
+            }
+        raise back_host.PluginHttpError(502, f"汇率获取失败：{str(exc)[:80]}")
+    now = _now_iso()
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO spend_fx_cache(base,rates_json,fetched_at) VALUES(?,?,?)"
+            " ON CONFLICT(base) DO UPDATE SET rates_json=excluded.rates_json, fetched_at=excluded.fetched_at",
+            (base, json.dumps(rates), now),
+        )
+        conn.commit()
+    return {"base": base, "rates": rates, "fetched_at": now, "stale": False}
+
+
+# ------------------------------------------------------------------ 汇总
+def _budgets(db, month):
+    template = {"total": 0, "categories": {}}
+    for row in db.query("SELECT category_id, limit_cents FROM spend_budget_template"):
+        cid = int(row["category_id"])
+        if cid == 0:
+            template["total"] = int(row["limit_cents"] or 0)
+        else:
+            template["categories"][str(cid)] = int(row["limit_cents"] or 0)
+    overrides = {"total": None, "categories": {}}
+    for row in db.query("SELECT category_id, limit_cents FROM spend_budget_overrides WHERE month=?", (month,)):
+        cid = int(row["category_id"])
+        if cid == 0:
+            overrides["total"] = int(row["limit_cents"] or 0)
+        else:
+            overrides["categories"][str(cid)] = int(row["limit_cents"] or 0)
+    effective = {
+        "total": template["total"] if overrides["total"] is None else overrides["total"],
+        "categories": dict(template["categories"]),
+    }
+    effective["categories"].update(overrides["categories"])
+    return {
+        "month": month,
+        "template": template,
+        "overrides": overrides,
+        "effective": effective,
+    }
+
+
+def _streak_days(db, today):
+    rows = db.query(
+        "SELECT DISTINCT occurred_on FROM spend_entries WHERE occurred_on<=? ORDER BY occurred_on DESC LIMIT 500",
+        (today,),
+    )
+    days = {r["occurred_on"] for r in rows}
+    try:
+        cur = date.fromisoformat(today)
+    except ValueError:
+        return 0
+    if cur.isoformat() not in days:
+        cur = cur - timedelta(days=1)
+        if cur.isoformat() not in days:
+            return 0
+    count = 0
+    while cur.isoformat() in days and count < 3660:
+        count += 1
+        cur = cur - timedelta(days=1)
+    return count
+
+
+def _summary(db, month, today):
+    start, nxt, days_in_month = _month_bounds(month)
+    start_s, end_s = start.isoformat(), nxt.isoformat()
+    rows = db.query(
+        "SELECT occurred_on, category_id, SUM(amount_cents) AS s, COUNT(*) AS n"
+        " FROM spend_entries WHERE occurred_on>=? AND occurred_on<?"
+        " GROUP BY occurred_on, category_id",
+        (start_s, end_s),
+    )
+    daily_map = {}
+    cat_map = {}
+    total = 0
+    entry_count = 0
+    for row in rows:
+        day = row["occurred_on"]
+        cents = int(row["s"] or 0)
+        daily_map[day] = daily_map.get(day, 0) + cents
+        total += cents
+        entry_count += int(row["n"] or 0)
+        cid = row["category_id"]
+        if cid is not None:
+            cat_map[int(cid)] = cat_map.get(int(cid), 0) + cents
+
+    budgets = _budgets(db, month)
+    budget_total = int(budgets["effective"]["total"] or 0)
+
+    categories = [_category_out(r) for r in db.query("SELECT * FROM spend_categories ORDER BY sort, id")]
+    cat_by_id = {c["id"]: c for c in categories}
+
+    sums_days = []
+    for i in range(1, days_in_month + 1):
+        day = date(start.year, start.month, i).isoformat()
+        sums_days.append({"date": day, "cents": daily_map.get(day, 0)})
+
+    by_category = []
+    seen = set()
+    for cid, spent in cat_map.items():
+        seen.add(cid)
+        cat = cat_by_id.get(cid)
+        limit = int(budgets["effective"]["categories"].get(str(cid), 0) or 0)
+        by_category.append({
+            "category_id": cid,
+            "name": cat["name"] if cat else "已删除分类",
+            "color": cat["color"] if cat else "#94a3b8",
+            "spent_cents": spent,
+            "budget_cents": limit,
+            "pct": round(spent * 100 / limit) if limit > 0 else None,
+        })
+    for key, limit in budgets["effective"]["categories"].items():
+        cid = int(key)
+        if cid in seen or int(limit or 0) <= 0:
+            continue
+        cat = cat_by_id.get(cid)
+        if not cat or cat["archived"]:
+            continue
+        by_category.append({
+            "category_id": cid,
+            "name": cat["name"],
+            "color": cat["color"],
+            "spent_cents": 0,
+            "budget_cents": int(limit),
+            "pct": 0,
+        })
+    by_category.sort(key=lambda item: (-item["spent_cents"], item["name"]))
+
+    today_cents = 0
+    if today.startswith(month):
+        today_cents = daily_map.get(today, 0)
+    if today < start_s:
+        days_left = days_in_month
+    elif today >= end_s:
+        days_left = 0
+    else:
+        days_left = days_in_month - int(today[8:10]) + 1
+
+    cutoff = start_s
+    no_spend_days = 0
+    if month == today[:7]:
+        upto = int(today[8:10])
+    elif month < today[:7]:
+        upto = days_in_month
+    else:
+        upto = 0
+    for i in range(1, upto + 1):
+        if daily_map.get(date(start.year, start.month, i).isoformat(), 0) == 0:
+            no_spend_days += 1
+
+    skips = db.query(
+        "SELECT COALESCE(SUM(amount_cents),0) AS s, COUNT(*) AS n FROM spend_skips"
+        " WHERE occurred_on>=? AND occurred_on<?",
+        (start_s, end_s),
+    )
+    saved_cents = int(skips[0]["s"] or 0) if skips else 0
+    saved_count = int(skips[0]["n"] or 0) if skips else 0
+
+    month_daily_cum = []
+    acc = 0
+    for item in sums_days:
+        acc += item["cents"]
+        month_daily_cum.append(acc)
+
+    return {
+        "month": month,
+        "month_days": days_in_month,
+        "today": today,
+        "spent_cents": total,
+        "budget_cents": budget_total,
+        "left_cents": (budget_total - total) if budget_total > 0 else None,
+        "pct": round(total * 100 / budget_total) if budget_total > 0 else None,
+        "days_left": days_left,
+        "today_cents": today_cents,
+        "entry_count": entry_count,
+        "daily": sums_days,
+        "cumulative": month_daily_cum,
+        "by_category": by_category,
+        "streak_days": _streak_days(db, today),
+        "no_spend_days": no_spend_days,
+        "saved_cents": saved_cents,
+        "saved_count": saved_count,
+    }
+
+
+# ------------------------------------------------------------------ 路由：state
+def get_state(ctx, request):
+    db = _db(ctx)
+    month = _month_str(request)
+    today = _today_str(request)
+    cutoff = (*_month_bounds(month)[:2],)
+    start_s, end_s = cutoff[0].isoformat(), cutoff[1].isoformat()
+    rows = db.query(
+        "SELECT * FROM spend_entries WHERE occurred_on>=? AND occurred_on<? ORDER BY occurred_on DESC, id DESC",
+        (start_s, end_s),
+    )
+    return {
+        "ok": True,
+        "month": month,
+        "today": today,
+        "settings": _settings(db),
+        "categories": [_category_out(r) for r in db.query("SELECT * FROM spend_categories ORDER BY sort, id")],
+        "budgets": _budgets(db, month),
+        "summary": _summary(db, month, today),
+        "entries": [_entry_out(r) for r in rows],
+    }
+
+
+def list_entries(ctx, request):
+    db = _db(ctx)
+    month = _month_str(request)
+    start, nxt, _ = _month_bounds(month)
+    rows = db.query(
+        "SELECT * FROM spend_entries WHERE occurred_on>=? AND occurred_on<? ORDER BY occurred_on DESC, id DESC",
+        (start.isoformat(), nxt.isoformat()),
+    )
+    return {"ok": True, "items": [_entry_out(r) for r in rows]}
+
+
+def create_entry(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    cents = _to_cents(body.get("amount"))
+    if cents <= 0:
+        raise back_host.PluginHttpError(400, "金额必须大于 0。")
+    settings = _settings(db)
+    main = settings["currency"]
+    currency = str(body.get("currency") or main).strip().upper()
+    if not CURRENCY_RE.match(currency):
+        raise back_host.PluginHttpError(400, "币种代码格式不对。")
+    original = None
+    fx_rate = None
+    if currency == main:
+        amount_cents = cents
+    else:
+        info = _rates(db, main)
+        rate = info["rates"].get(currency)
+        if not rate:
+            raise back_host.PluginHttpError(400, f"没有 {currency} 的汇率数据。")
+        fx_rate = 1.0 / float(rate)
+        amount_cents = int((Decimal(cents) * Decimal(str(fx_rate))).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        original = cents
+        if amount_cents <= 0:
+            amount_cents = 1
+
+    occurred_on = str(body.get("occurred_on") or "").strip() or _today_str(request)
+    if not DAY_RE.match(occurred_on):
+        raise back_host.PluginHttpError(400, "日期格式应为 YYYY-MM-DD。")
+    try:
+        date.fromisoformat(occurred_on)
+    except ValueError:
+        raise back_host.PluginHttpError(400, "日期不合法。")
+
+    category_id = body.get("category_id")
+    if category_id in (None, "", "null"):
+        category_id = None
+    else:
+        category_id = _int_param(category_id, "category_id")
+        exists = db.query("SELECT id FROM spend_categories WHERE id=?", (category_id,))
+        if not exists:
+            raise back_host.PluginHttpError(400, "分类不存在。")
+
+    note = _clip(body.get("note"), 200)
+    now = _now_iso()
+    with db.connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO spend_entries(amount_cents,category_id,note,occurred_on,currency,"
+            "original_amount_cents,fx_rate,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (amount_cents, category_id, note, occurred_on, currency, original, fx_rate, now, now),
+        )
+        new_id = int(cur.lastrowid)
+        conn.commit()
+    row = db.query("SELECT * FROM spend_entries WHERE id=?", (new_id,))[0]
+    return {"ok": True, "item": _entry_out(row)}
+
+
+def update_entry(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    entry_id = _int_param(request.params.get("entry_id"), "entry_id")
+    rows = db.query("SELECT * FROM spend_entries WHERE id=?", (entry_id,))
+    if not rows:
+        raise back_host.PluginHttpError(404, "这笔记录不存在。")
+    current = rows[0]
+    fields = {}
+    if "amount" in body:
+        cents = _to_cents(body.get("amount"))
+        if cents <= 0:
+            raise back_host.PluginHttpError(400, "金额必须大于 0。")
+        fields["amount_cents"] = cents
+        if current["currency"] and current["currency"] == _settings(db)["currency"]:
+            fields["original_amount_cents"] = None
+            fields["fx_rate"] = None
+    if "note" in body:
+        fields["note"] = _clip(body.get("note"), 200)
+    if "occurred_on" in body:
+        day = str(body.get("occurred_on") or "").strip()
+        if not DAY_RE.match(day):
+            raise back_host.PluginHttpError(400, "日期格式应为 YYYY-MM-DD。")
+        try:
+            date.fromisoformat(day)
+        except ValueError:
+            raise back_host.PluginHttpError(400, "日期不合法。")
+        fields["occurred_on"] = day
+    if "category_id" in body:
+        raw = body.get("category_id")
+        if raw in (None, "", "null"):
+            fields["category_id"] = None
+        else:
+            cid = _int_param(raw, "category_id")
+            if not db.query("SELECT id FROM spend_categories WHERE id=?", (cid,)):
+                raise back_host.PluginHttpError(400, "分类不存在。")
+            fields["category_id"] = cid
+    if not fields:
+        return {"ok": True, "item": _entry_out(current)}
+    fields["updated_at"] = _now_iso()
+    keys = ", ".join(f"{k}=?" for k in fields)
+    with db.connect() as conn:
+        conn.execute(f"UPDATE spend_entries SET {keys} WHERE id=?", (*fields.values(), entry_id))
+        conn.commit()
+    row = db.query("SELECT * FROM spend_entries WHERE id=?", (entry_id,))[0]
+    return {"ok": True, "item": _entry_out(row)}
+
+
+def delete_entry(ctx, request):
+    db = _db(ctx)
+    entry_id = _int_param(request.params.get("entry_id"), "entry_id")
+    with db.connect() as conn:
+        cur = conn.execute("DELETE FROM spend_entries WHERE id=?", (entry_id,))
+        conn.commit()
+    if cur.rowcount == 0:
+        raise back_host.PluginHttpError(404, "这笔记录不存在。")
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ 路由：分类
+def list_categories(ctx, request):
+    db = _db(ctx)
+    return {"ok": True, "items": [_category_out(r) for r in db.query("SELECT * FROM spend_categories ORDER BY sort, id")]}
+
+
+def create_category(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    name = _clip(body.get("name"), 20)
+    if not name:
+        raise back_host.PluginHttpError(400, "分类名称不能为空。")
+    dup = db.query("SELECT id FROM spend_categories WHERE lower(name)=lower(?)", (name,))
+    if dup:
+        raise back_host.PluginHttpError(409, "已经有同名分类了。")
+    color = _color(body.get("color"), "#94a3b8")
+    kind = _clip(body.get("kind"), 20) or "other"
+    rows = db.query("SELECT COALESCE(MAX(sort),0) AS m FROM spend_categories")
+    sort = int(rows[0]["m"] or 0) + 10
+    now = _now_iso()
+    with db.connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO spend_categories(name,kind,color,sort,archived,created_at,updated_at) VALUES(?,?,?,?,0,?,?)",
+            (name, kind, color, sort, now, now),
+        )
+        new_id = int(cur.lastrowid)
+        conn.commit()
+    row = db.query("SELECT * FROM spend_categories WHERE id=?", (new_id,))[0]
+    return {"ok": True, "item": _category_out(row)}
+
+
+def update_category(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    cat_id = _int_param(request.params.get("category_id"), "category_id")
+    rows = db.query("SELECT * FROM spend_categories WHERE id=?", (cat_id,))
+    if not rows:
+        raise back_host.PluginHttpError(404, "分类不存在。")
+    current = rows[0]
+    fields = {}
+    if "name" in body:
+        name = _clip(body.get("name"), 20)
+        if not name:
+            raise back_host.PluginHttpError(400, "分类名称不能为空。")
+        dup = db.query("SELECT id FROM spend_categories WHERE lower(name)=lower(?) AND id<>?", (name, cat_id))
+        if dup:
+            raise back_host.PluginHttpError(409, "已经有同名分类了。")
+        fields["name"] = name
+    if "color" in body:
+        fields["color"] = _color(body.get("color"), current["color"] or "#94a3b8")
+    if "sort" in body:
+        try:
+            fields["sort"] = int(body.get("sort"))
+        except (TypeError, ValueError):
+            raise back_host.PluginHttpError(400, "排序值必须是整数。")
+    if "archived" in body:
+        fields["archived"] = 1 if body.get("archived") else 0
+    if not fields:
+        return {"ok": True, "item": _category_out(current)}
+    fields["updated_at"] = _now_iso()
+    keys = ", ".join(f"{k}=?" for k in fields)
+    with db.connect() as conn:
+        conn.execute(f"UPDATE spend_categories SET {keys} WHERE id=?", (*fields.values(), cat_id))
+        conn.commit()
+    row = db.query("SELECT * FROM spend_categories WHERE id=?", (cat_id,))[0]
+    return {"ok": True, "item": _category_out(row)}
+
+
+def delete_category(ctx, request):
+    db = _db(ctx)
+    cat_id = _int_param(request.params.get("category_id"), "category_id")
+    rows = db.query("SELECT id FROM spend_categories WHERE id=?", (cat_id,))
+    if not rows:
+        raise back_host.PluginHttpError(404, "分类不存在。")
+    used = db.query("SELECT COUNT(*) AS n FROM spend_entries WHERE category_id=?", (cat_id,))
+    count = int(used[0]["n"] or 0) if used else 0
+    if count > 0:
+        raise back_host.PluginHttpError(409, f"这个分类下还有 {count} 笔流水，删不掉，先归档吧。")
+    with db.connect() as conn:
+        conn.execute("DELETE FROM spend_budget_template WHERE category_id=?", (cat_id,))
+        conn.execute("DELETE FROM spend_budget_overrides WHERE category_id=?", (cat_id,))
+        conn.execute("DELETE FROM spend_categories WHERE id=?", (cat_id,))
+        conn.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ 路由：预算
+def get_budgets(ctx, request):
+    db = _db(ctx)
+    month = _month_str(request)
+    return {"ok": True, "budgets": _budgets(db, month)}
+
+
+def put_budgets(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    scope = str(body.get("scope") or "template").strip().lower()
+    if scope not in ("template", "month"):
+        raise back_host.PluginHttpError(400, "scope 只能是 template 或 month。")
+    month = _month_str(request)
+    raw_cat = body.get("category_id", 0)
+    category_id = 0 if raw_cat in (None, "", "null", 0, "0") else _int_param(raw_cat, "category_id")
+    if category_id != 0 and not db.query("SELECT id FROM spend_categories WHERE id=?", (category_id,)):
+        raise back_host.PluginHttpError(400, "分类不存在。")
+    raw_amount = body.get("amount")
+    limit_cents = None
+    if raw_amount is not None and str(raw_amount).strip() != "":
+        limit_cents = _to_cents(raw_amount, "预算")
+    now = _now_iso()
+    with db.connect() as conn:
+        if scope == "template":
+            if limit_cents is None or limit_cents <= 0:
+                conn.execute("DELETE FROM spend_budget_template WHERE category_id=?", (category_id,))
+            else:
+                conn.execute(
+                    "INSERT INTO spend_budget_template(category_id,limit_cents,updated_at) VALUES(?,?,?)"
+                    " ON CONFLICT(category_id) DO UPDATE SET limit_cents=excluded.limit_cents, updated_at=excluded.updated_at",
+                    (category_id, limit_cents, now),
+                )
+        else:
+            if limit_cents is None:
+                conn.execute(
+                    "DELETE FROM spend_budget_overrides WHERE month=? AND category_id=?",
+                    (month, category_id),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO spend_budget_overrides(month,category_id,limit_cents,updated_at) VALUES(?,?,?,?)"
+                    " ON CONFLICT(month,category_id) DO UPDATE SET limit_cents=excluded.limit_cents, updated_at=excluded.updated_at",
+                    (month, category_id, limit_cents, now),
+                )
+        conn.commit()
+    return {"ok": True, "budgets": _budgets(db, month)}
+
+
+# ------------------------------------------------------------------ 路由：设置 / 汇率 / 放弃消费 / 总览砖
+def get_settings(ctx, request):
+    return {"ok": True, "settings": _settings(_db(ctx))}
+
+
+def put_settings(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    current = _settings(db)
+    fields = {}
+    if "currency" in body:
+        currency = str(body.get("currency") or "").strip().upper()
+        if not CURRENCY_RE.match(currency):
+            raise back_host.PluginHttpError(400, "币种代码格式不对。")
+        fields["currency"] = currency
+    if "gate_enabled" in body:
+        fields["gate_enabled"] = 1 if body.get("gate_enabled") else 0
+    if "gate_single" in body:
+        fields["gate_single_cents"] = _to_cents(body.get("gate_single"), "提醒金额") if str(body.get("gate_single") or "").strip() else 0
+    if "gate_daily_enabled" in body:
+        fields["gate_daily_enabled"] = 1 if body.get("gate_daily_enabled") else 0
+    if "gate_daily" in body:
+        fields["gate_daily_cents"] = _to_cents(body.get("gate_daily"), "日累计提醒金额") if str(body.get("gate_daily") or "").strip() else 0
+    if "streak_enabled" in body:
+        fields["streak_enabled"] = 1 if body.get("streak_enabled") else 0
+    if "weekly_review_enabled" in body:
+        fields["weekly_review_enabled"] = 1 if body.get("weekly_review_enabled") else 0
+    if fields:
+        fields["updated_at"] = _now_iso()
+        keys = ", ".join(f"{k}=?" for k in fields)
+        with db.connect() as conn:
+            conn.execute(f"UPDATE spend_settings SET {keys} WHERE id=1", tuple(fields.values()))
+            conn.commit()
+    return {"ok": True, "settings": _settings(db)}
+
+
+def get_fx(ctx, request):
+    db = _db(ctx)
+    base = str(_query(request, "base") or _settings(db)["currency"]).strip().upper()
+    if not CURRENCY_RE.match(base):
+        raise back_host.PluginHttpError(400, "币种代码格式不对。")
+    info = _rates(db, base)
+    return {"ok": True, **info}
+
+
+def create_skip(ctx, request):
+    db = _db(ctx)
+    body = _body(request)
+    cents = _to_cents(body.get("amount"))
+    if cents <= 0:
+        raise back_host.PluginHttpError(400, "金额必须大于 0。")
+    occurred_on = str(body.get("occurred_on") or "").strip() or _today_str(request)
+    if not DAY_RE.match(occurred_on):
+        raise back_host.PluginHttpError(400, "日期格式应为 YYYY-MM-DD。")
+    now = _now_iso()
+    with db.connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO spend_skips(amount_cents,category_id,note,occurred_on,created_at) VALUES(?,?,?,?,?)",
+            (cents, body.get("category_id") if body.get("category_id") not in ("", "null") else None,
+             _clip(body.get("note"), 200), occurred_on, now),
+        )
+        new_id = int(cur.lastrowid)
+        conn.commit()
+    return {"ok": True, "id": new_id, "amount_cents": cents}
+
+
+def get_tile(ctx, request):
+    db = _db(ctx)
+    month = _month_str(request)
+    today = _today_str(request)
+    summary = _summary(db, month, today)
+    settings = _settings(db)
+    return {
+        "ok": True,
+        "month": summary["month"],
+        "today": summary["today"],
+        "currency": settings["currency"],
+        "spent_cents": summary["spent_cents"],
+        "budget_cents": summary["budget_cents"],
+        "left_cents": summary["left_cents"],
+        "pct": summary["pct"],
+        "days_left": summary["days_left"],
+        "today_cents": summary["today_cents"],
+        "entry_count": summary["entry_count"],
+        "daily": summary["daily"],
+        "by_category": summary["by_category"],
+        "streak_days": summary["streak_days"],
+        "no_spend_days": summary["no_spend_days"],
+        "saved_cents": summary["saved_cents"],
+        "saved_count": summary["saved_count"],
+    }
+
+
+ROUTE_FUNCS = [
+    ("GET", "/v1/state", get_state),
+    ("GET", "/v1/entries", list_entries),
+    ("POST", "/v1/entries", create_entry),
+    ("PATCH", "/v1/entries/{entry_id}", update_entry),
+    ("DELETE", "/v1/entries/{entry_id}", delete_entry),
+    ("GET", "/v1/categories", list_categories),
+    ("POST", "/v1/categories", create_category),
+    ("PUT", "/v1/categories/{category_id}", update_category),
+    ("DELETE", "/v1/categories/{category_id}", delete_category),
+    ("GET", "/v1/budgets", get_budgets),
+    ("PUT", "/v1/budgets", put_budgets),
+    ("GET", "/v1/settings", get_settings),
+    ("PUT", "/v1/settings", put_settings),
+    ("GET", "/v1/fx", get_fx),
+    ("POST", "/v1/skips", create_skip),
+    ("GET", "/v1/tile", get_tile),
+]
+
+
+def register(ctx):
+    for method, path, handler in ROUTE_FUNCS:
+        ctx.route(method, path, handler)

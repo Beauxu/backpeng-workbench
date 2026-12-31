@@ -1,0 +1,119 @@
+{
+  "id": "spend-tracker",
+  "name": "花销管家",
+  "version": "1.0.0",
+  "description": "记一笔、看流水、管预算：3 秒入账，预算信封 + 冲动闸门，帮你把省钱变成习惯。",
+  "category": "效率",
+  "kind": "card",
+  "protocol": "back/3",
+  "api_version": 3,
+  "surface": [
+    "identity"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 12,
+    "h": 30
+  },
+  "min_size": {
+    "w": 8,
+    "h": 18
+  },
+  "entry": "client.js",
+  "style": "module.css",
+  "icon": "spend",
+  "placement": [
+    "identity"
+  ],
+  "data_scope": "none",
+  "inject": {
+    "services": [
+      "db",
+      "auth"
+    ]
+  },
+  "contributes": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/v1/state",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/entries",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/entries",
+        "auth": "session"
+      },
+      {
+        "method": "PATCH",
+        "path": "/v1/entries/{entry_id}",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/entries/{entry_id}",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/categories",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/categories",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/categories/{category_id}",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/categories/{category_id}",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/budgets",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/budgets",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/settings",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/settings",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/fx",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/skips",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/tile",
+        "auth": "session"
+      }
+    ]
+  }
+}
