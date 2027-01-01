@@ -366,6 +366,43 @@ export default {
       return `<div class="spend-feed">${weeklyHtml()}${blocks.join('')}</div>`;
     }
 
+    function tierDonut(stats, cur) {
+      const total = Number(stats.total_cents || 0);
+      if (total <= 0) return '<p class="spend-hint">本月还没有支出记录，没什么可反思的。</p>';
+      const byKey = {};
+      (stats.tiers || []).forEach((t) => { byKey[t.key] = t; });
+      const segs = [];
+      const legend = [];
+      let cum = 0;
+      ['must', 'comfort', 'luxury', 'none'].forEach((key) => {
+        const t = byKey[key];
+        if (!t) return;
+        const cents = Number(t.cents || 0);
+        const share = (cents * 100) / total;
+        if (share > 0) {
+          segs.push(`<circle class="spend-donut-seg is-${key}" cx="21" cy="21" r="15.9155" stroke-width="6.5" stroke-dasharray="${share.toFixed(2)} ${(100 - share).toFixed(2)}" stroke-dashoffset="${(25 - cum).toFixed(2)}"></circle>`);
+        }
+        cum += share;
+        legend.push(`<li class="spend-dlegend is-${key}">
+          <span class="spend-dlegend-sw"></span>
+          <span class="spend-dlegend-name">${snap(t.label)}</span>
+          <span class="spend-dlegend-val">${snap(fmtMoney(cents, cur))}</span>
+          <span class="spend-dlegend-pct">${Number(t.pct) || 0}%</span>
+          <span class="spend-dlegend-cnt">${Number(t.count) || 0} 笔</span>
+        </li>`);
+      });
+      return `<div class="spend-donut-wrap">
+        <div class="spend-donut-fig">
+          <svg class="spend-donut" viewBox="0 0 42 42" role="img" aria-label="本月支出分层占比">
+            <circle class="spend-donut-track" cx="21" cy="21" r="15.9155" stroke-width="6.5"></circle>
+            ${segs.join('')}
+          </svg>
+          <div class="spend-donut-center"><strong>${snap(fmtMoney(total, cur))}</strong><span>本月支出</span></div>
+        </div>
+        <ul class="spend-donut-legend">${legend.join('')}</ul>
+      </div>`;
+    }
+
     function reflectHtml() {
       const stats = state.reflectStats;
       const refl = state.reflection;
@@ -373,12 +410,6 @@ export default {
       if (!stats) return '<div class="spend-empty"><strong>反思数据读取中</strong><span>刷新一下再试。</span></div>';
       const pendingCount = refl ? Number(refl.pending_count || 0) : 0;
       const totalCount = (stats.rated_count || 0) + (stats.unrated_count || 0);
-      const tiers = (stats.tiers || []).map((t) => `
-        <div class="spend-tier-row">
-          <span class="spend-tier-name is-${snap(t.key)}">${snap(t.label)}</span>
-          <span class="spend-tier-bar"><span class="is-${snap(t.key)}" data-width="${Number(t.pct) || 0}"></span></span>
-          <span class="spend-tier-amt">${snap(fmtMoney(t.cents, cur))} · ${Number(t.pct) || 0}%</span>
-        </div>`).join('');
       const cats = (stats.by_category || []).map((c) => {
         const seg = (k) => `<span class="is-${k}" data-width="${pctOf(c.tiers[k] || 0, c.total_cents)}"></span>`;
         const meta = TIER_META.map((t) => `${t.label} ${snap(fmtMoney(c.tiers[t.key] || 0, cur))}`).join(' · ');
@@ -410,7 +441,7 @@ export default {
         </div>
         <p class="spend-hint">每一笔支出都会自动进入待反思（最近 30 天），不随机抽、不会漏；想起来就点开过一遍，评过的随时能改判。</p>
         <h4 class="spend-set-title">本月支出分层</h4>
-        <div class="spend-tier-list">${tiers}</div>
+        ${tierDonut(stats, cur)}
         <h4 class="spend-set-title">按分类看分层</h4>
         <div class="spend-rcats">${cats || '<p class="spend-hint">本月还没有支出记录。</p>'}</div>
         <h4 class="spend-set-title">最近已评（点一下可改判）</h4>
