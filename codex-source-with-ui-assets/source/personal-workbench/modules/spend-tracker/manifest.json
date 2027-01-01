@@ -1,7 +1,7 @@
 {
   "id": "spend-tracker",
   "name": "花销管家",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "记一笔、看流水、管预算：3 秒入账，预算信封 + 冲动闸门 + 消费反思问卷，帮你把省钱变成习惯。",
   "category": "理财",
   "kind": "card",

@@ -3,10 +3,12 @@
   display:flex;
   flex-direction:column;
   gap:10px;
+  height:100%;
   min-height:0;
   font-variant-numeric:tabular-nums;
 }
 .spend-head{
+  flex:none;
   align-items:center;
   gap:8px;
 }
@@ -70,6 +72,7 @@
 
 /* ---------- 记一笔（吸在卡片顶部，不做浮动按钮） ---------- */
 .spend-composer-host{
+  flex:none;
   overflow:hidden;
 }
 .spend-composer{
@@ -192,6 +195,7 @@
 
 /* ---------- 顶部大数 ---------- */
 .spend-hero{
+  flex:none;
   display:grid;
   gap:7px;
   padding:11px 12px;
@@ -283,6 +287,7 @@
 
 /* ---------- 页签 ---------- */
 .spend-tabs{
+  flex:none;
   display:flex;
   gap:2px;
   padding:3px;
@@ -311,7 +316,8 @@
   box-shadow:var(--back-shadow-card);
 }
 .spend-body{
-  min-height:0;
+  flex:1 1 auto;
+  min-height:96px;
   overflow:auto;
   padding-right:2px;
 }
@@ -806,6 +812,10 @@
   .spend-body{
     max-height:none;
   }
+  .spend-card{
+    height:auto;
+    min-height:100%;
+  }
 }
 
 /* ---------- 周复盘 ---------- */
@@ -1054,6 +1064,7 @@
 
 /* ---------- 消费反思问卷 ---------- */
 .spend-reflect-cta{
+  flex:none;
   display:flex;
   align-items:center;
   justify-content:space-between;
