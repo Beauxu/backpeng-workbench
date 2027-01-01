@@ -1,0 +1,27 @@
+/* 健康总览（fov）：只读砖块，填满砖块、不产生滚动就好。 */
+.fov-card{display:flex;flex-direction:column;gap:8px;height:100%;min-height:0;font-variant-numeric:tabular-nums}
+.fov-head{align-items:center;gap:8px;flex:none}
+.fov-date{margin-left:auto;color:var(--back-color-ink-muted);font-size:var(--back-font-size-sm)}
+.fov-status{flex:none;display:flex;gap:6px;flex-wrap:wrap}
+.fov-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border:1px solid var(--back-color-line-soft);border-radius:var(--back-radius-pill);background:var(--back-color-bg-surface-soft);color:var(--back-color-ink-muted);font-size:var(--back-font-size-sm)}
+.fov-pill.is-on{border-color:var(--back-color-feedback-success);color:var(--back-color-feedback-success);background:var(--back-color-accent-soft)}
+.fov-grid{flex:1 1 auto;display:grid;grid-template-columns:1.25fr 1fr;grid-template-rows:auto auto;gap:8px;min-height:0;overflow:auto}
+.fov-panel{display:grid;gap:6px;align-content:start;padding:9px 10px;border:1px solid var(--back-color-line-soft);border-radius:var(--back-radius-md);background:var(--back-color-bg-surface-card)}
+.fov-panel h4{margin:0;font-size:var(--back-font-size-sm);font-weight:640;color:var(--back-color-ink-muted)}
+.fov-panel-wide{grid-column:1 / -1}
+.fov-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.fov-nums strong{display:block;color:var(--back-color-ink-strong);font-size:var(--back-font-size-15);font-weight:680;line-height:1.25}
+.fov-nums span{color:var(--back-color-ink-muted);font-size:var(--back-font-size-sm)}
+.fov-spark,.fov-parts{width:100%;height:auto}
+.fov-line{fill:none;stroke:var(--back-color-accent-primary);stroke-width:1.8;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.fov-dot{fill:var(--back-color-accent-primary)}
+.fov-target{stroke:var(--back-color-feedback-success);stroke-width:1.2;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.fov-bar-label{font-size:9px;fill:var(--back-color-ink-muted)}
+.fov-bar-value{font-size:9px;fill:var(--back-color-ink-primary)}
+.fov-sub{margin:0;color:var(--back-color-ink-muted);font-size:var(--back-font-size-sm)}
+.fov-hint{margin:0;color:var(--back-color-ink-muted);font-size:var(--back-font-size-sm);line-height:1.6}
+
+@media (max-width:768px){
+  .fov-grid{grid-template-columns:1fr}
+  .fov-nums{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

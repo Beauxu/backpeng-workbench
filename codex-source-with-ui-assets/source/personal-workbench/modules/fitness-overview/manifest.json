@@ -1,0 +1,29 @@
+{
+  "id": "fitness-overview",
+  "name": "健康总览",
+  "version": "1.0.0",
+  "description": "总览页的体检砖块：今天称了没、练了没，体重趋势与距目标、本周训练/有氧量，一眼看到身体这条线的状态。",
+  "category": "健康",
+  "kind": "card",
+  "protocol": "back/3",
+  "api_version": 3,
+  "surface": [
+    "overview"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 12,
+    "h": 22
+  },
+  "min_size": {
+    "w": 8,
+    "h": 14
+  },
+  "entry": "client.js",
+  "style": "module.css",
+  "icon": "pulse",
+  "placement": [
+    "overview"
+  ],
+  "data_scope": "none"
+}

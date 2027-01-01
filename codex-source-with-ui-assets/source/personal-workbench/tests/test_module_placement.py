@@ -7,8 +7,10 @@ import canvas_store as cs
 
 MODULES = pathlib.Path(__file__).resolve().parents[1] / 'modules'
 EXPECTED = {
+    'body-log': ['identity'],
     'customers': ['identity'],
     'finance-assets': ['identity'],
+    'fitness-overview': ['overview'],
     'habits': ['identity'],
     'mail': ['identity'],
     'materials': ['identity'],
@@ -31,11 +33,14 @@ EXPECTED = {
     'trading-position': ['identity'],
     'trading-rolling': ['identity'],
     'video': ['identity'],
+    'workout': ['identity'],
     'x-feed': ['identity'],
 }
 EXPECTED_SCOPE = {
+    'body-log': 'none',
     'customers': 'identity',
     'finance-assets': 'instance',
+    'fitness-overview': 'none',
     'habits': 'instance',
     'mail': 'identity',
     'materials': 'identity',
@@ -58,6 +63,7 @@ EXPECTED_SCOPE = {
     'trading-position': 'none',
     'trading-rolling': 'none',
     'video': 'instance',
+    'workout': 'none',
     'x-feed': 'instance',
 }
 

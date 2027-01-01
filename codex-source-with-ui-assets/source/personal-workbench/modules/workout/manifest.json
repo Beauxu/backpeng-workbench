@@ -1,0 +1,125 @@
+{
+  "id": "workout",
+  "name": "训练",
+  "version": "1.0.0",
+  "description": "挑模板开练：逐组记重量×次数，自动带出上次成绩方便渐进；873 个动作的中文库（含要点/常见错误），加练完的有氧。数据全局共享。",
+  "category": "健康",
+  "kind": "card",
+  "protocol": "back/3",
+  "api_version": 3,
+  "surface": [
+    "identity"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 12,
+    "h": 32
+  },
+  "min_size": {
+    "w": 8,
+    "h": 16
+  },
+  "entry": "client.js",
+  "style": "module.css",
+  "icon": "pulse",
+  "placement": [
+    "identity"
+  ],
+  "data_scope": "none",
+  "inject": {
+    "services": [
+      "db",
+      "events"
+    ]
+  },
+  "events": {
+    "emits": [
+      "workout.session.saved",
+      "workout.cardio.saved"
+    ]
+  },
+  "contributes": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/v1/library",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/exercises/{exercise_id}",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/state",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/templates",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/templates/{template_id}",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/templates/{template_id}",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sessions",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/sessions",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/sessions/{session_id}",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/last",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/draft",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/draft",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/draft",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/cardio",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/cardio/{cardio_id}",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/tile",
+        "auth": "session"
+      }
+    ]
+  }
+}
