@@ -1,9 +1,9 @@
 {
   "id": "spend-tracker",
   "name": "花销管家",
-  "version": "1.1.1",
-  "description": "记一笔、看流水、管预算：3 秒入账，预算信封 + 冲动闸门，帮你把省钱变成习惯。",
-  "category": "效率",
+  "version": "1.2.0",
+  "description": "记一笔、看流水、管预算：3 秒入账，预算信封 + 冲动闸门 + 消费反思问卷，帮你把省钱变成习惯。",
+  "category": "理财",
   "kind": "card",
   "protocol": "back/3",
   "api_version": 3,
@@ -152,6 +152,21 @@
       {
         "method": "GET",
         "path": "/v1/linked",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/reflection",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/reflection/answer",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/reflection/stats",
         "auth": "session"
       }
     ]

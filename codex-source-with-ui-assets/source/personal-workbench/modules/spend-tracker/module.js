@@ -9,7 +9,13 @@ const CURRENCIES = [
 ];
 const SYMBOL = { CNY: '¥', USD: '$', HKD: 'HK$', EUR: '€', JPY: '¥', GBP: '£', TWD: 'NT$', KRW: '₩', SGD: 'S$', AUD: 'A$', CAD: 'C$', THB: '฿', MYR: 'RM' };
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
-const TABS = [['feed', '流水'], ['budget', '预算'], ['goals', '目标'], ['cats', '分类'], ['settings', '设置']];
+const TABS = [['feed', '流水'], ['reflect', '反思'], ['budget', '预算'], ['goals', '目标'], ['cats', '分类'], ['settings', '设置']];
+const TIER_META = [
+  { key: 'must', label: '必需', hint: '维持基本生活，不花不行' },
+  { key: 'comfort', label: '优质生活', hint: '改善体验，物有所值' },
+  { key: 'luxury', label: '奢侈享乐', hint: '冲动或明显超出需要' },
+];
+const TIER_LABEL = { must: '必需', comfort: '优质生活', luxury: '奢侈享乐' };
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 function sym(code) { return SYMBOL[code] || (code ? `${code} ` : '¥'); }
@@ -68,11 +74,13 @@ export default {
         </div>
       </div>
       <div class="spend-composer-host" data-spend-composer hidden></div>
+      <button class="spend-reflect-cta" type="button" data-reflect-open hidden></button>
       <div class="spend-hero" data-spend-hero></div>
       <div class="spend-tabs" role="tablist" data-spend-tabs></div>
       <div class="spend-body" data-spend-body><p class="module-empty">读取中…</p></div>
       <div class="spend-toast" data-spend-toast hidden></div>
-      <dialog class="spend-gate" data-spend-gate></dialog>`;
+      <dialog class="spend-gate" data-spend-gate></dialog>
+      <dialog class="spend-reflect-dialog" data-reflect-dialog></dialog>`;
     return article;
   },
 
@@ -86,6 +94,8 @@ export default {
       body: root.querySelector('[data-spend-body]'),
       toast: root.querySelector('[data-spend-toast]'),
       gate: root.querySelector('[data-spend-gate]'),
+      reflectCta: root.querySelector('[data-reflect-open]'),
+      reflectDialog: root.querySelector('[data-reflect-dialog]'),
     };
     const state = {
       month: currentMonth(),
@@ -98,6 +108,9 @@ export default {
       weekly: null,
       subs: null,
       goals: [],
+      reflection: null,
+      reflectStats: null,
+      rq: null,
       disposed: false,
       toastTimer: 0,
     };
@@ -138,15 +151,19 @@ export default {
         if (state.disposed) return;
         state.data = data;
         const today = todayISO();
-        const [weekly, goals, subs] = await Promise.all([
+        const [weekly, goals, subs, reflection, reflectStats] = await Promise.all([
           api(`/weekly?today=${today}`).catch(() => null),
           api('/goals').catch(() => null),
           api(`/subscriptions?today=${today}`).catch(() => null),
+          api(`/reflection?today=${today}`).catch(() => null),
+          api(`/reflection/stats?month=${encodeURIComponent(state.month)}`).catch(() => null),
         ]);
         if (state.disposed) return;
         state.weekly = weekly;
         state.goals = (goals && goals.items) || [];
         state.subs = subs;
+        state.reflection = reflection;
+        state.reflectStats = reflectStats;
         renderAll();
       } catch (error) {
         if (state.disposed) return;
@@ -161,9 +178,18 @@ export default {
       els.month.textContent = monthLabel(state.month);
       els.sub.textContent = `${monthLabel(state.month)} · 已记 ${summary.entry_count} 笔 · 今日 ${fmtMoney(summary.today_cents, state.data.settings.currency)}`;
       renderHero();
+      renderReflectCta();
       renderTabs();
       renderBody();
       renderComposer();
+    }
+
+    function renderReflectCta() {
+      const refl = state.reflection;
+      const n = refl ? Number(refl.pending_count || 0) : 0;
+      if (!n) { els.reflectCta.hidden = true; els.reflectCta.innerHTML = ''; return; }
+      els.reflectCta.hidden = false;
+      els.reflectCta.innerHTML = `<span class="spend-reflect-cta-label">消费反思 · 还有 <strong>${n}</strong> 笔没评</span><span class="spend-reflect-cta-go">开始 →</span>`;
     }
 
     function toneOf(total, budget) {
@@ -213,6 +239,7 @@ export default {
       if (state.tab === 'goals') { els.body.innerHTML = goalsHtml(); paintDots(els.body); return; }
       if (state.tab === 'cats') { els.body.innerHTML = catsHtml(); paintDots(els.body); return; }
       if (state.tab === 'settings') { els.body.innerHTML = settingsHtml(); return; }
+      if (state.tab === 'reflect') { els.body.innerHTML = reflectHtml(); paintDots(els.body); return; }
       els.body.innerHTML = feedHtml();
       paintDots(els.body);
     }
@@ -324,7 +351,7 @@ export default {
           return `<li class="spend-row">
             <span class="spend-dot" data-dot="${snap(color)}"></span>
             <span class="spend-row-text">
-              <span class="spend-row-title">${snap(name)}</span>
+              <span class="spend-row-title">${snap(name)}${e.tier ? `<span class="spend-tier-tag is-${snap(e.tier)}">${snap(TIER_LABEL[e.tier] || e.tier)}</span>` : ''}</span>
               ${e.note ? `<span class="spend-row-note">${snap(e.note)}</span>` : ''}
             </span>
             <span class="spend-row-amt">${snap(fmtMoney(e.amount_cents, cur))}${foreign}</span>
@@ -337,6 +364,173 @@ export default {
         </section>`);
       });
       return `<div class="spend-feed">${weeklyHtml()}${blocks.join('')}</div>`;
+    }
+
+    function reflectHtml() {
+      const stats = state.reflectStats;
+      const refl = state.reflection;
+      const cur = state.data.settings.currency;
+      if (!stats) return '<div class="spend-empty"><strong>反思数据读取中</strong><span>刷新一下再试。</span></div>';
+      const pendingCount = refl ? Number(refl.pending_count || 0) : 0;
+      const totalCount = (stats.rated_count || 0) + (stats.unrated_count || 0);
+      const tiers = (stats.tiers || []).map((t) => `
+        <div class="spend-tier-row">
+          <span class="spend-tier-name is-${snap(t.key)}">${snap(t.label)}</span>
+          <span class="spend-tier-bar"><span class="is-${snap(t.key)}" data-width="${Number(t.pct) || 0}"></span></span>
+          <span class="spend-tier-amt">${snap(fmtMoney(t.cents, cur))} · ${Number(t.pct) || 0}%</span>
+        </div>`).join('');
+      const cats = (stats.by_category || []).map((c) => {
+        const seg = (k) => `<span class="is-${k}" data-width="${pctOf(c.tiers[k] || 0, c.total_cents)}"></span>`;
+        const meta = TIER_META.map((t) => `${t.label} ${snap(fmtMoney(c.tiers[t.key] || 0, cur))}`).join(' · ');
+        return `<div class="spend-rcat">
+          <div class="spend-rcat-head">
+            <span class="spend-dot" data-dot="${snap(c.color)}"></span>
+            <span class="spend-rcat-name">${snap(c.name)}</span>
+            <span class="spend-rcat-total">${snap(fmtMoney(c.total_cents, cur))}</span>
+          </div>
+          <div class="spend-rcat-bar">${seg('must')}${seg('comfort')}${seg('luxury')}${seg('none')}</div>
+          <div class="spend-rcat-meta">${meta}${c.tiers.none ? ` · 未评 ${snap(fmtMoney(c.tiers.none, cur))}` : ''}</div>
+        </div>`;
+      }).join('');
+      const rated = ((refl && refl.rated_recent) || []).map((e) => {
+        const cat = catOf(e.category_id);
+        const name = cat ? cat.name : '未分类';
+        const picks = TIER_META.map((t) => `<button class="spend-tier-pick is-${t.key}${e.tier === t.key ? ' is-on' : ''}" type="button" data-reflect-set="${e.id}|${t.key}" aria-label="${t.label}">${t.label}</button>`).join('');
+        return `<li class="spend-rdone">
+          <span class="spend-rdone-text"><strong>${snap(name)}</strong>${e.note ? `<span>${snap(e.note)}</span>` : ''}</span>
+          <span class="spend-rdone-amt">${snap(fmtMoney(e.amount_cents, cur))}</span>
+          <span class="spend-rdone-date">${snap(String(e.occurred_on || '').slice(5))}</span>
+          <span class="spend-rdone-picks">${picks}</span>
+        </li>`;
+      }).join('');
+      return `<div class="spend-reflect">
+        <div class="spend-reflect-top">
+          <div class="spend-reflect-num"><strong>${stats.rated_count || 0}</strong> / ${totalCount} 笔已评 · 本月 ${snap(fmtMoney(stats.total_cents, cur))}</div>
+          ${pendingCount > 0 ? `<button class="spend-primary-btn" type="button" data-reflect-open>开始反思（${pendingCount} 笔）</button>` : ''}
+        </div>
+        <p class="spend-hint">每一笔支出都会自动进入待反思（最近 30 天），不随机抽、不会漏；想起来就点开过一遍，评过的随时能改判。</p>
+        <h4 class="spend-set-title">本月支出分层</h4>
+        <div class="spend-tier-list">${tiers}</div>
+        <h4 class="spend-set-title">按分类看分层</h4>
+        <div class="spend-rcats">${cats || '<p class="spend-hint">本月还没有支出记录。</p>'}</div>
+        <h4 class="spend-set-title">最近已评（点一下可改判）</h4>
+        ${rated ? `<ul class="spend-rdone-list">${rated}</ul>` : '<p class="spend-hint">还没有评过的支出。</p>'}
+      </div>`;
+    }
+
+    function openReflect() {
+      const refl = state.reflection;
+      const items = (refl && refl.pending) || [];
+      if (!items.length) { toast('没有待反思的支出'); return; }
+      state.rq = { queue: items.slice(), skipped: 0, answered: 0, total: items.length };
+      renderReflectDialog();
+      if (typeof els.reflectDialog.showModal === 'function') {
+        if (!els.reflectDialog.open) els.reflectDialog.showModal();
+      } else {
+        els.reflectDialog.setAttribute('open', '');
+      }
+    }
+
+    function renderReflectDialog() {
+      const rq = state.rq;
+      if (!rq) { els.reflectDialog.innerHTML = ''; return; }
+      const cur = state.data.settings.currency;
+      if (!rq.queue.length) {
+        const skippedRest = Boolean(rq.finishedSkipping);
+        const title = skippedRest ? '这一轮先到这儿' : '这一轮反思完了';
+        const left = skippedRest ? `还剩 ${rq.remaining || 0} 笔没评，想好了下次打开继续。` : (rq.answered > 0 ? `评了 ${rq.answered} 笔，评过的在「反思」里还能改判。` : '都评完了。');
+        els.reflectDialog.innerHTML = `<div class="spend-reflect-body">
+          <h3 class="spend-gate-title">${title}</h3>
+          <p class="spend-gate-text">${rq.answered > 0 && skippedRest ? `评了 ${rq.answered} 笔，` : ''}${left}</p>
+          <div class="spend-reflect-foot">
+            <span class="spend-hint">没评的会留在待反思里，不会漏</span>
+            <button class="spend-primary-btn" type="button" data-reflect-close>好</button>
+          </div>
+        </div>`;
+        return;
+      }
+      const e = rq.queue[0];
+      const cat = catOf(e.category_id);
+      const name = cat ? cat.name : '未分类';
+      const color = cat ? cat.color : '#94a3b8';
+      const foreign = e.currency && e.currency !== cur && e.original_amount_cents
+        ? `<span class="spend-row-orig">${snap(fmtMoney(e.original_amount_cents, e.currency))}</span>` : '';
+      const buttons = TIER_META.map((t) => `<button class="spend-tier-btn is-${t.key}" type="button" data-reflect-answer="${t.key}">
+          <strong>${t.label}</strong><span>${t.hint}</span>
+        </button>`).join('');
+      els.reflectDialog.innerHTML = `<div class="spend-reflect-body">
+        <div class="spend-reflect-head">
+          <span class="spend-reflect-progress">待反思 ${rq.total - rq.answered} 笔</span>
+          <button class="spend-ghost-btn" type="button" data-reflect-close aria-label="关闭">✕</button>
+        </div>
+        <div class="spend-reflect-entry">
+          <div class="spend-reflect-entry-meta">
+            <span class="spend-dot" data-dot="${snap(color)}"></span>
+            <span>${snap(name)}</span>
+            <span>${snap(dayLabel(e.occurred_on))}</span>
+          </div>
+          <strong class="spend-reflect-amt">${snap(fmtMoney(e.amount_cents, cur))}${foreign}</strong>
+          ${e.note ? `<span class="spend-reflect-note">${snap(e.note)}</span>` : ''}
+        </div>
+        <p class="spend-reflect-q">这笔钱属于哪一类？</p>
+        <div class="spend-reflect-actions">${buttons}</div>
+        <div class="spend-reflect-foot">
+          <button class="spend-ghost-btn" type="button" data-reflect-skip>这一笔想不好，放后面</button>
+          <span class="spend-hint">已评 ${rq.answered} 笔</span>
+        </div>
+      </div>`;
+      paintDots(els.reflectDialog);
+    }
+
+    async function answerReflect(tier) {
+      const rq = state.rq;
+      if (!rq || !rq.queue.length) return;
+      const current = rq.queue[0];
+      try {
+        await api('/reflection/answer', 'POST', { entry_id: current.id, tier });
+        rq.queue.shift();
+        rq.answered += 1;
+        rq.skipped = 0;
+        if (state.reflection) {
+          state.reflection.pending = (state.reflection.pending || []).filter((x) => Number(x.id) !== Number(current.id));
+          state.reflection.pending_count = state.reflection.pending.length;
+          renderReflectCta();
+        }
+        renderReflectDialog();
+      } catch (error) {
+        toast(error.message || '保存失败', true);
+      }
+    }
+
+    function skipReflect() {
+      const rq = state.rq;
+      if (!rq || !rq.queue.length) return;
+      rq.skipped += 1;
+      if (rq.skipped >= rq.queue.length) {
+        rq.remaining = rq.queue.length;
+        rq.finishedSkipping = true;
+        rq.queue = [];
+        renderReflectDialog();
+        return;
+      }
+      rq.queue.push(rq.queue.shift());
+      renderReflectDialog();
+    }
+
+    function closeReflect() {
+      try { if (els.reflectDialog.open) els.reflectDialog.close(); } catch (_) { /* ignore */ }
+      els.reflectDialog.removeAttribute('open');
+      state.rq = null;
+      if (!state.disposed) load();
+    }
+
+    async function setReflect(entryId, tier) {
+      try {
+        await api('/reflection/answer', 'POST', { entry_id: entryId, tier });
+        await load();
+      } catch (error) {
+        toast(error.message || '保存失败', true);
+      }
     }
 
     function envRow(catId, name, color, spent, limit, overridden) {
@@ -589,6 +783,18 @@ export default {
       const tab = hit('[data-spend-tab]');
       if (tab) { state.tab = tab.getAttribute('data-spend-tab'); if (state.tab !== 'feed') { state.composerOpen = false; } renderAll(); return; }
 
+      if (hit('[data-reflect-open]')) { openReflect(); return; }
+      if (hit('[data-reflect-close]')) { closeReflect(); return; }
+      const reflectAns = hit('[data-reflect-answer]');
+      if (reflectAns) { await answerReflect(reflectAns.getAttribute('data-reflect-answer')); return; }
+      if (hit('[data-reflect-skip]')) { skipReflect(); return; }
+      const reflectSet = hit('[data-reflect-set]');
+      if (reflectSet) {
+        const [rid, rtier] = reflectSet.getAttribute('data-reflect-set').split('|');
+        await setReflect(Number(rid), rtier);
+        return;
+      }
+
       if (hit('[data-comp-close]')) { toggleComposer(false); return; }
       if (hit('[data-comp-submit]')) { submitComp(); return; }
       const chip = hit('[data-comp-cat]');
@@ -789,6 +995,12 @@ export default {
       }
     };
 
+    const onReflectDialogClose = () => {
+      state.rq = null;
+      if (!state.disposed) load();
+    };
+    els.reflectDialog.addEventListener('close', onReflectDialogClose);
+
     root.addEventListener('click', onRootClick);
     root.addEventListener('change', onRootChange);
     root.addEventListener('input', onRootInput);
@@ -803,6 +1015,7 @@ export default {
       root.removeEventListener('change', onRootChange);
       root.removeEventListener('input', onRootInput);
       root.removeEventListener('keydown', onRootKey);
+      els.reflectDialog.removeEventListener('close', onReflectDialogClose);
     };
   },
 };

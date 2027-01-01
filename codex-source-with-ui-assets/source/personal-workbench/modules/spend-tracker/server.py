@@ -27,6 +27,16 @@ DEFAULT_CATEGORIES = [
     ("其他", "other", "#94a3b8", 60),
 ]
 
+# 消费反思：每一笔支出都可以被归到这三类里，独立问卷里做，不干扰记账。
+TIERS = [
+    ("must", "必需", "维持基本生活，不花不行"),
+    ("comfort", "优质生活", "改善体验，物有所值"),
+    ("luxury", "奢侈享乐", "冲动或明显超出需要"),
+]
+TIER_KEYS = {key for key, _, _ in TIERS}
+TIER_LABELS = {key: label for key, label, _ in TIERS}
+REFLECT_WINDOW_DAYS = 30
+
 
 # ------------------------------------------------------------------ 基础设施
 def migrate(ctx, conn):
@@ -62,6 +72,8 @@ def migrate(ctx, conn):
             currency TEXT NOT NULL DEFAULT 'CNY',
             original_amount_cents INTEGER,
             fx_rate REAL,
+            tier TEXT,
+            tier_at TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -104,6 +116,11 @@ def migrate(ctx, conn):
     for stmt in ddl.split(";"):
         if stmt.strip():
             conn.execute(stmt)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(spend_entries)")}
+    if "tier" not in cols:
+        conn.execute("ALTER TABLE spend_entries ADD COLUMN tier TEXT")
+    if "tier_at" not in cols:
+        conn.execute("ALTER TABLE spend_entries ADD COLUMN tier_at TEXT")
     now = _now_iso()
     row = conn.execute("SELECT COUNT(*) AS n FROM spend_categories").fetchone()
     if int(row[0] if row else 0) == 0:
@@ -262,6 +279,8 @@ def _entry_out(row):
         "currency": row["currency"] or "CNY",
         "original_amount_cents": int(row["original_amount_cents"]) if row["original_amount_cents"] is not None else None,
         "fx_rate": float(row["fx_rate"]) if row["fx_rate"] is not None else None,
+        "tier": row["tier"] if "tier" in row.keys() and row["tier"] in TIER_KEYS else None,
+        "tier_at": (row["tier_at"] if "tier_at" in row.keys() else None),
         "created_at": row["created_at"],
     }
 
@@ -1073,7 +1092,7 @@ def export_csv(ctx, request):
     rows = db.query(f"SELECT * FROM spend_entries{where} ORDER BY occurred_on, id", params)
     cats = {int(r["id"]): _category_out(r) for r in db.query("SELECT * FROM spend_categories")}
     settings = _settings(db)
-    lines = ["日期,分类,备注,金额(" + settings["currency"] + "),原币种,原币金额,汇率"]
+    lines = ["日期,分类,备注,金额(" + settings["currency"] + "),原币种,原币金额,汇率,消费层级"]
     for row in rows:
         cat = cats.get(int(row["category_id"])) if row["category_id"] is not None else None
         note = (row["note"] or "").replace('"', '""')
@@ -1085,6 +1104,7 @@ def export_csv(ctx, request):
             row["currency"] or "",
             (f"{int(row['original_amount_cents']) / 100:.2f}" if row["original_amount_cents"] is not None else ""),
             (f"{float(row['fx_rate']):.6f}" if row["fx_rate"] is not None else ""),
+            TIER_LABELS.get(row["tier"] if "tier" in row.keys() else None, "未评"),
         ]))
     name = f"spend-{month}.csv" if month else "spend-all.csv"
     return {"ok": True, "filename": name, "csv": "\ufeff" + "\r\n".join(lines) + "\r\n"}
@@ -1143,6 +1163,134 @@ def get_linked(ctx, request):
     }
 
 
+# ------------------------------------------------------------------ 消费反思
+def _reflect_cutoff(today):
+    return (date.fromisoformat(today) - timedelta(days=REFLECT_WINDOW_DAYS - 1)).isoformat()
+
+
+def get_reflection(ctx, request):
+    """待反思队列：窗口内（最近 30 天）所有还没评过的支出，逐笔进入，不随机抽。"""
+    db = _db(ctx)
+    today = _today_str(request)
+    cutoff = _reflect_cutoff(today)
+    pending_rows = db.query(
+        "SELECT * FROM spend_entries WHERE occurred_on>=? AND tier IS NULL"
+        " ORDER BY occurred_on DESC, id DESC",
+        (cutoff,),
+    )
+    rated_rows = db.query(
+        "SELECT * FROM spend_entries WHERE occurred_on>=? AND tier IS NOT NULL"
+        " ORDER BY tier_at DESC, id DESC LIMIT 30",
+        (cutoff,),
+    )
+    return {
+        "ok": True,
+        "today": today,
+        "cutoff": cutoff,
+        "pending": [_entry_out(r) for r in pending_rows],
+        "pending_count": len(pending_rows),
+        "rated_recent": [_entry_out(r) for r in rated_rows],
+        "tiers": [{"key": k, "label": label, "hint": hint} for k, label, hint in TIERS],
+    }
+
+
+def answer_reflection(ctx, request):
+    """给一笔支出评层级；tier 传空可撤销（回到待反思）。"""
+    db = _db(ctx)
+    body = _body(request)
+    entry_id = _int_param(body.get("entry_id"), "entry_id")
+    tier = body.get("tier")
+    if tier in (None, "", "null"):
+        tier = None
+    else:
+        tier = str(tier).strip()
+        if tier not in TIER_KEYS:
+            raise back_host.PluginHttpError(400, "层级只能是 must / comfort / luxury。")
+    if not db.query("SELECT id FROM spend_entries WHERE id=?", (entry_id,)):
+        raise back_host.PluginHttpError(404, "这笔记录不存在。")
+    now = _now_iso()
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE spend_entries SET tier=?, tier_at=?, updated_at=? WHERE id=?",
+            (tier, now if tier else None, now, entry_id),
+        )
+        conn.commit()
+    row = db.query("SELECT * FROM spend_entries WHERE id=?", (entry_id,))[0]
+    return {"ok": True, "item": _entry_out(row)}
+
+
+def get_reflection_stats(ctx, request):
+    """月度三层消费占比 + 按分类拆分。"""
+    db = _db(ctx)
+    month = _month_str(request)
+    start, nxt, _ = _month_bounds(month)
+    rows = db.query(
+        "SELECT e.*, c.name AS cat_name, c.color AS cat_color"
+        " FROM spend_entries e LEFT JOIN spend_categories c ON c.id = e.category_id"
+        " WHERE e.occurred_on>=? AND e.occurred_on<? ORDER BY e.occurred_on, e.id",
+        (start.isoformat(), nxt.isoformat()),
+    )
+    keys = list(TIER_KEYS) + ["none"]
+    bucket = {k: {"cents": 0, "count": 0} for k in keys}
+    cats = {}
+    total = 0
+    for row in rows:
+        cents = int(row["amount_cents"] or 0)
+        total += cents
+        tier = row["tier"] if row["tier"] in TIER_KEYS else "none"
+        bucket[tier]["cents"] += cents
+        bucket[tier]["count"] += 1
+        cid = row["category_id"]
+        slot = cats.get(cid)
+        if slot is None:
+            slot = {
+                "category_id": int(cid) if cid is not None else None,
+                "name": row["cat_name"] or "未分类",
+                "color": row["cat_color"] or "#94a3b8",
+                "total_cents": 0,
+                "tiers": {k: 0 for k in keys},
+            }
+            cats[cid] = slot
+        slot["total_cents"] += cents
+        slot["tiers"][tier] += cents
+
+    def pct(cents):
+        return round(cents * 100 / total) if total > 0 else 0
+
+    tiers = [
+        {
+            "key": k,
+            "label": label,
+            "hint": hint,
+            "cents": bucket[k]["cents"],
+            "count": bucket[k]["count"],
+            "pct": pct(bucket[k]["cents"]),
+        }
+        for k, label, hint in TIERS
+    ]
+    tiers.append({
+        "key": "none",
+        "label": "未评",
+        "hint": "还没做反思",
+        "cents": bucket["none"]["cents"],
+        "count": bucket["none"]["count"],
+        "pct": pct(bucket["none"]["cents"]),
+    })
+    by_category = sorted(cats.values(), key=lambda item: (-item["total_cents"], item["name"]))
+    rated_cents = total - bucket["none"]["cents"]
+    return {
+        "ok": True,
+        "month": month,
+        "total_cents": total,
+        "rated_cents": rated_cents,
+        "unrated_cents": bucket["none"]["cents"],
+        "rated_count": sum(bucket[k]["count"] for k in TIER_KEYS),
+        "unrated_count": bucket["none"]["count"],
+        "tiers": tiers,
+        "by_category": by_category,
+    }
+
+
 ROUTE_FUNCS = [
     ("GET", "/v1/state", get_state),
     ("GET", "/v1/entries", list_entries),
@@ -1168,6 +1316,9 @@ ROUTE_FUNCS = [
     ("GET", "/v1/subscriptions", get_subscriptions),
     ("GET", "/v1/export", export_csv),
     ("GET", "/v1/linked", get_linked),
+    ("GET", "/v1/reflection", get_reflection),
+    ("POST", "/v1/reflection/answer", answer_reflection),
+    ("GET", "/v1/reflection/stats", get_reflection_stats),
 ]
 
 

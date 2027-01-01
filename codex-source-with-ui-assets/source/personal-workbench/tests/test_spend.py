@@ -340,3 +340,85 @@ def test_linked_assets_from_finance_assets(spend):
         conn.execute("DELETE FROM module_data")
     _, empty = spend.call("GET", "/v1/linked")
     assert empty["accounts"] == 0 and empty["assets_cents"] == 0
+
+
+def test_reflection_queue_covers_every_entry(spend):
+    cat_id = spend.call("GET", "/v1/categories")[1]["items"][0]["id"]
+    for amt, note, day in [("38", "午饭", "2026-07-10"), ("120", "晚饭", "2026-07-05"), ("9", "旧账", "2026-06-01")]:
+        spend.call("POST", "/v1/entries", body={
+            "amount": amt, "note": note, "category_id": cat_id, "occurred_on": day,
+        })
+    _, refl = spend.call("GET", "/v1/reflection", query={"today": "2026-07-10"})
+    assert refl["pending_count"] == 2
+    assert [e["note"] for e in refl["pending"]] == ["午饭", "晚饭"]
+    assert all(e["tier"] is None for e in refl["pending"])
+    # 30 天窗口外的旧账不进待反思
+    assert all(e["occurred_on"] >= "2026-06-11" for e in refl["pending"])
+
+    # 新记一笔会自动进入待反思队列（不随机抽、不漏）
+    spend.call("POST", "/v1/entries", body={
+        "amount": "5", "note": "矿泉水", "category_id": cat_id, "occurred_on": "2026-07-10",
+    })
+    _, refl2 = spend.call("GET", "/v1/reflection", query={"today": "2026-07-10"})
+    assert refl2["pending_count"] == 3
+    assert "矿泉水" in [e["note"] for e in refl2["pending"]]
+
+
+def test_reflection_answer_clear_and_stats(spend):
+    cat_id = spend.call("GET", "/v1/categories")[1]["items"][0]["id"]
+    ids = {}
+    for amt, note, day in [("100", "房租", "2026-07-10"), ("60", "火锅", "2026-07-09"), ("300", "球鞋", "2026-07-08")]:
+        _, created = spend.call("POST", "/v1/entries", body={
+            "amount": amt, "note": note, "category_id": cat_id, "occurred_on": day,
+        })
+        ids[note] = created["item"]["id"]
+
+    _, ans = spend.call("POST", "/v1/reflection/answer", body={"entry_id": ids["房租"], "tier": "must"})
+    assert ans["item"]["tier"] == "must"
+    spend.call("POST", "/v1/reflection/answer", body={"entry_id": ids["火锅"], "tier": "comfort"})
+    spend.call("POST", "/v1/reflection/answer", body={"entry_id": ids["球鞋"], "tier": "luxury"})
+
+    _, refl = spend.call("GET", "/v1/reflection", query={"today": "2026-07-10"})
+    assert refl["pending_count"] == 0
+    assert len(refl["rated_recent"]) == 3
+
+    _, stats = spend.call("GET", "/v1/reflection/stats", query={"month": "2026-07"})
+    assert stats["total_cents"] == 46000
+    assert stats["rated_count"] == 3 and stats["unrated_count"] == 0
+    by_key = {t["key"]: t for t in stats["tiers"]}
+    assert by_key["must"]["cents"] == 10000 and by_key["must"]["count"] == 1
+    assert by_key["comfort"]["cents"] == 6000
+    assert by_key["luxury"]["cents"] == 30000
+    assert by_key["must"]["pct"] == round(10000 * 100 / 46000)
+    assert sum(t["pct"] for t in stats["tiers"]) in (99, 100, 101)
+    assert stats["by_category"][0]["name"] == "餐饮"
+    assert stats["by_category"][0]["tiers"]["luxury"] == 30000
+
+    # 改判：从 luxury 改到 comfort，统计跟着变
+    spend.call("POST", "/v1/reflection/answer", body={"entry_id": ids["球鞋"], "tier": "comfort"})
+    _, stats2 = spend.call("GET", "/v1/reflection/stats", query={"month": "2026-07"})
+    by_key2 = {t["key"]: t for t in stats2["tiers"]}
+    assert by_key2["luxury"]["cents"] == 0
+    assert by_key2["comfort"]["cents"] == 36000
+
+    # 传空撤销评级 -> 回到待反思
+    spend.call("POST", "/v1/reflection/answer", body={"entry_id": ids["房租"], "tier": None})
+    _, refl2 = spend.call("GET", "/v1/reflection", query={"today": "2026-07-10"})
+    assert refl2["pending_count"] == 1 and refl2["pending"][0]["note"] == "房租"
+
+    # 非法层级 / 不存在的条目
+    status, _ = spend.call("POST", "/v1/reflection/answer", body={"entry_id": ids["房租"], "tier": "nope"}, expect_ok=False)
+    assert status == 400
+    status, _ = spend.call("POST", "/v1/reflection/answer", body={"entry_id": 999999, "tier": "must"}, expect_ok=False)
+    assert status == 404
+
+
+def test_export_csv_includes_tier_column(spend):
+    cat_id = spend.call("GET", "/v1/categories")[1]["items"][0]["id"]
+    _, created = spend.call("POST", "/v1/entries", body={
+        "amount": "38.5", "note": "午饭", "category_id": cat_id, "occurred_on": "2026-07-10",
+    })
+    spend.call("POST", "/v1/reflection/answer", body={"entry_id": created["item"]["id"], "tier": "comfort"})
+    _, data = spend.call("GET", "/v1/export", query={"month": "2026-07"})
+    assert "消费层级" in data["csv"].splitlines()[0]
+    assert "优质生活" in data["csv"]
