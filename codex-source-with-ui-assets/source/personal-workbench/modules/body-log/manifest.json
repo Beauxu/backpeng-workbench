@@ -1,0 +1,69 @@
+{
+  "id": "body-log",
+  "name": "身体数据",
+  "version": "1.0.0",
+  "description": "每天 5 秒记一次体重/体脂/围度：看 7 日均值趋势、距目标还差多少、按近期速率推算达标日期。数据全局共享，任何身份都能读同一份。",
+  "category": "健康",
+  "kind": "card",
+  "protocol": "back/3",
+  "api_version": 3,
+  "surface": [
+    "identity"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 12,
+    "h": 28
+  },
+  "min_size": {
+    "w": 8,
+    "h": 16
+  },
+  "entry": "client.js",
+  "style": "module.css",
+  "icon": "pulse",
+  "placement": [
+    "identity"
+  ],
+  "data_scope": "none",
+  "inject": {
+    "services": [
+      "db",
+      "events"
+    ]
+  },
+  "events": {
+    "emits": [
+      "body.entry.saved"
+    ]
+  },
+  "contributes": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/v1/state",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/entries",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/entries/{entry_id}",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/settings",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/tile",
+        "auth": "session"
+      }
+    ]
+  }
+}
