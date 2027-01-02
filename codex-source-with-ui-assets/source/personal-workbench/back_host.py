@@ -1175,16 +1175,18 @@ class BackPluginHost:
             raise PluginHttpError(404, "接口不存在。")
 
     def _invoke_handler(self, handler: Callable, request: PluginRequest, ctx: PluginContext):
+        # 只有 signature() 自己失败时才退回单参调用；handler 内部抛出的
+        # TypeError/ValueError 必须原样冒到 dispatch，否则会被单参回退伪装成「参数个数不对」。
         try:
             signature = inspect.signature(handler)
             params = [p for p in signature.parameters.values()
                       if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
-            if len(params) >= 2:
-                if params[0].name in ("ctx", "context"):
-                    return handler(ctx, request)
-                return handler(request, ctx)
         except (TypeError, ValueError):
-            pass
+            params = []
+        if len(params) >= 2:
+            if params[0].name in ("ctx", "context"):
+                return handler(ctx, request)
+            return handler(request, ctx)
         return handler(request)
 
     @staticmethod
