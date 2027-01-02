@@ -1,0 +1,115 @@
+{
+  "id": "meal-log",
+  "name": "饮食",
+  "version": "1.0.0",
+  "description": "按餐记吃进去的东西：搜名字、点份量就完事，自动算热量和蛋白/碳水/脂肪，还能把昨天那餐原样搬到今天。数据全局共享，任何身份都能读同一份。",
+  "category": "健康",
+  "kind": "card",
+  "protocol": "back/3",
+  "api_version": 3,
+  "surface": [
+    "identity"
+  ],
+  "multiple": false,
+  "default_size": {
+    "w": 12,
+    "h": 34
+  },
+  "min_size": {
+    "w": 8,
+    "h": 18
+  },
+  "entry": "client.js",
+  "style": "module.css",
+  "icon": "meals",
+  "placement": [
+    "identity"
+  ],
+  "data_scope": "none",
+  "inject": {
+    "services": [
+      "db",
+      "events"
+    ]
+  },
+  "events": {
+    "emits": [
+      "meal.entry.saved",
+      "meal.entry.deleted"
+    ]
+  },
+  "contributes": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/v1/state",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/day",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/tile",
+        "auth": "session"
+      },
+      {
+        "method": "GET",
+        "path": "/v1/foods",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/foods/custom",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/foods/custom/{food_id}",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/logs",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/logs/{log_id}",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/logs/{log_id}",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/logs/{log_id}/clone",
+        "auth": "session"
+      },
+      {
+        "method": "POST",
+        "path": "/v1/items",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/items/{item_id}",
+        "auth": "session"
+      },
+      {
+        "method": "DELETE",
+        "path": "/v1/items/{item_id}",
+        "auth": "session"
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/settings",
+        "auth": "session"
+      }
+    ]
+  }
+}

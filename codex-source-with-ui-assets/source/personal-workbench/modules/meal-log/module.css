@@ -1,0 +1,678 @@
+/* 饮食（meal-log）：卡片填满砖块，滚动只发生在内容区。
+   颜色/圆角/字号一律取 back-tokens 的真实 token，不写死色值。 */
+.ml-card{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  height:100%;
+  min-height:0;
+  font-variant-numeric:tabular-nums;
+}
+.ml-head{
+  flex:none;
+  align-items:center;
+  gap:8px;
+}
+.ml-head-hint{
+  flex:1 1 auto;
+  min-width:0;
+  color:var(--back-color-ink-muted);
+  font-size:var(--back-font-size-sm);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.ml-head .ml-ghost-btn{
+  margin-left:auto;
+}
+.ml-ghost-btn{
+  display:inline-grid;
+  place-items:center;
+  height:26px;
+  padding:0 10px;
+  border:1px solid var(--back-color-line-soft);
+  border-radius:var(--back-radius-pill);
+  background:transparent;
+  color:var(--back-color-ink-muted);
+  font-size:var(--back-font-size-sm);
+  line-height:1;
+  cursor:pointer;
+  transition:background .16s ease,color .16s ease,border-color .16s ease;
+}
+.ml-ghost-btn:hover{
+  background:var(--back-color-accent-hover-bg);
+  color:var(--back-color-ink-primary);
+}
+.ml-ghost-btn.ml-danger{
+  color:var(--back-color-feedback-danger);
+}
+.ml-primary-btn{
+  display:inline-grid;
+  place-items:center;
+  height:30px;
+  padding:0 14px;
+  border:0;
+  border-radius:var(--back-radius-pill);
+  background:var(--back-color-accent-primary);
+  color:var(--back-color-ink-inverse);
+  font-size:var(--back-font-size-sm);
+  font-weight:650;
+  cursor:pointer;
+}
+.ml-primary-btn:hover{
+  background:var(--back-color-accent-hover-bg);
+  color:var(--back-color-ink-primary);
+}
+.ml-step-btn{
+  display:inline-grid;
+  place-items:center;
+  width:38px;
+  height:32px;
+  border:1px solid var(--back-color-line-soft);
+  border-radius:var(--back-radius-pill);
+  background:transparent;
+  color:var(--back-color-ink-primary);
+  font-size:var(--back-font-size-sm);
+  cursor:pointer;
+}
+.ml-step-btn:hover{
+  border-color:var(--back-color-line-hover);
+  background:var(--back-color-accent-hover-bg);
+}
+
+/* 汇总：热量 + 三大营养素条 */
+.ml-summary{
+  flex:none;
+  display:grid;
+  grid-template-columns:minmax(120px,150px) minmax(0,1fr);
+  gap:12px;
+  align-items:center;
+  padding:10px 12px;
+  border:1px solid var(--back-color-line-soft);
+  border-radius:var(--back-radius-13);
+  background:var(--back-color-bg-surface-soft);
+}
+.ml-kcal{
+  display:grid;
+  gap:2px;
+}
+.ml-kcal strong{
+  font-size:var(--back-font-size-30);
+  font-weight:700;
+  line-height:1.05;
+  color:var(--back-color-ink-hero);
+}
+.ml-kcal span{
+  font-size:var(--back-font-size-sm);
+  color:var(--back-color-ink-muted);
+}
+.ml-kcal em{
+  font-size:var(--back-font-size-caption);
+  font-style:normal;
+  color:var(--back-color-feedback-success);
+}
+.ml-kcal em.is-over{
+  color:var(--back-color-feedback-warning);
+}
+.ml-macros{
+  display:grid;
+  gap:6px;
+}
+.ml-macro{
+  display:grid;
+  grid-template-columns:34px minmax(0,1fr) auto;
+  align-items:center;
+  gap:8px;
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-ink-muted);
+}
+.ml-macro-track{
+  display:block;
+  height:6px;
+  border-radius:var(--back-radius-full);
+  background:var(--back-color-bg-surface-raised);
+  overflow:hidden;
+}
+.ml-macro-fill{
+  display:block;
+  width:var(--ml-fill,0%);
+  height:100%;
+  border-radius:var(--back-radius-full);
+  background:var(--back-color-accent-primary);
+}
+.ml-macro-value{
+  color:var(--back-color-ink-primary);
+  white-space:nowrap;
+}
+
+/* 面页切换 */
+.ml-tabs{
+  flex:none;
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.ml-tab{
+  height:26px;
+  padding:0 12px;
+  border:1px solid transparent;
+  border-radius:var(--back-radius-pill);
+  background:transparent;
+  color:var(--back-color-ink-muted);
+  font-size:var(--back-font-size-sm);
+  cursor:pointer;
+}
+.ml-tab.is-on{
+  border-color:var(--back-color-accent-primary);
+  color:var(--back-color-accent-primary);
+  background:var(--back-color-accent-soft);
+}
+.ml-tabs-hint{
+  margin-left:auto;
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-ink-muted);
+}
+.ml-scroll{
+  flex:1 1 auto;
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  display:grid;
+  gap:12px;
+  padding-right:2px;
+}
+.ml-panel{
+  display:grid;
+  gap:12px;
+}
+.ml-hint{
+  margin:0;
+  font-size:var(--back-font-size-caption);
+  line-height:1.5;
+  color:var(--back-color-ink-muted);
+}
+
+/* 常吃快捷键 */
+.ml-quick-head{
+  display:flex;
+  align-items:baseline;
+  gap:8px;
+  margin-bottom:6px;
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-ink-muted);
+}
+.ml-quick-into{
+  margin-left:auto;
+}
+.ml-quick-into b{
+  color:var(--back-color-accent-primary);
+  font-weight:640;
+}
+.ml-chips{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.ml-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  min-height:30px;
+  padding:0 10px;
+  border:1px solid var(--back-color-line-soft);
+  border-radius:var(--back-radius-pill);
+  background:var(--back-color-bg-surface-card);
+  color:var(--back-color-ink-primary);
+  font-size:var(--back-font-size-sm);
+  cursor:pointer;
+}
+.ml-chip em{
+  font-style:normal;
+  color:var(--back-color-ink-muted);
+  font-size:var(--back-font-size-caption);
+}
+.ml-chip:hover{
+  border-color:var(--back-color-accent-primary);
+}
+
+/* 四餐 */
+.ml-meals{
+  display:grid;
+  gap:8px;
+}
+.ml-meal{
+  border:1px solid var(--back-color-line-soft);
+  border-radius:var(--back-radius-11);
+  background:var(--back-color-bg-surface-card);
+  overflow:hidden;
+}
+.ml-meal.has-items{
+  border-color:var(--back-color-line-base);
+}
+.ml-meal-head{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:7px 10px;
+}
+.ml-meal-name{
+  font-size:var(--back-font-size-sm);
+  font-weight:660;
+  color:var(--back-color-ink-strong);
+}
+.ml-meal-kcal{
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-ink-muted);
+}
+.ml-meal-head .ml-ghost-btn:last-of-type{
+  margin-left:auto;
+}
+.ml-meal-head .ml-danger{
+  margin-left:0;
+  padding:0 8px;
+}
+.ml-items{
+  display:grid;
+  gap:1px;
+  margin:0;
+  padding:0;
+  list-style:none;
+  background:var(--back-color-line-soft);
+}
+.ml-item{
+  display:flex;
+  align-items:stretch;
+  background:var(--back-color-bg-surface-card);
+}
+.ml-item-main{
+  flex:1 1 auto;
+  display:grid;
+  gap:2px;
+  min-width:0;
+  padding:7px 10px;
+  border:0;
+  background:transparent;
+  color:inherit;
+  text-align:left;
+  cursor:pointer;
+}
+.ml-item-main.is-static{
+  cursor:default;
+}
+.ml-item-main:hover{
+  background:var(--back-color-accent-hover-bg);
+}
+.ml-item-name{
+  font-size:var(--back-font-size-sm);
+  color:var(--back-color-ink-primary);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.ml-item-meta{
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-ink-muted);
+}
+.ml-item-del{
+  flex:none;
+  width:36px;
+  border:0;
+  border-left:1px solid var(--back-color-line-soft);
+  background:transparent;
+  color:var(--back-color-ink-muted);
+  cursor:pointer;
+}
+.ml-item-del:hover{
+  color:var(--back-color-feedback-danger);
+  background:var(--back-color-accent-hover-bg);
+}
+
+/* 历史 */
+.ml-history{
+  display:grid;
+  gap:6px;
+}
+.ml-day{
+  border:1px solid var(--back-color-line-soft);
+  border-radius:var(--back-radius-11);
+  overflow:hidden;
+  background:var(--back-color-bg-surface-card);
+}
+.ml-day-head{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto 16px;
+  align-items:center;
+  gap:10px;
+  width:100%;
+  padding:8px 10px;
+  border:0;
+  background:transparent;
+  color:var(--back-color-ink-primary);
+  font-size:var(--back-font-size-sm);
+  text-align:left;
+  cursor:pointer;
+}
+.ml-day-head:hover{
+  background:var(--back-color-accent-hover-bg);
+}
+.ml-day-kcal{
+  color:var(--back-color-ink-strong);
+  font-weight:640;
+}
+.ml-day-kcal.is-over{
+  color:var(--back-color-feedback-warning);
+}
+.ml-day-macro,
+.ml-day-caret{
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-ink-muted);
+}
+.ml-day-body{
+  display:grid;
+  gap:8px;
+  padding:0 10px 10px;
+}
+
+/* 弹窗 */
+.ml-dialog{
+  width:min(560px,94vw);
+  padding:0;
+  border:1px solid var(--back-color-line-base);
+  border-radius:var(--back-radius-dialog);
+  background:var(--back-color-bg-surface-card);
+  color:var(--back-color-ink-primary);
+  box-shadow:var(--back-shadow-overlay);
+}
+.ml-dialog-narrow{
+  width:min(420px,92vw);
+}
+.ml-dialog::backdrop{
+  background:rgba(0,0,0,.42);
+}
+.ml-dialog-inner{
+  display:grid;
+  gap:0;
+}
+.ml-dialog-head,
+.ml-dialog-foot{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:11px 13px;
+}
+.ml-dialog-head{
+  border-bottom:1px solid var(--back-color-line-soft);
+}
+.ml-dialog-head h3{
+  margin:0;
+  font-size:var(--back-font-size-15);
+  font-weight:680;
+  white-space:nowrap;
+}
+.ml-dialog-head .ml-ghost-btn{
+  margin-left:auto;
+}
+.ml-dialog-body{
+  display:grid;
+  gap:10px;
+  padding:13px;
+}
+.ml-dialog-foot{
+  border-top:1px solid var(--back-color-line-soft);
+}
+.ml-dialog-foot .ml-primary-btn{
+  margin-left:auto;
+}
+.ml-dialog-foot .ml-ghost-btn + .ml-primary-btn{
+  margin-left:0;
+}
+.ml-meal-switch{
+  display:flex;
+  gap:4px;
+  margin-left:10px;
+}
+.ml-switch{
+  height:24px;
+  padding:0 9px;
+  border:1px solid var(--back-color-line-soft);
+  border-radius:var(--back-radius-pill);
+  background:transparent;
+  color:var(--back-color-ink-muted);
+  font-size:var(--back-font-size-caption);
+  cursor:pointer;
+}
+.ml-switch.is-on{
+  border-color:var(--back-color-accent-primary);
+  color:var(--back-color-accent-primary);
+}
+.ml-search-bar{
+  display:flex;
+  gap:8px;
+  padding:10px 13px 0;
+}
+.ml-input{
+  min-width:0;
+  height:34px;
+  padding:0 10px;
+  border:1px solid var(--back-color-line-base);
+  border-radius:var(--back-radius-8);
+  background:var(--back-color-input-bg);
+  color:var(--back-color-ink-primary);
+  font-size:var(--back-font-size-input);
+  font-family:inherit;
+}
+.ml-input:focus{
+  outline:none;
+  border-color:var(--back-color-accent-primary);
+  box-shadow:var(--back-shadow-ring-ink);
+}
+.ml-search-bar .ml-input{
+  flex:1 1 auto;
+}
+.ml-cats{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  padding:9px 13px 0;
+}
+.ml-cat{
+  height:24px;
+  padding:0 9px;
+  border:1px solid var(--back-color-line-soft);
+  border-radius:var(--back-radius-pill);
+  background:transparent;
+  color:var(--back-color-ink-muted);
+  font-size:var(--back-font-size-caption);
+  cursor:pointer;
+}
+.ml-cat.is-on{
+  border-color:var(--back-color-accent-primary);
+  color:var(--back-color-accent-primary);
+  background:var(--back-color-accent-soft);
+}
+.ml-results{
+  display:grid;
+  gap:8px;
+  max-height:min(46vh,380px);
+  padding:11px 13px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+.ml-food{
+  display:grid;
+  gap:6px;
+  padding:8px 10px;
+  border:1px solid var(--back-color-line-soft);
+  border-radius:var(--back-radius-11);
+  background:var(--back-color-bg-surface-soft);
+}
+.ml-food-head{
+  display:flex;
+  align-items:baseline;
+  gap:8px;
+  flex-wrap:wrap;
+}
+.ml-food-name{
+  font-size:var(--back-font-size-sm);
+  font-weight:640;
+}
+.ml-food-meta{
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-ink-muted);
+}
+.ml-food-used{
+  margin-left:auto;
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-accent-primary);
+}
+.ml-food-actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.ml-portion{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  min-height:30px;
+  padding:0 10px;
+  border:1px solid var(--back-color-line-base);
+  border-radius:var(--back-radius-pill);
+  background:var(--back-color-bg-surface-card);
+  color:var(--back-color-ink-primary);
+  font-size:var(--back-font-size-sm);
+  cursor:pointer;
+}
+.ml-portion em{
+  font-style:normal;
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-ink-muted);
+}
+.ml-portion:hover{
+  border-color:var(--back-color-accent-primary);
+  color:var(--back-color-accent-primary);
+}
+.ml-portion.is-free{
+  border-style:dashed;
+  color:var(--back-color-ink-muted);
+}
+.ml-food-grams{
+  display:flex;
+  gap:8px;
+}
+.ml-food-grams .ml-input{
+  flex:1 1 auto;
+}
+.ml-custom{
+  display:grid;
+  gap:10px;
+  padding:11px 13px;
+}
+.ml-custom-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(120px,1fr));
+  gap:8px;
+}
+.ml-field{
+  display:grid;
+  gap:4px;
+  font-size:var(--back-font-size-caption);
+  color:var(--back-color-ink-muted);
+}
+.ml-grams{
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.ml-grams-input{
+  flex:1 1 auto;
+  text-align:center;
+}
+.ml-unit{
+  font-size:var(--back-font-size-sm);
+  color:var(--back-color-ink-muted);
+}
+
+/* 轻提示 */
+.ml-toast{
+  position:absolute;
+  left:12px;
+  right:12px;
+  bottom:12px;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin:0;
+  padding:9px 12px;
+  border:1px solid var(--back-color-line-base);
+  border-radius:var(--back-radius-11);
+  background:var(--back-color-bg-surface-raised);
+  color:var(--back-color-ink-primary);
+  font-size:var(--back-font-size-sm);
+  box-shadow:var(--back-shadow-popover);
+}
+.ml-toast span{
+  flex:1 1 auto;
+}
+.ml-toast-btn{
+  height:26px;
+  padding:0 10px;
+  border:1px solid var(--back-color-accent-primary);
+  border-radius:var(--back-radius-pill);
+  background:transparent;
+  color:var(--back-color-accent-primary);
+  font-size:var(--back-font-size-caption);
+  cursor:pointer;
+}
+
+@media (max-width:768px){
+  .ml-summary{
+    grid-template-columns:minmax(0,1fr);
+    gap:8px;
+  }
+  .ml-kcal{
+    grid-template-columns:auto auto;
+    align-items:baseline;
+    column-gap:8px;
+  }
+  .ml-kcal em{
+    grid-column:1 / -1;
+  }
+  .ml-results{
+    max-height:min(52vh,420px);
+  }
+  /* 手机端点按目标至少 44px */
+  .ml-chip,
+  .ml-portion{
+    min-height:44px;
+    padding:0 14px;
+  }
+  .ml-item-del{
+    width:44px;
+    min-height:44px;
+  }
+  .ml-item-main{
+    padding:11px 10px;
+  }
+  .ml-meal-head .ml-ghost-btn{
+    height:34px;
+    padding:0 12px;
+  }
+  .ml-tab,
+  .ml-cat,
+  .ml-switch{
+    min-height:34px;
+  }
+  .ml-step-btn{
+    width:46px;
+    height:44px;
+  }
+  .ml-ghost-btn,
+  .ml-primary-btn{
+    min-height:40px;
+  }
+  .ml-dialog-foot{
+    flex-wrap:wrap;
+  }
+}

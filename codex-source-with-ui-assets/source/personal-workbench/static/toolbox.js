@@ -1,5 +1,5 @@
-import {mountCanvas} from '/canvas.js?v=20261224a';
-import backKernel from '/back-core.js?v=20261224a';
+import {mountCanvas} from '/canvas.js?v=20270102a';
+import backKernel from '/back-core.js?v=20270102a';
  'use strict';
 
   const DEVICE_KEY = 'personal-workbench-device-id-v1';

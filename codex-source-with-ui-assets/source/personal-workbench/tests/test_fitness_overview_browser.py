@@ -73,6 +73,14 @@ def _seed(page):
                        {exercise_id: bench, position: 2, weight: 80, reps: 7, done: 1},
                        {exercise_id: squat, position: 1, weight: 120, reps: 5, done: 1}]});
             await post('/api/plugins/workout/v1/cardio', {day: '2027-01-01', kind: '快走', minutes: 40, distance_km: 3.2});
+            // 今天记一餐：砖块的「今日摄入」要能看到
+            const today = new Date().toISOString().slice(0, 10);
+            await fetch('/api/plugins/meal-log/v1/settings', {method: 'PUT',
+                headers: {'Content-Type': 'application/json'}, body: JSON.stringify({target_kcal: 2200})});
+            const log = await post('/api/plugins/meal-log/v1/logs', {day: today, meal: 'lunch'})
+                .then(r => r.json());
+            await post('/api/plugins/meal-log/v1/items',
+                {log_id: log.log_id, name: '牛肉面', grams: 350, per100: {kcal: 96, protein: 6, carb: 14, fat: 2}});
         }"""
     )
 
@@ -118,6 +126,9 @@ def test_fitness_overview_brick():
             assert "7 日均值" in text, "体重面板没渲染"
             assert "距目标" in text or "已达目标" in text
             assert "本周训练" in text and "本周容量" in text
+            assert "今日大卡" in text, f"今日摄入面板没渲染：{text[:200]}"
+            assert "蛋白质" in text and "距目标" in text
+            assert page.locator(".fov-panel").count() == 4, "四块面板少了一块"
             assert page.locator(".fov-spark polyline").count() == 1, "体重曲线没画"
             assert page.locator(".fov-target").count() == 1, "目标线没画"
             assert page.locator(".fov-parts rect").count() >= 2, "肌群组数条没画"
@@ -139,6 +150,8 @@ def test_fitness_overview_brick():
             page.reload()
             page.wait_for_selector(".fov-card", timeout=15000)
             page.wait_for_timeout(1200)
+            after404 = page.locator(".fov-card").text_content()
+            assert "今日大卡" in after404, f"身体数据挂了不该带走摄入：{after404[:200]}"
 
             # 手机端：面板纵向排布，数字块仍然在
             page.set_viewport_size({"width": 390, "height": 844})
@@ -154,7 +167,7 @@ def test_fitness_overview_brick():
                              nums, w: Math.round(card.getBoundingClientRect().width) };
                 }"""
             )
-            assert mobile["nums"] >= 8, f"手机端数字丢失：{mobile}"
+            assert mobile["nums"] >= 12, f"手机端数字丢失：{mobile}"
             assert mobile["cols"] == 1, f"手机端应该单列：{mobile}"
 
             assert not errors, "页面报错：" + " | ".join(errors)

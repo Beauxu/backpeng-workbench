@@ -2,6 +2,7 @@
 // 自己不存数据，只读两个模块的 tile/state 接口，所以删掉砖块不会丢任何东西。
 const BODY = '/api/plugins/body-log/v1';
 const WORKOUT = '/api/plugins/workout/v1';
+const MEAL = '/api/plugins/meal-log/v1';
 const PART_COLORS = { 胸: '#a78bfa', 背: '#38bdf8', 肩: '#818cf8', 手臂: '#f472b6', 腿臀: '#34d399', 核心: '#fbbf24', 全身: '#94a3b8' };
 
 function pad2(n) { return String(n).padStart(2, '0'); }
@@ -72,7 +73,8 @@ export default {
       <div class="fov-grid">
         <section class="fov-panel"><h4>身体</h4><div data-fov-weight></div></section>
         <section class="fov-panel"><h4>本周训练</h4><div data-fov-train></div></section>
-        <section class="fov-panel fov-panel-wide"><h4>近 28 天肌群组数</h4><div data-fov-parts></div></section>
+        <section class="fov-panel"><h4>今日摄入</h4><div data-fov-intake></div></section>
+        <section class="fov-panel"><h4>近 28 天肌群组数</h4><div data-fov-parts></div></section>
       </div>
       <p class="fov-hint" data-fov-hint hidden></p>
     `;
@@ -86,6 +88,7 @@ export default {
       status: element.querySelector('[data-fov-status]'),
       weight: element.querySelector('[data-fov-weight]'),
       train: element.querySelector('[data-fov-train]'),
+      intake: element.querySelector('[data-fov-intake]'),
       parts: element.querySelector('[data-fov-parts]'),
       hint: element.querySelector('[data-fov-hint]'),
     };
@@ -119,6 +122,22 @@ export default {
         <p class="fov-sub">${body.projected_date ? `按近期速率约 ${esc(dayLabel(body.projected_date))} 达到 ${fmt(target)} kg` : '设了目标体重后，这里会按近期速率推算达标日期'}${stats.streak_days ? ` · 连续记录 ${stats.streak_days} 天` : ''}</p>`;
     }
 
+    function intakePanel(meal) {
+      if (!meal) return '<p class="fov-hint">还没有饮食数据。去身份页加「饮食」卡片，搜食物点份量就能记。</p>';
+      const target = meal.target_kcal;
+      const remaining = meal.remaining;
+      const over = remaining != null && remaining < 0;
+      return `
+        <div class="fov-nums">
+          <div><strong>${fmt(meal.kcal, 0)}</strong><span>今日大卡</span></div>
+          <div><strong>${target == null ? '—' : (over ? `超 ${fmt(Math.abs(remaining), 0)}` : `剩 ${fmt(remaining, 0)}`)}</strong>
+               <span>${target == null ? '未设热量目标' : '距目标'}</span></div>
+          <div><strong>${fmt(meal.protein, 0)} g</strong><span>蛋白质</span></div>
+          <div><strong>${fmt(meal.avg_kcal_7, 0)}</strong><span>7 日均值</span></div>
+        </div>
+        <p class="fov-sub">${meal.logged_today ? `今天记了 ${meal.meals_today} 餐` : '今天还没记吃的'}${meal.streak_days > 1 ? ` · 连续 ${meal.streak_days} 天` : ''}</p>`;
+    }
+
     function trainPanel(workout) {
       if (!workout) return '<p class="fov-hint">还没有训练数据。去身份页加「训练」卡片。</p>';
       return `
@@ -133,23 +152,27 @@ export default {
 
     async function load() {
       const results = await Promise.allSettled([
-        get(`${BODY}/tile`), get(`${BODY}/state?days=45`), get(`${WORKOUT}/tile`),
+        get(`${BODY}/tile`), get(`${BODY}/state?days=45`), get(`${WORKOUT}/tile`), get(`${MEAL}/tile`),
       ]);
       if (state.disposed) return;
       const pick = (index) => (results[index].status === 'fulfilled' ? results[index].value : null);
       const body = pick(0);
       const bodyState = pick(1);
       const workout = pick(2);
+      const meal = pick(3);
       els.date.textContent = dayLabel(todayISO());
       els.status.innerHTML = statusPills(body, workout);
       els.weight.innerHTML = weightPanel(body, bodyState);
       els.train.innerHTML = trainPanel(workout);
+      els.intake.innerHTML = intakePanel(meal);
       els.parts.innerHTML = partBars(workout && workout.body_parts);
       const missing = !body && !workout;
       els.hint.hidden = !missing;
       if (missing) els.hint.textContent = '读不到身体数据/训练模块：确认这两个卡片已装到某个身份页面（数据是全局共享的，跟身份无关）。';
     }
 
+    const abort = new AbortController();
+    window.addEventListener('wb:meal-changed', () => { if (!state.disposed) load(); }, { signal: abort.signal });
     load();
     state.timer = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') load();
@@ -157,6 +180,7 @@ export default {
 
     return () => {
       state.disposed = true;
+      abort.abort();
       window.clearInterval(state.timer);
     };
   },

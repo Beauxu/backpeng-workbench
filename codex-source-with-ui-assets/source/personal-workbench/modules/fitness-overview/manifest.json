@@ -1,8 +1,8 @@
 {
   "id": "fitness-overview",
   "name": "健康总览",
-  "version": "1.0.0",
-  "description": "总览页的体检砖块：今天称了没、练了没，体重趋势与距目标、本周训练/有氧量，一眼看到身体这条线的状态。",
+  "version": "1.1.0",
+  "description": "总览页的体检砖块：今天称了没、练了没、吃了多少，体重趋势与距目标、本周训练量、今日摄入，一眼看到身体这条线的状态。",
   "category": "健康",
   "kind": "card",
   "protocol": "back/3",

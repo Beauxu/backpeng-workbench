@@ -1,5 +1,5 @@
 // BACK/3 插件入口：总览砖实现由 module.js 提供，经 canvas.tile 插槽接入。
-import impl from './module.js?v=1.0.0';
+import impl from './module.js?v=1.1.0';
 
 export default {
   id: 'fitness-overview',
